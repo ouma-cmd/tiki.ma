@@ -1,0 +1,20 @@
+/**
+ * ==========================================================================
+ * Tiki.ma — Main Application Stylesheet
+ * ==========================================================================
+ */
+
+/* 1. Design Tokens, Variables & Typography */
+@import './styles/variables.css';
+
+/* 2. Global Resets & Base Structural Layout */
+@import './styles/global.css';
+
+/* 3. Reusable Component Styles (Buttons, Cards, DatePicker, Lightbox, Modals) */
+@import './styles/components.css';
+
+/* 4. Page Specific Layouts (Home, Details, Booking, Auth) */
+@import './styles/pages.css';
+
+/* 5. Dashboard & Multi-role Management Styles */
+@import './styles/dashboard.css';
