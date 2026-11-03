@@ -61,6 +61,14 @@ export const AppRoutes = ({
         path="/property/:id"
         element={<PropertyDetailPage onOpenLightbox={onOpenLightbox} />}
       />
+      <Route
+        path="/properties/:id"
+        element={<PropertyDetailPage onOpenLightbox={onOpenLightbox} />}
+      />
+      <Route
+        path="/logement/:id"
+        element={<PropertyDetailPage onOpenLightbox={onOpenLightbox} />}
+      />
 
       <Route
         path="/cars"
@@ -88,14 +96,16 @@ export const AppRoutes = ({
       <Route path="/dashboard" element={<DashboardRedirect />} />
       <Route path="/dash" element={<Navigate to="/dashboard" replace />} />
 
-      {/* 2. Tableau de bord Voyageur (user) */}
-      <Route element={<ProtectedRoute allowedRoles={['user']} />}>
+      {/* 2. Tableau de bord Voyageur (user / traveler) */}
+      <Route element={<ProtectedRoute allowedRoles={['user', 'traveler']} />}>
         <Route path="/dashboard/user" element={<UserDashboard />} />
+        <Route path="/dashboard/traveler" element={<Navigate to="/dashboard/user" replace />} />
       </Route>
 
-      {/* 3. Tableau de bord Hôte Immobilier (immo) */}
-      <Route element={<ProtectedRoute allowedRoles={['immo']} />}>
+      {/* 3. Tableau de bord Hôte Immobilier (immo / host) */}
+      <Route element={<ProtectedRoute allowedRoles={['immo', 'host']} />}>
         <Route path="/dashboard/immo" element={<ImmoDashboard />} />
+        <Route path="/dashboard/host" element={<Navigate to="/dashboard/immo" replace />} />
       </Route>
 
       {/* 4. Tableau de bord Flotte Automobile & Conciergerie (auto) */}

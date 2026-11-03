@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\DriverMessageController;
+use App\Http\Controllers\Api\ImmoDashboardController;
+use App\Http\Controllers\Api\MessageController;
 
 /*
 |--------------------------------------------------------------------------
@@ -46,6 +48,7 @@ Route::prefix('properties')->group(function () {
     Route::put('/{id}', [PropertyController::class, 'update']);
     Route::delete('/{id}', [PropertyController::class, 'destroy']);
     Route::get('/{id}/reviews', [PropertyController::class, 'reviews']);
+    Route::get('/{id}/calendar', [PropertyController::class, 'calendar']);
 });
 
 // ==========================================
@@ -103,22 +106,57 @@ Route::prefix('dashboard')->group(function () {
     Route::get('/recent-bookings', [DashboardController::class, 'recentBookings']);
 
     // Tableau de bord Immobilier (Immo Dashboard)
-    Route::get('/immo', [DashboardController::class, 'immoStats']);
+    Route::get('/immo', [ImmoDashboardController::class, 'overview']);
+    Route::get('/immo/recent-bookings', [ImmoDashboardController::class, 'recentBookings']);
+    Route::get('/immo/top-properties', [ImmoDashboardController::class, 'topProperties']);
+    Route::get('/immo/export', [ImmoDashboardController::class, 'exportReport']);
     Route::get('/immo/reservations', [DashboardController::class, 'immoReservations']);
     Route::match(['post', 'put', 'patch'], '/immo/reservations/{id}/status', [DashboardController::class, 'updateImmoReservationStatus']);
-    Route::get('/immo/finances', [DashboardController::class, 'immoFinances']);
+    Route::get('/immo/finances', [ImmoDashboardController::class, 'finances']);
+    Route::get('/immo/finances/fiscal-report', [ImmoDashboardController::class, 'fiscalReport']);
+    Route::get('/immo/finances/attestation', [ImmoDashboardController::class, 'attestation']);
+    Route::get('/dashboard/immo/finances', [ImmoDashboardController::class, 'finances']);
+    Route::get('/dashboard/immo/finances/fiscal-report', [ImmoDashboardController::class, 'fiscalReport']);
+    Route::get('/dashboard/immo/finances/attestation', [ImmoDashboardController::class, 'attestation']);
     Route::get('/immo/reviews', [DashboardController::class, 'immoReviews']);
-    Route::get('/immo/statistics', [DashboardController::class, 'immoStatistics']);
+    Route::get('/immo/stats', [ImmoDashboardController::class, 'stats']);
+    Route::get('/immo/statistics', [ImmoDashboardController::class, 'stats']);
+    Route::get('/dashboard/immo/statistics', [ImmoDashboardController::class, 'stats']);
+    Route::get('/dashboard/immo/stats', [ImmoDashboardController::class, 'stats']);
     Route::get('/immo/settings', [DashboardController::class, 'getImmoSettings']);
     Route::match(['put', 'post'], '/immo/settings', [DashboardController::class, 'updateImmoSettings']);
 });
 
 // ==========================================
-// 8. Messagerie Chauffeurs (Driver Messages)
+// Messagerie Voyageurs Immobilier (Hybride / Sanctum & Direct)
+// ==========================================
+Route::get('/messages/conversations', [MessageController::class, 'conversations']);
+Route::get('/messages/{userId}', [MessageController::class, 'show']);
+Route::post('/messages/send', [MessageController::class, 'send']);
+
+// ==========================================
+// 8. Messagerie Chauffeurs & Routes Protégées Sanctum
 // ==========================================
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/dashboard/auto/settings', [DashboardController::class, 'getAutoSettings']);
     Route::match(['put', 'post'], '/dashboard/auto/settings', [DashboardController::class, 'updateAutoSettings']);
+
+    // Gestion Immobilière Sanctum (ImmoDashboardController)
+    Route::get('/dashboard/immo', [ImmoDashboardController::class, 'overview']);
+    Route::get('/dashboard/immo/recent-bookings', [ImmoDashboardController::class, 'recentBookings']);
+    Route::get('/dashboard/immo/top-properties', [ImmoDashboardController::class, 'topProperties']);
+    Route::get('/dashboard/immo/export', [ImmoDashboardController::class, 'exportReport']);
+    Route::get('/immo/finances', [ImmoDashboardController::class, 'finances']);
+    Route::get('/immo/finances/fiscal-report', [ImmoDashboardController::class, 'fiscalReport']);
+    Route::get('/immo/finances/attestation', [ImmoDashboardController::class, 'attestation']);
+    Route::get('/dashboard/immo/finances', [ImmoDashboardController::class, 'finances']);
+    Route::get('/dashboard/immo/finances/fiscal-report', [ImmoDashboardController::class, 'fiscalReport']);
+    Route::get('/dashboard/immo/finances/attestation', [ImmoDashboardController::class, 'attestation']);
+    Route::get('/immo/stats', [ImmoDashboardController::class, 'stats']);
+    Route::get('/immo/statistics', [ImmoDashboardController::class, 'stats']);
+    Route::get('/dashboard/immo/statistics', [ImmoDashboardController::class, 'stats']);
+    Route::get('/dashboard/immo/stats', [ImmoDashboardController::class, 'stats']);
+    Route::post('/properties', [PropertyController::class, 'store']);
 
     Route::get('/driver-messages/conversations', [DriverMessageController::class, 'conversations']);
     Route::get('/driver-messages/thread', [DriverMessageController::class, 'thread']);

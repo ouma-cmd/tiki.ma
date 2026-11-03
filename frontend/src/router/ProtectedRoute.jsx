@@ -12,8 +12,19 @@ export const ProtectedRoute = ({ allowedRoles = [] }) => {
   }
 
   // 2. Rôle non autorisé -> Redirection vers son propre tableau de bord
-  if (allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
-    const userHomeDashboard = `/dashboard/${user.role}`;
+  const normalizedRole = user.role === 'traveler' ? 'user' : (user.role === 'host' ? 'immo' : user.role);
+  const isAllowed =
+    allowedRoles.length === 0 ||
+    allowedRoles.includes(user.role) ||
+    allowedRoles.includes(normalizedRole);
+
+  if (!isAllowed) {
+    const userHomeDashboard =
+      normalizedRole === 'immo'
+        ? '/dashboard/immo'
+        : normalizedRole === 'user'
+        ? '/dashboard/user'
+        : `/dashboard/${normalizedRole}`;
     return <Navigate to={userHomeDashboard} replace />;
   }
 

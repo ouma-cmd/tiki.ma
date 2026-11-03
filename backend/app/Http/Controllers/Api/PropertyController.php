@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Property;
+use App\Models\Booking;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
@@ -228,6 +229,93 @@ class PropertyController extends BaseApiController
         return response()->json([
             'success' => true,
             'message' => 'Hébergement supprimé avec succès',
+        ]);
+    }
+
+    /**
+     * Planning de disponibilité et réservations d'un logement
+     * GET /api/properties/{id}/calendar
+     */
+    public function calendar($id): JsonResponse
+    {
+        $property = Property::find($id);
+
+        if (!$property) {
+            return $this->error("Hébergement introuvable avec l'identifiant {$id}", 404);
+        }
+
+        // Récupérer les réservations pour ce logement
+        $bookings = Booking::with('user')
+            ->where('property_id', $id)
+            ->whereIn('status', ['confirmed', 'in_progress', 'pending', 'completed'])
+            ->orderBy('arrival_date', 'asc')
+            ->get();
+
+        $statusFrMap = [
+            'confirmed' => 'Confirmé',
+            'in_progress' => 'En cours',
+            'pending' => 'En attente',
+            'completed' => 'Terminé',
+            'cancelled' => 'Annulé',
+        ];
+
+        $tagMap = [
+            'confirmed' => 'g',
+            'in_progress' => 'b',
+            'pending' => 'a',
+            'completed' => 'g',
+            'cancelled' => 'rd',
+        ];
+
+        $reservations = $bookings->map(function ($b) use ($statusFrMap, $tagMap) {
+            $guestName = trim(($b->first_name ?? '') . ' ' . ($b->last_name ?? ''));
+            if (empty($guestName) && $b->user) {
+                $guestName = $b->user->name;
+            }
+
+            return [
+                'id' => $b->id,
+                'reference' => $b->reference ?? ('TK-PROP-' . $b->id),
+                'guest' => $guestName ?: 'Voyageur vérifié',
+                'email' => $b->email ?? $b->user?->email ?? '',
+                'phone' => $b->phone ?? '',
+                'arrival_date' => $b->arrival_date ? $b->arrival_date->format('Y-m-d') : null,
+                'departure_date' => $b->departure_date ? $b->departure_date->format('Y-m-d') : null,
+                'nights' => (int) $b->nights,
+                'guests_count' => (int) $b->guests_count,
+                'total_price' => (float) $b->total_price,
+                'status' => $statusFrMap[$b->status] ?? ucfirst($b->status),
+                'statusTag' => $tagMap[$b->status] ?? 'g',
+                'raw_status' => $b->status,
+            ];
+        });
+
+        // Extraire la liste des dates occupées (Y-m-d)
+        $bookedDates = [];
+        foreach ($bookings as $b) {
+            if ($b->arrival_date && $b->departure_date) {
+                $start = $b->arrival_date->copy();
+                $end = $b->departure_date->copy();
+                while ($start < $end) {
+                    $bookedDates[] = $start->format('Y-m-d');
+                    $start->addDay();
+                }
+            }
+        }
+        $bookedDates = array_values(array_unique($bookedDates));
+
+        return response()->json([
+            'success' => true,
+            'property' => [
+                'id' => $property->id,
+                'name' => $property->name,
+                'city' => $property->city,
+                'type' => $property->type,
+                'price' => (float) $property->price,
+                'image' => $property->image,
+            ],
+            'reservations' => $reservations,
+            'booked_dates' => $bookedDates,
         ]);
     }
 }

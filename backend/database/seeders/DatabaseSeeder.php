@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
             CarSeeder::class,
             ServiceSeeder::class,
             ReviewSeeder::class,
+            MessageSeeder::class,
         ]);
     }
 }

@@ -49,84 +49,9 @@ export const AutoDashboard = () => {
   const [autoStatsData, setAutoStatsData] = useState(null);
   const [loadingAutoStats, setLoadingAutoStats] = useState(true);
 
-  // État de la flotte automobile
-  const [vehicles, setVehicles] = useState(() => [
-    {
-      id: 1,
-      brand: 'Mercedes-Benz',
-      model: 'Classe S 500 Longue',
-      category: 'Berline Prestige',
-      plate: '26-A-89420',
-      pricePerDay: 2800,
-      transmission: 'Automatique 9G-Tronic',
-      seats: 5,
-      fuel: 'Hybride Essence',
-      driver: 'Hamid B. (Casablanca)',
-      status: 'En mission',
-      statusTag: 'g',
-      photo: 'https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?auto=format&fit=crop&w=800&q=80',
-    },
-    {
-      id: 2,
-      brand: 'Tesla',
-      model: 'Model Y Grande Autonomie',
-      category: 'Berline Électrique',
-      plate: '11-B-34201',
-      pricePerDay: 1500,
-      transmission: 'Automatique Dual Motor',
-      seats: 5,
-      fuel: '100% Électrique',
-      driver: 'Rachid T. (Marrakech)',
-      status: 'Disponible',
-      statusTag: 'a',
-      photo: 'https://images.unsplash.com/photo-1560958089-b8a1929cea89?auto=format&fit=crop&w=800&q=80',
-    },
-    {
-      id: 3,
-      brand: 'Porsche',
-      model: 'Cayenne Coupé V6',
-      category: 'SUV Prestige',
-      plate: '33-D-77119',
-      pricePerDay: 3200,
-      transmission: 'Automatique Tiptronic',
-      seats: 5,
-      fuel: 'Essence Twin-Turbo',
-      driver: 'Amine K. (Tanger)',
-      status: 'En mission',
-      statusTag: 'g',
-      photo: 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=800&q=80',
-    },
-    {
-      id: 4,
-      brand: 'Land Rover',
-      model: 'Range Rover Sport P400',
-      category: 'SUV Prestige',
-      plate: '1-A-99201',
-      pricePerDay: 2600,
-      transmission: 'Automatique 8 rapports',
-      seats: 7,
-      fuel: 'Diesel MHEV',
-      driver: 'Hamid B. (Casablanca)',
-      status: 'En révision',
-      statusTag: 'o',
-      photo: 'https://images.unsplash.com/photo-1606664515524-ed2f786a0bd6?auto=format&fit=crop&w=800&q=80',
-    },
-    {
-      id: 5,
-      brand: 'BMW',
-      model: 'Série 5 M Sport',
-      category: 'Berline VIP',
-      plate: '26-B-12890',
-      pricePerDay: 1600,
-      transmission: 'Automatique Steptronic',
-      seats: 5,
-      fuel: 'Diesel Mild-Hybrid',
-      driver: 'Rachid T. (Marrakech)',
-      status: 'Disponible',
-      statusTag: 'a',
-      photo: 'https://images.unsplash.com/photo-1555215695-3004980ad54e?auto=format&fit=crop&w=800&q=80',
-    },
-  ]);
+  // État de la flotte automobile (Initialisé à vide avec loading pour éviter tout flash de mockdata)
+  const [vehicles, setVehicles] = useState([]);
+  const [loadingVehicles, setLoadingVehicles] = useState(true);
 
   // Réservations de véhicules (initialement vides, chargées dynamiquement depuis MySQL)
   const [carReservations, setCarReservations] = useState([]);
@@ -233,14 +158,14 @@ export const AutoDashboard = () => {
     }
   }, [activeChatId, chatMessages]);
 
-  // Paramètres Flotte Auto (Backend MySQL /api/dashboard/auto/settings)
+  // Paramètres Flotte Auto (Backend MySQL /api/dashboard/auto/settings - Initialisés à vide sans mock)
   const [fleetSettings, setFleetSettings] = useState({
-    companyName: 'Tiki Mobility & Chauffeurs SARL',
-    licenseNumber: 'LIC-TR-2024-MA-0892',
-    email: 'auto@tiki.ma',
-    phone: '+212 5 22 40 80 90',
-    rib: '022 780 0001928374650123 78',
-    bank: 'Banque Centrale Populaire (BCP)',
+    companyName: '',
+    licenseNumber: '',
+    email: '',
+    phone: '',
+    rib: '',
+    bank: '',
     airportBadgeDelivery: true,
     instantBooking: true,
   });
@@ -674,6 +599,7 @@ export const AutoDashboard = () => {
   // Récupération de la flotte automobile
   useEffect(() => {
     let isMounted = true;
+    setLoadingVehicles(true);
 
     carsApi
       .getAll()
@@ -704,7 +630,12 @@ export const AutoDashboard = () => {
           setVehicles(mapped);
         }
       })
-      .catch(console.warn);
+      .catch(console.warn)
+      .finally(() => {
+        if (isMounted) {
+          setLoadingVehicles(false);
+        }
+      });
 
     return () => {
       isMounted = false;
@@ -1224,51 +1155,68 @@ export const AutoDashboard = () => {
               </div>
 
               <div className="dash-props-grid">
-                {vehicles.map((car) => (
-                  <div key={`dash-vehicle-${car.id}`} className="dash-prop-card">
-                    <div className="dash-prop-img-wrap">
-                      <img
-                        src={car.photo}
-                        alt={`${car.brand} ${car.model}`}
-                        className="dash-prop-img"
-                        onError={(e) => {
-                          e.currentTarget.src = 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80';
-                        }}
-                      />
-                      <span className="tag a dash-prop-tag">{car.category}</span>
-                      <span className={`tag ${car.statusTag} dash-prop-status`}>{car.status}</span>
+                {loadingVehicles ? (
+                  [1, 2, 3, 4].map((n) => (
+                    <div key={`skel-v-${n}`} className="dash-prop-card animate-pulse">
+                      <div className="bg-gray-100" style={{ height: '170px', width: '100%', borderRadius: '12px 12px 0 0' }} />
+                      <div className="dash-prop-body" style={{ padding: '16px' }}>
+                        <div className="bg-gray-100 rounded" style={{ height: '20px', width: '70%', marginBottom: '10px' }} />
+                        <div className="bg-gray-100 rounded" style={{ height: '14px', width: '45%', marginBottom: '12px' }} />
+                        <div className="bg-gray-100 rounded" style={{ height: '22px', width: '35%' }} />
+                      </div>
                     </div>
-                    <div className="dash-prop-body">
-                      <h4 className="dash-prop-title">{car.brand} {car.model}</h4>
-                      <div className="dash-prop-sub">
-                        <span>{car.seats} places · {car.fuel} · {car.transmission}</span>
-                        <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--m)' }}>
-                          Chauffeur : <b>{car.driver}</b> · Immat : <code>{car.plate}</code>
+                  ))
+                ) : vehicles.length === 0 ? (
+                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px', color: 'var(--m)' }}>
+                    Aucun véhicule enregistré. Cliquez sur "+ Ajouter un véhicule" pour enrichir votre flotte.
+                  </div>
+                ) : (
+                  vehicles.map((car) => (
+                    <div key={`dash-vehicle-${car.id}`} className="dash-prop-card">
+                      <div className="dash-prop-img-wrap">
+                        <img
+                          src={car.photo}
+                          alt={`${car.brand} ${car.model}`}
+                          className="dash-prop-img"
+                          onError={(e) => {
+                            e.currentTarget.src = 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80';
+                          }}
+                        />
+                        <span className="tag a dash-prop-tag">{car.category}</span>
+                        <span className={`tag ${car.statusTag} dash-prop-status`}>{car.status}</span>
+                      </div>
+                      <div className="dash-prop-body">
+                        <h4 className="dash-prop-title">{car.brand} {car.model}</h4>
+                        <div className="dash-prop-sub">
+                          <span>{car.seats} places · {car.fuel} · {car.transmission}</span>
+                          <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--m)' }}>
+                            Chauffeur : <b>{car.driver}</b> · Immat : <code>{car.plate}</code>
+                          </div>
+                        </div>
+                        <div className="dash-prop-price">
+                          {fmt(car.pricePerDay)} MAD <small>/ jour</small>
+                        </div>
+                        <div className="dash-prop-actions">
+                          <button
+                            className="bt o"
+                            onClick={() => setSelectedCarForEdit(car)}
+                            title="Consulter et modifier la fiche véhicule"
+                          >
+                            Fiche véhicule
+                          </button>
+                          <button
+                            className="bt o"
+                            style={{ color: '#dc2626' }}
+                            onClick={() => handleDeleteCar(car.id)}
+                            title="Retirer le véhicule de la flotte"
+                          >
+                            Retirer
+                          </button>
                         </div>
                       </div>
-                      <div className="dash-prop-price">
-                        {fmt(car.pricePerDay)} MAD <small>/ jour</small>
-                      </div>
-                      <div className="dash-prop-actions">
-                        <button
-                          className="bt o"
-                          onClick={() => setSelectedCarForEdit(car)}
-                          title="Consulter et modifier la fiche véhicule"
-                        >
-                          Fiche véhicule
-                        </button>
-                        <button
-                          className="bt o"
-                          style={{ color: '#dc2626' }}
-                          onClick={() => handleDeleteCar(car.id)}
-                          title="Retirer le véhicule de la flotte"
-                        >
-                          Retirer
-                        </button>
-                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -1827,39 +1775,54 @@ export const AutoDashboard = () => {
                 <div className="card">
                   <b>Taux de rotation par catégorie</b>
                   <div style={{ display: 'grid', gap: '14px', marginTop: '16px' }}>
-                    {(autoStatsData?.category_occupancy || [
-                      { name: 'Berlines VIP & Prestige', rate: 92, label: "92% d'occupation" },
-                      { name: 'SUV 4x4 Luxe', rate: 85, label: "85% d'occupation" },
-                      { name: 'Électrique (Tesla)', rate: 74, label: "74% d'occupation" },
-                    ]).map((cat, idx) => (
-                      <div key={idx}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
-                          <span>{cat.name}</span>
-                          <b>{cat.label || `${cat.rate}% d'occupation`}</b>
+                    {loadingAutoStats ? (
+                      [1, 2, 3].map((idx) => (
+                        <div key={idx}>
+                          <div className="animate-pulse bg-gray-100 rounded" style={{ height: '14px', width: '50%', marginBottom: '8px' }} />
+                          <div className="animate-pulse bg-gray-100 rounded" style={{ height: '8px', width: '100%' }} />
                         </div>
-                        <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginTop: '6px' }}>
-                          <div style={{ width: `${Math.min(100, Math.max(0, cat.rate))}%`, height: '100%', background: 'var(--r)' }} />
+                      ))
+                    ) : (autoStatsData?.category_occupancy && autoStatsData.category_occupancy.length > 0) ? (
+                      autoStatsData.category_occupancy.map((cat, idx) => (
+                        <div key={idx}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                            <span>{cat.name}</span>
+                            <b>{cat.label || `${cat.rate}% d'occupation`}</b>
+                          </div>
+                          <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginTop: '6px' }}>
+                            <div style={{ width: `${Math.min(100, Math.max(0, cat.rate))}%`, height: '100%', background: 'var(--r)' }} />
+                          </div>
                         </div>
+                      ))
+                    ) : (
+                      <div style={{ padding: '16px 0', color: 'var(--m)', fontSize: '13px' }}>
+                        Aucune donnée d'occupation disponible.
                       </div>
-                    ))}
+                    )}
                   </div>
                 </div>
 
                 <div className="card">
                   <b>Répartition des transferts aéroport</b>
                   <div style={{ display: 'grid', gap: '14px', marginTop: '16px' }}>
-                    {(autoStatsData?.airport_distribution || [
-                      { rank: 1, name: 'Aéroport Casablanca Mohammed V (CMN)', percentage: 42 },
-                      { rank: 2, name: 'Aéroport Marrakech Menara (RAK)', percentage: 38 },
-                      { rank: 3, name: 'Aéroport Tanger Ibn Battouta (TNG)', percentage: 20 },
-                    ]).map((airport, idx) => (
-                      <div key={idx} className="pf">
-                        <b>{airport.rank || idx + 1}</b>
-                        <span>{airport.name}</span>
-                        <i><u style={{ width: `${Math.min(100, Math.max(0, airport.percentage))}%` }}></u></i>
-                        <b>{airport.percentage}%</b>
+                    {loadingAutoStats ? (
+                      [1, 2, 3].map((idx) => (
+                        <div key={idx} className="animate-pulse bg-gray-100 rounded" style={{ height: '28px', width: '100%' }} />
+                      ))
+                    ) : (autoStatsData?.airport_distribution && autoStatsData.airport_distribution.length > 0) ? (
+                      autoStatsData.airport_distribution.map((airport, idx) => (
+                        <div key={idx} className="pf">
+                          <b>{airport.rank || idx + 1}</b>
+                          <span>{airport.name}</span>
+                          <i><u style={{ width: `${Math.min(100, Math.max(0, airport.percentage))}%` }}></u></i>
+                          <b>{airport.percentage}%</b>
+                        </div>
+                      ))
+                    ) : (
+                      <div style={{ padding: '16px 0', color: 'var(--m)', fontSize: '13px' }}>
+                        Aucun transfert aéroport répertorié.
                       </div>
-                    ))}
+                    )}
                   </div>
                 </div>
               </div>
@@ -1879,81 +1842,95 @@ export const AutoDashboard = () => {
               </div>
 
               <div className="card" style={{ maxWidth: '720px' }}>
-                <form
-                  onSubmit={handleSaveSettings}
-                  style={{ display: 'grid', gap: '16px' }}
-                >
-                  <div>
-                    <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                      Raison Sociale
-                    </label>
-                    <input
-                      type="text"
-                      value={fleetSettings.companyName || ''}
-                      onChange={(e) => setFleetSettings({ ...fleetSettings, companyName: e.target.value })}
-                      style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                    />
-                  </div>
-
-                  <div className="dash-modal-grid">
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        N° Licence Transport Touristique
-                      </label>
-                      <input
-                        type="text"
-                        value={fleetSettings.licenseNumber || ''}
-                        onChange={(e) => setFleetSettings({ ...fleetSettings, licenseNumber: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
+                {loadingSettings ? (
+                  <div style={{ display: 'grid', gap: '16px', padding: '10px 0' }}>
+                    <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px', width: '100%' }} />
+                    <div className="dash-modal-grid">
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
                     </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        Email professionnel
-                      </label>
-                      <input
-                        type="email"
-                        value={fleetSettings.email || ''}
-                        onChange={(e) => setFleetSettings({ ...fleetSettings, email: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
+                    <div className="dash-modal-grid">
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
                     </div>
                   </div>
-
-                  <div className="dash-modal-grid">
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        RIB Bancaire (Virements réservations)
-                      </label>
-                      <input
-                        type="text"
-                        value={fleetSettings.rib || ''}
-                        onChange={(e) => setFleetSettings({ ...fleetSettings, rib: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        Établissement Bancaire
-                      </label>
-                      <input
-                        type="text"
-                        value={fleetSettings.bank || ''}
-                        onChange={(e) => setFleetSettings({ ...fleetSettings, bank: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="bt d"
-                    style={{ marginTop: '10px', opacity: savingSettings ? 0.7 : 1, cursor: savingSettings ? 'not-allowed' : 'pointer' }}
-                    disabled={savingSettings}
+                ) : (
+                  <form
+                    onSubmit={handleSaveSettings}
+                    style={{ display: 'grid', gap: '16px' }}
                   >
-                    {savingSettings ? 'Enregistrement en cours...' : 'Enregistrer les paramètres'}
-                  </button>
-                </form>
+                    <div>
+                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                        Raison Sociale
+                      </label>
+                      <input
+                        type="text"
+                        value={fleetSettings.companyName || ''}
+                        onChange={(e) => setFleetSettings({ ...fleetSettings, companyName: e.target.value })}
+                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                      />
+                    </div>
+
+                    <div className="dash-modal-grid">
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          N° Licence Transport Touristique
+                        </label>
+                        <input
+                          type="text"
+                          value={fleetSettings.licenseNumber || ''}
+                          onChange={(e) => setFleetSettings({ ...fleetSettings, licenseNumber: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          Email professionnel
+                        </label>
+                        <input
+                          type="email"
+                          value={fleetSettings.email || ''}
+                          onChange={(e) => setFleetSettings({ ...fleetSettings, email: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="dash-modal-grid">
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          RIB Bancaire (Virements réservations)
+                        </label>
+                        <input
+                          type="text"
+                          value={fleetSettings.rib || ''}
+                          onChange={(e) => setFleetSettings({ ...fleetSettings, rib: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          Établissement Bancaire
+                        </label>
+                        <input
+                          type="text"
+                          value={fleetSettings.bank || ''}
+                          onChange={(e) => setFleetSettings({ ...fleetSettings, bank: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="bt d"
+                      style={{ marginTop: '10px', opacity: savingSettings ? 0.7 : 1, cursor: savingSettings ? 'not-allowed' : 'pointer' }}
+                      disabled={savingSettings}
+                    >
+                      {savingSettings ? 'Enregistrement en cours...' : 'Enregistrer les paramètres'}
+                    </button>
+                  </form>
+                )}
               </div>
             </div>
           )}

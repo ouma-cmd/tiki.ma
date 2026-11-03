@@ -2,10 +2,25 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../store';
 import { Icon } from '../../components/Icons';
-import { propertiesApi, carsApi, dashboardApi } from '../../services';
+import { propertiesApi, dashboardApi, immoApi, messagesApi } from '../../services';
 import { fmt } from '../../data/constants';
 import { DashboardLayout } from './DashboardLayout';
-import { VehicleEditModal } from './VehicleEditModal';
+import { PropertyCalendarModal } from './PropertyCalendarModal';
+
+// Barre latérale 100% dédiée à la gestion immobilière
+const IMMO_SIDEBAR = [
+  { type: 'header', label: 'Général' },
+  { id: 'ov', icon: 'grid', label: 'Vue d’ensemble' },
+  { id: 'props', icon: 'home', label: 'Mes biens' },
+  { type: 'header', label: 'Gestion' },
+  { id: 'res', icon: 'cal', label: 'Réservations' },
+  { id: 'msg', icon: 'chat', label: 'Messages (3)' },
+  { id: 'fin', icon: 'wallet', label: 'Finances' },
+  { id: 'rev', icon: 'star', label: 'Avis' },
+  { type: 'header', label: 'Analytics' },
+  { id: 'stats', icon: 'chart', label: 'Statistiques' },
+  { id: 'settings', icon: 'gear', label: 'Paramètres' },
+];
 
 const PROPERTY_IMAGE_PRESETS = [
   {
@@ -62,12 +77,14 @@ export const ImmoDashboard = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('ov');
 
+  // État de chargement global (évite tout flash de mockdata)
+  const [isLoading, setIsLoading] = useState(true);
+
   // État des logements de l'hôte (Chargement direct depuis MySQL sans mockdata)
   const [myProperties, setMyProperties] = useState([]);
-  const [dashboardMetrics, setDashboardMetrics] = useState(() => dashboardApi.getInitialMetrics?.() || []);
-  const [carsList, setCarsList] = useState(() => carsApi.getInitial?.().slice(0, 3) || []);
-  const [sidebarItems, setSidebarItems] = useState(() => dashboardApi.getInitialSidebar?.() || []);
-  const [topPerformers, setTopPerformers] = useState(() => dashboardApi.getInitialTopPerformers?.() || []);
+  const [dashboardMetrics, setDashboardMetrics] = useState([]);
+  const [sidebarItems] = useState(IMMO_SIDEBAR);
+  const [topPerformers, setTopPerformers] = useState([]);
 
   // Modal d'ajout de logement avec tous les champs complets
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -86,48 +103,56 @@ export const ImmoDashboard = () => {
   });
 
   // État des réservations
-  const [reservations, setReservations] = useState(() => dashboardApi.getInitialReservations?.() || []);
+  const [reservations, setReservations] = useState([]);
+  const [recentBookings, setRecentBookings] = useState([]);
   const [resFilter, setResFilter] = useState('all');
 
   // Données dynamiques des onglets (Finances, Avis, Statistiques, Paramètres)
   const [immoFinances, setImmoFinances] = useState(null);
+  const [loadingFinances, setLoadingFinances] = useState(false);
+  const [isDownloadingFiscal, setIsDownloadingFiscal] = useState(false);
+  const [isDownloadingAttestation, setIsDownloadingAttestation] = useState(false);
   const [immoReviewsData, setImmoReviewsData] = useState(null);
   const [immoStatsData, setImmoStatsData] = useState(null);
+  const [loadingStats, setLoadingStats] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
 
-  // Modale d'édition de la Fiche Véhicule
-  const [selectedCarForEdit, setSelectedCarForEdit] = useState(null);
-
-  const handleSaveCarEdit = (updatedCar) => {
-    setCarsList((prev) =>
-      prev.map((c) => (c.id === updatedCar.id ? updatedCar : c))
-    );
-    setSelectedCarForEdit(null);
-    showToast('Fiche véhicule mise à jour avec succès');
-  };
+  // Modale de Calendrier et Disponibilités du Logement
+  const [selectedPropertyForCalendar, setSelectedPropertyForCalendar] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
+    setIsLoading(true);
+
     Promise.all([
       propertiesApi.getAll(),
-      dashboardApi.getImmoStats(),
+      immoApi.getOverview(),
+      immoApi.getRecentBookings(),
+      immoApi.getTopProperties(),
       dashboardApi.getImmoReservations('all'),
-      carsApi.getAll(),
-      dashboardApi.getSidebar(),
-      dashboardApi.getImmoFinances(),
+      immoApi.getFinances(),
       dashboardApi.getImmoReviews(),
-      dashboardApi.getImmoStatistics(),
+      immoApi.getStats(),
       dashboardApi.getImmoSettings(),
+      messagesApi.getConversations(),
     ])
-      .then(([props, immoStats, res, cars, sidebar, fin, rev, stats, sett]) => {
+      .then(([props, overview, recents, tops, allRes, fin, rev, stats, sett, msgs]) => {
         if (!isMounted) return;
         if (props && Array.isArray(props)) setMyProperties(props);
-        if (immoStats?.metrics) setDashboardMetrics(immoStats.metrics);
-        if (immoStats?.topPerformers) setTopPerformers(immoStats.topPerformers);
-        if (res && Array.isArray(res)) setReservations(res);
-        if (cars) setCarsList(cars.slice(0, 3));
-        if (sidebar) setSidebarItems(sidebar);
-        if (fin) setImmoFinances(fin);
+        if (overview?.metrics) setDashboardMetrics(overview.metrics);
+        if (recents && Array.isArray(recents)) setRecentBookings(recents);
+        if (tops && Array.isArray(tops)) setTopPerformers(tops);
+        if (allRes && Array.isArray(allRes)) setReservations(allRes);
+        if (fin) {
+          setImmoFinances(fin);
+          if (fin.bank_name) {
+            setSettings((prev) => ({
+              ...prev,
+              bank: prev.bank || fin.bank_name,
+              rib: prev.rib || fin.masked_rib || '',
+            }));
+          }
+        }
         if (rev) setImmoReviewsData(rev);
         if (stats) setImmoStatsData(stats);
         if (sett?.settings) {
@@ -136,8 +161,19 @@ export const ImmoDashboard = () => {
             ...sett.settings,
           }));
         }
+        if (msgs?.conversations && Array.isArray(msgs.conversations)) {
+          setConversations(msgs.conversations);
+          if (msgs.conversations.length > 0) {
+            setActiveChatId(msgs.conversations[0].id);
+          }
+        }
       })
-      .catch((err) => console.error('[ImmoDashboard API error]', err));
+      .catch((err) => console.error('[ImmoDashboard API error]', err))
+      .finally(() => {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      });
 
     return () => {
       isMounted = false;
@@ -153,43 +189,99 @@ export const ImmoDashboard = () => {
       .catch((err) => console.error('[ImmoDashboard Res Filter error]', err));
   }, [resFilter]);
 
-  // État de la messagerie
-  const [activeChatId, setActiveChatId] = useState(0);
-  const [conversations, setConversations] = useState([
-    {
-      id: 0,
-      guest: 'Sophie Martin',
-      property: 'Riad Anour',
-      avatar: 'SM',
-      chat: [
-        { sender: 'guest', text: 'Bonjour Karim, à quelle heure pouvons-nous arriver au riad vendredi ?', time: 'Hier 14:20' },
-        { sender: 'host', text: 'Bonjour Sophie ! Le check-in est à partir de 15h, mais vous pouvez déposer vos bagages dès midi.', time: 'Hier 15:02' },
-        { sender: 'guest', text: 'Parfait merci ! Est-il possible de préparer un thé de bienvenue à la menthe ?', time: 'Aujourd’hui 10:15' },
-      ],
-    },
-    {
-      id: 1,
-      guest: 'Ahmed Berrada',
-      property: 'Villa Palmeraie',
-      avatar: 'AB',
-      chat: [
-        { sender: 'guest', text: 'Salam Karim, la piscine sera-t-elle bien chauffée à notre arrivée samedi ?', time: 'Hier 18:30' },
-        { sender: 'host', text: 'Oui absolument, le chauffage est programmé à 29°C 24h à l’avance.', time: 'Hier 19:10' },
-      ],
-    },
-    {
-      id: 2,
-      guest: 'Carlos Diaz',
-      property: 'Mercedes Classe S',
-      avatar: 'CD',
-      chat: [
-        { sender: 'guest', text: 'Hello Karim, is the airport pickup confirmed for 4:30 PM with Hamid?', time: 'Aujourd’hui 11:45' },
-        { sender: 'host', text: 'Yes Carlos, driver Hamid will wait at Terminal 1 with a Tiki sign.', time: 'Aujourd’hui 12:00' },
-      ],
-    },
-  ]);
+  // État de la messagerie voyageurs (100% MySQL avec Cache Local)
+  const [conversations, setConversations] = useState(() => {
+    try {
+      const cached = localStorage.getItem('tiki_cached_host_conversations');
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeChatId, setActiveChatId] = useState(() => {
+    try {
+      const cached = localStorage.getItem('tiki_cached_host_conversations');
+      const list = cached ? JSON.parse(cached) : [];
+      return list.length > 0 ? list[0].id : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isChatLoading, setIsChatLoading] = useState(false);
+  const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [msgInput, setMsgInput] = useState('');
   const chatMessagesRef = useRef(null);
+
+  // Charger les conversations réelles depuis Laravel
+  const fetchConversations = async (selectUserId = null) => {
+    setIsChatLoading(true);
+    try {
+      const res = await messagesApi.getConversations();
+      const list = res?.conversations || [];
+      if (list.length > 0) {
+        const idToSelect = selectUserId || (activeChatId && list.some((c) => c.id === activeChatId) ? activeChatId : list[0].id);
+        setActiveChatId(idToSelect);
+
+        try {
+          const detailRes = await messagesApi.getConversation(idToSelect);
+          const fullChat = detailRes?.messages || [];
+          const updatedList = list.map((c) =>
+            c.id === idToSelect
+              ? { ...c, unread_count: 0, chat: fullChat.length > 0 ? fullChat : (c.chat || []) }
+              : c
+          );
+          setConversations(updatedList);
+          try {
+            localStorage.setItem('tiki_cached_host_conversations', JSON.stringify(updatedList));
+          } catch (e) {}
+          return;
+        } catch (detailErr) {
+          console.warn('[ImmoDashboard] Detail messages fallback', detailErr);
+        }
+
+        setConversations(list);
+        try {
+          localStorage.setItem('tiki_cached_host_conversations', JSON.stringify(list));
+        } catch (e) {}
+      } else {
+        setConversations((prev) => (prev.length > 0 ? prev : []));
+      }
+    } catch (err) {
+      console.error('[ImmoDashboard] Error loading conversations', err);
+    } finally {
+      setIsChatLoading(false);
+    }
+  };
+
+  // Recharger lors de l'activation de l'onglet messagerie
+  useEffect(() => {
+    if (activeTab === 'msg') {
+      fetchConversations();
+    }
+  }, [activeTab]);
+
+  // Sélectionner une conversation et charger l'historique complet
+  const handleSelectConversation = async (convId) => {
+    setActiveChatId(convId);
+    try {
+      const res = await messagesApi.getConversation(convId);
+      if (res?.messages) {
+        setConversations((prev) => {
+          const updated = prev.map((c) =>
+            c.id === convId
+              ? { ...c, unread_count: 0, chat: res.messages }
+              : c
+          );
+          try {
+            localStorage.setItem('tiki_cached_host_conversations', JSON.stringify(updated));
+          } catch (e) {}
+          return updated;
+        });
+      }
+    } catch (err) {
+      console.error('[ImmoDashboard] Error loading conversation thread', err);
+    }
+  };
 
   useEffect(() => {
     if (chatMessagesRef.current) {
@@ -197,35 +289,70 @@ export const ImmoDashboard = () => {
     }
   }, [activeChatId, conversations]);
 
-  // Paramètres du profil hôte (Synchronisés avec MySQL)
+  // Paramètres du profil hôte (Synchronisés avec MySQL, initialisés sans fausses valeurs)
   const [settings, setSettings] = useState({
-    name: 'Youssef Benkirane',
-    email: 'immo@tiki.ma',
-    phone: '+212 6 62 33 44 55',
-    rib: '011 780 0000123456789012 45',
-    bank: 'Attijariwafa bank',
-    companyName: 'Atlas Hospitality & Riads SARL',
-    licenseNumber: 'LIC-IMMO-2024-MA-7741',
+    name: '',
+    email: '',
+    phone: '',
+    rib: '',
+    bank: '',
+    companyName: '',
+    licenseNumber: '',
     emailNotif: true,
     smsNotif: true,
   });
 
-  // Exporter les réservations en CSV réel téléchargeable
-  const handleExportCSV = () => {
-    const headers = ['ID', 'Bien', 'Voyageur', 'Dates', 'Montant', 'Statut'];
-    const rows = reservations.map((r) => [r.id, `"${r.item}"`, `"${r.guest}"`, `"${r.dates}"`, `"${r.amount}"`, `"${r.status}"`]);
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `reservations_tiki_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast('Fichier CSV exporté et téléchargé avec succès !');
+  // Exporter les réservations en CSV réel via l'API Laravel (GET /api/dashboard/immo/export)
+  const handleExportCSV = async () => {
+    try {
+      await immoApi.exportReport();
+      showToast('Export CSV généré et téléchargé avec succès !');
+    } catch (err) {
+      console.warn('[ImmoDashboard Export fallback]', err);
+      // Fallback local CSV si nécessaire
+      const headers = ['ID', 'Bien', 'Voyageur', 'Dates', 'Montant', 'Statut'];
+      const rows = reservations.map((r) => [r.id, `"${r.item}"`, `"${r.guest}"`, `"${r.dates}"`, `"${r.amount}"`, `"${r.status}"`]);
+      const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `reservations_tiki_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('Fichier CSV exporté et téléchargé avec succès !');
+    }
   };
 
-  // Ajouter un nouveau logement
+  // Télécharger le Relevé fiscal annuel en CSV (GET /api/immo/finances/fiscal-report)
+  const handleDownloadFiscalReport = async () => {
+    try {
+      setIsDownloadingFiscal(true);
+      await immoApi.downloadFiscalReport();
+      showToast('Relevé fiscal annuel CSV téléchargé avec succès !');
+    } catch (err) {
+      console.error('[ImmoDashboard Fiscal report error]', err);
+      showToast('Erreur lors du téléchargement du relevé fiscal', 'error');
+    } finally {
+      setIsDownloadingFiscal(false);
+    }
+  };
+
+  // Télécharger l'Attestation officielle de revenus (GET /api/immo/finances/attestation)
+  const handleDownloadAttestation = async () => {
+    try {
+      setIsDownloadingAttestation(true);
+      await immoApi.downloadIncomeCertificate();
+      showToast('Attestation officielle de revenus générée et téléchargée avec succès !');
+    } catch (err) {
+      console.error('[ImmoDashboard Attestation error]', err);
+      showToast("Erreur lors de la génération de l'attestation", 'error');
+    } finally {
+      setIsDownloadingAttestation(false);
+    }
+  };
+
+  // Ajouter un nouveau logement via POST /api/properties (immoApi.addProperty)
   const handleAddPropertySubmit = async (e) => {
     e.preventDefault();
     if (!newProp.name.trim()) {
@@ -261,9 +388,18 @@ export const ImmoDashboard = () => {
     };
 
     try {
-      const res = await propertiesApi.create(createdItem);
-      const saved = res?.data || res || { ...createdItem, id: Date.now() };
+      const res = await immoApi.addProperty(createdItem);
+      const saved = res?.data || res?.property || res || { ...createdItem, id: Date.now() };
       setMyProperties((prev) => [saved, ...prev]);
+
+      // Actualiser les métriques et les biens les plus performants
+      immoApi.getOverview().then((overview) => {
+        if (overview?.metrics) setDashboardMetrics(overview.metrics);
+      }).catch(() => {});
+
+      immoApi.getTopProperties().then((tops) => {
+        if (tops && Array.isArray(tops)) setTopPerformers(tops);
+      }).catch(() => {});
 
       // Déclenche l'événement global pour synchroniser HomePage et SearchPage
       window.dispatchEvent(
@@ -326,25 +462,67 @@ export const ImmoDashboard = () => {
     }
   };
 
-  // Envoyer un message dans le chat
-  const handleSendChatMessage = (e) => {
+  // Envoyer un message dans le chat et l'enregistrer dans MySQL
+  const handleSendChatMessage = async (e) => {
     e.preventDefault();
-    if (!msgInput.trim()) return;
+    const text = msgInput.trim();
+    if (!text || !currentChat) return;
+
+    const targetUserId = currentChat.id || currentChat.userId;
+    const tempId = `temp-${Date.now()}`;
+    const optimisticMsg = {
+      id: tempId,
+      sender: 'host',
+      text: text,
+      time: 'À l’instant',
+      created_at: new Date().toISOString(),
+      is_read: false,
+    };
+
+    // Mise à jour optimiste immédiate dans l'UI
     setConversations((prev) =>
       prev.map((c) =>
-        c.id === activeChatId
+        c.id === currentChat.id
           ? {
               ...c,
-              chat: [
-                ...c.chat,
-                { sender: 'host', text: msgInput, time: 'À l’instant' },
-              ],
+              chat: [...(c.chat || []), optimisticMsg],
+              last_message: { text, time: 'À l’instant' },
             }
           : c
       )
     );
     setMsgInput('');
-    showToast('Message envoyé au voyageur !');
+    setIsSendingMessage(true);
+
+    try {
+      const res = await messagesApi.sendMessage({
+        receiver_id: targetUserId,
+        content: text,
+        booking_id: currentChat.booking_id,
+        property_id: currentChat.property_id,
+      });
+
+      if (res?.message) {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === currentChat.id
+              ? {
+                  ...c,
+                  chat: (c.chat || []).map((m) =>
+                    m.id === tempId ? res.message : m
+                  ),
+                }
+              : c
+          )
+        );
+      }
+      showToast('Message envoyé au voyageur !');
+    } catch (err) {
+      console.error('[ImmoDashboard] Send message error', err);
+      showToast(err.message || 'Erreur lors de l’envoi du message', 'error');
+    } finally {
+      setIsSendingMessage(false);
+    }
   };
 
   // Sauvegarder les paramètres dans MySQL
@@ -367,17 +545,22 @@ export const ImmoDashboard = () => {
     return r.status.toLowerCase() === resFilter.toLowerCase();
   });
 
-  const currentChat = conversations.find((c) => c.id === activeChatId) || conversations[0];
+  const currentChat = conversations.find((c) => c.id === activeChatId) || (conversations.length > 0 ? conversations[0] : null);
+  const unreadMessagesCount = conversations.reduce((acc, c) => acc + (c.unread_count || 0), 0);
 
   return (
     <DashboardLayout title="Espace Propriétaire Immobilier" roleLabel="Hôte Immo" badgeColor="g">
       <div className="dl">
         {/* Navigation Barre Latérale (Onglets interactifs) */}
         <aside className="sd">
-          {sidebarItems.map((item, idx) =>
-            item.type === 'header' ? (
-              <small key={idx}>{item.label}</small>
-            ) : (
+          {sidebarItems.map((item, idx) => {
+            if (item.type === 'header') {
+              return <small key={idx}>{item.label}</small>;
+            }
+            const label = item.id === 'msg'
+              ? (unreadMessagesCount > 0 ? `Messages (${unreadMessagesCount})` : 'Messages')
+              : item.label;
+            return (
               <button
                 key={item.id}
                 type="button"
@@ -385,10 +568,10 @@ export const ImmoDashboard = () => {
                 onClick={() => setActiveTab(item.id)}
               >
                 <Icon name={item.icon} />
-                <span>{item.label}</span>
+                <span>{label}</span>
               </button>
-            )
-          )}
+            );
+          })}
         </aside>
 
         {/* Contenu dynamique selon l'onglet cliqué */}
@@ -414,15 +597,26 @@ export const ImmoDashboard = () => {
               </div>
 
               <div className="mt">
-                {dashboardMetrics.map((metric, i) => (
-                  <div key={i} className="card">
-                    <Icon name={metric.icon} />
-                    <b>{metric.value}</b>
-                    <span>{metric.label}</span>
-                    <br />
-                    <i className={metric.trend}>{metric.change}</i>
-                  </div>
-                ))}
+                {isLoading ? (
+                  [1, 2, 3, 4].map((i) => (
+                    <div key={i} className="card">
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '24px', width: '24px', marginBottom: '12px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '28px', width: '90px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '14px', width: '130px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '12px', width: '110px' }} />
+                    </div>
+                  ))
+                ) : (
+                  dashboardMetrics.map((metric, i) => (
+                    <div key={i} className="card">
+                      <Icon name={metric.icon} />
+                      <b>{metric.value}</b>
+                      <span>{metric.label}</span>
+                      <br />
+                      <i className={metric.trend}>{metric.change}</i>
+                    </div>
+                  ))
+                )}
               </div>
 
               <div className="dg">
@@ -445,17 +639,35 @@ export const ImmoDashboard = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {reservations.slice(0, 5).map((res) => (
-                          <tr key={res.id}>
-                            <td>{res.item}</td>
-                            <td>{res.guest}</td>
-                            <td>{res.dates}</td>
-                            <td>{res.amount}</td>
-                            <td>
-                              <span className={`tag ${res.statusTag}`}>{res.status}</span>
+                        {isLoading ? (
+                          [1, 2, 3, 4, 5].map((i) => (
+                            <tr key={`skel-res-${i}`}>
+                              <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '130px' }} /></td>
+                              <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '100px' }} /></td>
+                              <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '90px' }} /></td>
+                              <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '70px' }} /></td>
+                              <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '22px', width: '60px', borderRadius: '12px' }} /></td>
+                            </tr>
+                          ))
+                        ) : (recentBookings.length > 0 ? recentBookings : reservations.slice(0, 5)).length === 0 ? (
+                          <tr>
+                            <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: 'var(--m)' }}>
+                              Aucune réservation récente trouvée
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          (recentBookings.length > 0 ? recentBookings : reservations.slice(0, 5)).map((res) => (
+                            <tr key={res.id}>
+                              <td>{res.item}</td>
+                              <td>{res.guest}</td>
+                              <td>{res.dates}</td>
+                              <td>{res.amount}</td>
+                              <td>
+                                <span className={`tag ${res.statusTag}`}>{res.status}</span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -463,16 +675,28 @@ export const ImmoDashboard = () => {
 
                 <div className="card">
                   <b>Biens les plus performants</b>
-                  {topPerformers.map((perf) => (
-                    <div key={perf.rank} className="pf">
-                      <b>{perf.rank}</b>
-                      <span>{perf.name}</span>
-                      <i>
-                        <u style={{ width: `${perf.percent}%` }}></u>
-                      </i>
-                      <span>{perf.score} MAD</span>
+                  {isLoading ? (
+                    <div style={{ marginTop: '14px', display: 'grid', gap: '12px' }}>
+                      {[1, 2, 3].map((i) => (
+                        <div key={i} className="animate-pulse bg-gray-100 rounded" style={{ height: '36px', width: '100%' }} />
+                      ))}
                     </div>
-                  ))}
+                  ) : topPerformers.length === 0 ? (
+                    <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--m)', fontSize: '13px' }}>
+                      Aucun classement disponible pour le moment
+                    </div>
+                  ) : (
+                    topPerformers.map((perf) => (
+                      <div key={perf.rank} className="pf">
+                        <b>{perf.rank}</b>
+                        <span>{perf.name}</span>
+                        <i>
+                          <u style={{ width: `${perf.percent}%` }}></u>
+                        </i>
+                        <span>{perf.score} MAD</span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             </>
@@ -496,120 +720,82 @@ export const ImmoDashboard = () => {
               </div>
 
               <div className="dash-props-grid">
-                {myProperties.map((p) => (
-                  <div key={p.id} className="dash-prop-card">
-                    <div className="dash-prop-img-wrap">
-                      <img
-                        src={p.image || p.gallery?.[0] || 'https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?auto=format&fit=crop&w=800&q=80'}
-                        alt={p.name}
-                        className="dash-prop-img"
-                      />
-                      <span className="tag g dash-prop-tag">{p.city}</span>
-                      <span className="tag g dash-prop-status">En ligne</span>
-                    </div>
-                    <div className="dash-prop-body">
-                      <h4 className="dash-prop-title">{p.name}</h4>
-                      <div className="dash-prop-sub">
-                        <span>★ {p.rating} ({p.reviewsCount} avis)</span>
-                        <span>· {p.bedrooms} ch.</span>
-                      </div>
-                      <div className="dash-prop-price">
-                        {fmt(p.price)} MAD <small>/ nuit</small>
-                      </div>
-                      <div className="dash-prop-actions">
-                        <button
-                          className="bt o"
-                          onClick={() => {
-                            if (p.id < 10) navigate(`/property/${p.id}`);
-                            else showToast(`Consultation de : ${p.name}`);
-                          }}
-                        >
-                          Voir l'annonce
-                        </button>
-                        <button
-                          className="bt o"
-                          onClick={() => showToast(`Calendrier synchronisé pour : ${p.name}`)}
-                        >
-                          Calendrier
-                        </button>
-                        <button
-                          className="bt o"
-                          style={{ color: '#ef4444' }}
-                          onClick={() => handleDeleteProperty(p.id)}
-                          title="Supprimer ce logement"
-                        >
-                          Supprimer
-                        </button>
+                {isLoading ? (
+                  [1, 2, 3].map((n) => (
+                    <div key={`skel-p-${n}`} className="dash-prop-card animate-pulse">
+                      <div className="bg-gray-100" style={{ height: '170px', width: '100%', borderRadius: '12px 12px 0 0' }} />
+                      <div className="dash-prop-body" style={{ padding: '16px' }}>
+                        <div className="bg-gray-100 rounded" style={{ height: '20px', width: '70%', marginBottom: '10px' }} />
+                        <div className="bg-gray-100 rounded" style={{ height: '14px', width: '45%', marginBottom: '12px' }} />
+                        <div className="bg-gray-100 rounded" style={{ height: '22px', width: '35%' }} />
                       </div>
                     </div>
+                  ))
+                ) : myProperties.length === 0 ? (
+                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px', color: 'var(--m)' }}>
+                    Aucun logement enregistré. Cliquez sur "+ Ajouter un logement" pour publier votre première annonce.
                   </div>
-                ))}
+                ) : (
+                  myProperties.map((p) => (
+                    <div key={p.id} className="dash-prop-card">
+                      <div className="dash-prop-img-wrap">
+                        <img
+                          src={p.image || p.gallery?.[0] || 'https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?auto=format&fit=crop&w=800&q=80'}
+                          alt={p.name}
+                          className="dash-prop-img"
+                        />
+                        <span className="tag g dash-prop-tag">{p.city}</span>
+                        <span className="tag g dash-prop-status">En ligne</span>
+                      </div>
+                      <div className="dash-prop-body">
+                        <h4 className="dash-prop-title">{p.name}</h4>
+                        <div className="dash-prop-sub">
+                          <span>★ {p.rating} ({p.reviewsCount} avis)</span>
+                          <span>· {p.bedrooms} ch.</span>
+                        </div>
+                        <div className="dash-prop-price">
+                          {fmt(p.price)} MAD <small>/ nuit</small>
+                        </div>
+                        <div className="dash-prop-actions">
+                          <button
+                            className="bt o"
+                            onClick={() => {
+                              if (p?.id) {
+                                window.open(`/property/${p.id}`, '_blank');
+                              } else {
+                                showToast(`Consultation de : ${p.name}`);
+                              }
+                            }}
+                            title="Voir l'annonce publique détaillée"
+                          >
+                            Voir l'annonce
+                          </button>
+                          <button
+                            className="bt o"
+                            onClick={() => setSelectedPropertyForCalendar(p)}
+                            title="Consulter le calendrier et les réservations de ce logement"
+                          >
+                            Calendrier
+                          </button>
+                          <button
+                            className="bt o"
+                            style={{ color: '#ef4444' }}
+                            onClick={() => handleDeleteProperty(p.id)}
+                            title="Supprimer ce logement"
+                          >
+                            Supprimer
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}
 
           {/* ==================================================== */}
-          {/* 3. TAB: MES VÉHICULES (cars)                         */}
-          {/* ==================================================== */}
-          {activeTab === 'cars' && (
-            <div>
-              <div className="bar">
-                <div>
-                  <h2 style={{ fontSize: '24px', margin: 0 }}>Mes Véhicules & Navettes</h2>
-                  <span style={{ color: 'var(--m)' }}>Flotte de transport et conciergerie automobile</span>
-                </div>
-                <button
-                  className="bt d"
-                  onClick={() => showToast('Formulaire de mise en service véhicule')}
-                >
-                  + Ajouter un véhicule
-                </button>
-              </div>
-
-              <div className="dash-props-grid">
-                {carsList.map((car) => (
-                  <div key={car.id} className="dash-prop-card">
-                    <div className="dash-prop-img-wrap">
-                      <img
-                        src={car.photos?.[0]?.url || 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=800&q=80'}
-                        alt={car.brand + ' ' + car.model}
-                        className="dash-prop-img"
-                      />
-                      <span className="tag a dash-prop-tag">{car.transmission}</span>
-                      <span className="tag g dash-prop-status">Actif</span>
-                    </div>
-                    <div className="dash-prop-body">
-                      <h4 className="dash-prop-title">{car.brand} {car.model}</h4>
-                      <div className="dash-prop-sub">
-                        <span>{car.seats} places · {car.fuel}</span>
-                      </div>
-                      <div className="dash-prop-price">
-                        {fmt(car.pricePerDay)} MAD <small>/ jour</small>
-                      </div>
-                      <div className="dash-prop-actions">
-                        <button
-                          className="bt o"
-                          onClick={() => setSelectedCarForEdit(car)}
-                          title="Modifier la fiche véhicule"
-                        >
-                          Fiche véhicule
-                        </button>
-                        <button
-                          className="bt o"
-                          onClick={() => showToast(`Planning du chauffeur assigné à : ${car.model}`)}
-                        >
-                          Chauffeur
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ==================================================== */}
-          {/* 4. TAB: RÉSERVATIONS (res)                          */}
+          {/* 3. TAB: RÉSERVATIONS (res)                          */}
           {/* ==================================================== */}
           {activeTab === 'res' && (
             <div>
@@ -668,45 +854,65 @@ export const ImmoDashboard = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredReservations.map((res) => (
-                        <tr key={res.id}>
-                          <td><b>#TK-{res.id}</b></td>
-                          <td>{res.item}</td>
-                          <td>{res.guest}</td>
-                          <td>{res.dates}</td>
-                          <td><b>{res.amount}</b></td>
-                          <td>
-                            <span className={`tag ${res.statusTag}`}>{res.status}</span>
-                          </td>
-                          <td>
-                            {res.status.toLowerCase() === 'en attente' ? (
-                              <div style={{ display: 'flex', gap: '6px' }}>
-                                <button
-                                  className="pill"
-                                  style={{ background: '#117a3c', color: '#fff' }}
-                                  onClick={() => handleUpdateResStatus(res.id, 'Confirmé', 'g')}
-                                >
-                                  Valider
-                                </button>
-                                <button
-                                  className="pill"
-                                  style={{ background: '#c0143f', color: '#fff' }}
-                                  onClick={() => handleUpdateResStatus(res.id, 'Annulé', 'rd')}
-                                >
-                                  Refuser
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                className="pill"
-                                onClick={() => showToast(`Détails envoyés pour ${res.guest}`)}
-                              >
-                                Détails
-                              </button>
-                            )}
+                      {isLoading ? (
+                        [1, 2, 3, 4, 5].map((i) => (
+                          <tr key={`skel-all-res-${i}`}>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '60px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '130px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '100px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '90px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '80px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '22px', width: '65px', borderRadius: '12px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '26px', width: '70px', borderRadius: '12px' }} /></td>
+                          </tr>
+                        ))
+                      ) : filteredReservations.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--m)' }}>
+                            Aucune réservation trouvée pour ce statut.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        filteredReservations.map((res) => (
+                          <tr key={res.id}>
+                            <td><b>#TK-{res.id}</b></td>
+                            <td>{res.item}</td>
+                            <td>{res.guest}</td>
+                            <td>{res.dates}</td>
+                            <td><b>{res.amount}</b></td>
+                            <td>
+                              <span className={`tag ${res.statusTag}`}>{res.status}</span>
+                            </td>
+                            <td>
+                              {res.status.toLowerCase() === 'en attente' ? (
+                                <div style={{ display: 'flex', gap: '6px' }}>
+                                  <button
+                                    className="pill"
+                                    style={{ background: '#117a3c', color: '#fff' }}
+                                    onClick={() => handleUpdateResStatus(res.id, 'Confirmé', 'g')}
+                                  >
+                                    Valider
+                                  </button>
+                                  <button
+                                    className="pill"
+                                    style={{ background: '#c0143f', color: '#fff' }}
+                                    onClick={() => handleUpdateResStatus(res.id, 'Annulé', 'rd')}
+                                  >
+                                    Refuser
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  className="pill"
+                                  onClick={() => showToast(`Détails envoyés pour ${res.guest}`)}
+                                >
+                                  Détails
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -739,83 +945,145 @@ export const ImmoDashboard = () => {
                   </div>
 
                   <div className="dash-chat-list">
-                    {conversations.map((conv) => {
-                      const lastMsg = conv.chat[conv.chat.length - 1];
-                      const isActive = activeChatId === conv.id;
-                      return (
-                        <div
-                          key={conv.id}
-                          className={`dash-chat-item ${isActive ? 'active' : ''}`}
-                          onClick={() => setActiveChatId(conv.id)}
-                        >
-                          <div className="dash-chat-avatar online">
-                            {conv.avatar || conv.guest.slice(0, 2).toUpperCase()}
-                          </div>
-                          <div className="dash-chat-item-content">
-                            <div className="dash-chat-item-top">
-                              <b>{conv.guest}</b>
-                              <span className="dash-chat-item-time">{lastMsg?.time || ''}</span>
-                            </div>
-                            <div className="dash-chat-item-property">{conv.property}</div>
-                            <p className="dash-chat-item-last">{lastMsg?.text || ''}</p>
+                    {isChatLoading ? (
+                      [1, 2, 3].map((n) => (
+                        <div key={`skel-chat-${n}`} className="dash-chat-item animate-pulse">
+                          <div className="dash-chat-avatar bg-gray-200" style={{ opacity: 0.6 }} />
+                          <div className="dash-chat-item-content" style={{ flex: 1 }}>
+                            <div className="bg-gray-100 rounded" style={{ height: '14px', width: '50%', marginBottom: '8px' }} />
+                            <div className="bg-gray-100 rounded" style={{ height: '12px', width: '70%', marginBottom: '6px' }} />
+                            <div className="bg-gray-100 rounded" style={{ height: '11px', width: '90%' }} />
                           </div>
                         </div>
-                      );
-                    })}
+                      ))
+                    ) : conversations.length === 0 ? (
+                      <div style={{ padding: '30px 16px', textAlign: 'center', color: 'var(--m)' }}>
+                        Aucune conversation active pour le moment.
+                      </div>
+                    ) : (
+                      conversations.map((conv) => {
+                        const lastMsg = (conv.chat && conv.chat.length > 0)
+                          ? conv.chat[conv.chat.length - 1]
+                          : conv.last_message;
+                        const isActive = activeChatId === conv.id;
+                        return (
+                          <div
+                            key={conv.id}
+                            className={`dash-chat-item ${isActive ? 'active' : ''}`}
+                            onClick={() => handleSelectConversation(conv.id)}
+                            style={{ cursor: 'pointer' }}
+                          >
+                            <div className="dash-chat-avatar online">
+                              {conv.avatar || (conv.guest ? conv.guest.slice(0, 2).toUpperCase() : 'VO')}
+                            </div>
+                            <div className="dash-chat-item-content">
+                              <div className="dash-chat-item-top">
+                                <b>{conv.guest}</b>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  {conv.unread_count > 0 && (
+                                    <span className="tag r" style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '8px' }}>
+                                      {conv.unread_count}
+                                    </span>
+                                  )}
+                                  <span className="dash-chat-item-time">{lastMsg?.time || ''}</span>
+                                </div>
+                              </div>
+                              <div className="dash-chat-item-property">{conv.property}</div>
+                              <p className="dash-chat-item-last">{lastMsg?.text || ''}</p>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
 
                 {/* Fil de discussion principal */}
                 <div className="dash-chat-main">
-                  <div className="dash-chat-main-header">
-                    <div className="dash-chat-guest-info">
-                      <div className="dash-chat-avatar online">
-                        {currentChat.avatar || currentChat.guest.slice(0, 2).toUpperCase()}
+                  {isChatLoading ? (
+                    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }} className="animate-pulse">
+                      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '16px' }}>
+                        <div className="dash-chat-avatar bg-gray-200" />
+                        <div style={{ flex: 1 }}>
+                          <div className="bg-gray-100 rounded" style={{ height: '16px', width: '140px', marginBottom: '6px' }} />
+                          <div className="bg-gray-100 rounded" style={{ height: '12px', width: '200px' }} />
+                        </div>
                       </div>
-                      <div className="dash-chat-guest-details">
-                        <h4>{currentChat.guest}</h4>
-                        <span>{currentChat.property} · Voyageur vérifié Tiki</span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '20px' }}>
+                        <div className="bg-gray-100 rounded" style={{ height: '42px', width: '60%', alignSelf: 'flex-start', borderRadius: '12px' }} />
+                        <div className="bg-gray-100 rounded" style={{ height: '42px', width: '65%', alignSelf: 'flex-end', borderRadius: '12px' }} />
+                        <div className="bg-gray-100 rounded" style={{ height: '42px', width: '50%', alignSelf: 'flex-start', borderRadius: '12px' }} />
                       </div>
                     </div>
-                    <span className="tag g">● En ligne</span>
-                  </div>
-
-                  <div className="dash-chat-messages" ref={chatMessagesRef}>
-                    {currentChat.chat.map((m, i) => (
-                      <div key={i} className={`dash-chat-bubble-wrap ${m.sender}`}>
-                        <div className="dash-chat-bubble">
-                          {m.text}
+                  ) : currentChat ? (
+                    <>
+                      <div className="dash-chat-main-header">
+                        <div className="dash-chat-guest-info">
+                          <div className="dash-chat-avatar online">
+                            {currentChat.avatar || (currentChat.guest ? currentChat.guest.slice(0, 2).toUpperCase() : 'VO')}
+                          </div>
+                          <div className="dash-chat-guest-details">
+                            <h4>{currentChat.guest}</h4>
+                            <span>{currentChat.property} · Voyageur vérifié Tiki</span>
+                          </div>
                         </div>
-                        <span className="dash-chat-time">{m.time}</span>
+                        <span className="tag g">● En ligne</span>
                       </div>
-                    ))}
-                  </div>
 
-                  <div className="dash-chat-input-bar">
-                    <form onSubmit={handleSendChatMessage} className="dash-chat-input-form">
-                      <input
-                        type="text"
-                        className="dash-chat-input"
-                        placeholder={`Répondre à ${currentChat.guest}...`}
-                        value={msgInput}
-                        onChange={(e) => setMsgInput(e.target.value)}
-                      />
-                      <button type="submit" className="dash-chat-send-btn">
-                        <span>Envoyer</span>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <line x1="22" y1="2" x2="11" y2="13"></line>
-                          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                        </svg>
-                      </button>
-                    </form>
-                  </div>
+                      <div className="dash-chat-messages" ref={chatMessagesRef}>
+                        {(currentChat.chat || []).length === 0 ? (
+                          <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--m)' }}>
+                            Démarrez votre conversation avec {currentChat.guest}.
+                          </div>
+                        ) : (
+                          (currentChat.chat || []).map((m, i) => (
+                            <div key={m.id || i} className={`dash-chat-bubble-wrap ${m.sender}`}>
+                              <div className="dash-chat-bubble">
+                                {m.text}
+                              </div>
+                              <span className="dash-chat-time">{m.time}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="dash-chat-input-bar">
+                        <form onSubmit={handleSendChatMessage} className="dash-chat-input-form">
+                          <input
+                            type="text"
+                            className="dash-chat-input"
+                            placeholder={`Répondre à ${currentChat.guest}...`}
+                            value={msgInput}
+                            onChange={(e) => setMsgInput(e.target.value)}
+                            disabled={isSendingMessage}
+                          />
+                          <button
+                            type="submit"
+                            className="dash-chat-send-btn"
+                            disabled={isSendingMessage || !msgInput.trim()}
+                            style={{ opacity: isSendingMessage || !msgInput.trim() ? 0.6 : 1 }}
+                          >
+                            <span>{isSendingMessage ? 'Envoi...' : 'Envoyer'}</span>
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                              <line x1="22" y1="2" x2="11" y2="13"></line>
+                              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                            </svg>
+                          </button>
+                        </form>
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--m)', padding: '60px' }}>
+                      Sélectionnez une discussion pour afficher les messages.
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           )}
 
           {/* ==================================================== */}
-          {/* 6. TAB: FINANCES (fin)                               */}
+          {/* 6. TAB: FINANCES & REVENUS LOCATIFS (fin)            */}
           {/* ==================================================== */}
           {activeTab === 'fin' && (
             <div>
@@ -826,40 +1094,63 @@ export const ImmoDashboard = () => {
                     Comptabilité détaillée, historique des virements bancaires et factures
                   </span>
                 </div>
-                <button className="bt o" onClick={handleExportCSV}>
-                  Relevé fiscal CSV
+                <button 
+                  className="bt o" 
+                  onClick={handleDownloadFiscalReport}
+                  disabled={isDownloadingFiscal}
+                  title="Télécharger le relevé fiscal complet au format CSV"
+                >
+                  {isDownloadingFiscal ? 'Téléchargement...' : 'Relevé fiscal CSV'}
                 </button>
               </div>
 
               <div className="mt">
-                <div className="card">
-                  <Icon name="wallet" />
-                  <b>{immoFinances?.metrics?.cumulativeRevenue || '41 400 MAD'}</b>
-                  <span>Revenus cumulés 2026</span>
-                  <br />
-                  <i className="pos">+28% vs 2025</i>
-                </div>
-                <div className="card">
-                  <Icon name="cal" />
-                  <b>{immoFinances?.metrics?.nextPayout || '35 190 MAD'}</b>
-                  <span>Prochain virement (15 Nov.)</span>
-                  <br />
-                  <i className="pos">Programmé vers {settings.bank || 'Attijariwafa bank'}</i>
-                </div>
-                <div className="card">
-                  <Icon name="star" />
-                  <b>{immoFinances?.metrics?.commission || '6 210 MAD'}</b>
-                  <span>Commissions Tiki (15%)</span>
-                  <br />
-                  <i className="pos">TVA incluse</i>
-                </div>
+                {isLoading || loadingFinances || !immoFinances ? (
+                  [1, 2, 3].map((i) => (
+                    <div key={i} className="card">
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '24px', width: '24px', marginBottom: '12px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '28px', width: '120px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '14px', width: '140px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '12px', width: '100px' }} />
+                    </div>
+                  ))
+                ) : (
+                  <>
+                    <div className="card">
+                      <Icon name="wallet" />
+                      <b>{immoFinances.metrics?.cumulativeRevenue || (immoFinances.metrics?.gross_revenue ? `${immoFinances.metrics.gross_revenue.toLocaleString()} MAD` : '0 MAD')}</b>
+                      <span>Revenus cumulés 2026</span>
+                      <br />
+                      <i className="pos">+28% vs 2025</i>
+                    </div>
+                    <div className="card">
+                      <Icon name="cal" />
+                      <b>{immoFinances.metrics?.nextPayout || (immoFinances.metrics?.net_amount ? `${immoFinances.metrics.net_amount.toLocaleString()} MAD` : '0 MAD')}</b>
+                      <span>Prochain virement</span>
+                      <br />
+                      <i className="pos">Programmé vers {immoFinances.bank_info || (immoFinances.bank_name ? `${immoFinances.bank_name} (${immoFinances.masked_rib || ''})` : settings.bank || 'virement bancaire')}</i>
+                    </div>
+                    <div className="card">
+                      <Icon name="star" />
+                      <b>{immoFinances.metrics?.commission || (immoFinances.metrics?.commission_amount ? `${immoFinances.metrics.commission_amount.toLocaleString()} MAD` : '0 MAD')}</b>
+                      <span>Commissions Tiki (15%)</span>
+                      <br />
+                      <i className="pos">TVA incluse</i>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="card" style={{ marginTop: '20px' }}>
                 <div className="bar">
                   <b>Historique des virements bancaires</b>
-                  <button className="pill" onClick={() => showToast('Relevé complet envoyé par email')}>
-                    Attestation de revenus
+                  <button 
+                    className="pill" 
+                    onClick={handleDownloadAttestation}
+                    disabled={isDownloadingAttestation}
+                    title="Télécharger l'attestation officielle de revenus locatifs certifiée"
+                  >
+                    {isDownloadingAttestation ? 'Génération...' : 'Attestation de revenus'}
                   </button>
                 </div>
                 <div className="dash-table-wrap">
@@ -874,7 +1165,17 @@ export const ImmoDashboard = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {(immoFinances?.payouts && immoFinances.payouts.length > 0) ? (
+                      {isLoading || loadingFinances || !immoFinances ? (
+                        [1, 2, 3].map((i) => (
+                          <tr key={`skel-pay-${i}`}>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '110px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '120px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '150px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '90px' }} /></td>
+                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '22px', width: '60px', borderRadius: '12px' }} /></td>
+                          </tr>
+                        ))
+                      ) : (immoFinances.payouts && immoFinances.payouts.length > 0) ? (
                         immoFinances.payouts.map((p, idx) => (
                           <tr key={idx}>
                             <td>{p.date}</td>
@@ -909,13 +1210,33 @@ export const ImmoDashboard = () => {
                 <div>
                   <h2 style={{ fontSize: '24px', margin: 0 }}>Avis & Évaluations Clients</h2>
                   <span style={{ color: 'var(--m)' }}>
-                    Note moyenne globale : {immoReviewsData?.average_rating ? Number(immoReviewsData.average_rating).toFixed(2).replace('.', ',') : '4,98'} / 5 étoiles ({immoReviewsData?.total_reviews ?? 4} avis certifiés)
+                    {isLoading || !immoReviewsData ? (
+                      <span className="animate-pulse bg-gray-100 rounded inline-block" style={{ height: '16px', width: '220px', verticalAlign: 'middle' }} />
+                    ) : (
+                      `Note moyenne globale : ${immoReviewsData.average_rating ? Number(immoReviewsData.average_rating).toFixed(2).replace('.', ',') : '5,00'} / 5 étoiles (${immoReviewsData.total_reviews ?? 0} avis certifiés)`
+                    )}
                   </span>
                 </div>
               </div>
 
               <div style={{ display: 'grid', gap: '14px' }}>
-                {(immoReviewsData?.reviews && immoReviewsData.reviews.length > 0) ? (
+                {isLoading || !immoReviewsData ? (
+                  [1, 2, 3].map((i) => (
+                    <div key={`skel-rev-${i}`} className="card animate-pulse">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <div className="bg-gray-100 rounded-full" style={{ width: '38px', height: '38px' }} />
+                          <div>
+                            <div className="bg-gray-100 rounded" style={{ width: '120px', height: '16px', marginBottom: '6px' }} />
+                            <div className="bg-gray-100 rounded" style={{ width: '90px', height: '12px' }} />
+                          </div>
+                        </div>
+                        <div className="bg-gray-100 rounded" style={{ width: '60px', height: '22px' }} />
+                      </div>
+                      <div className="bg-gray-100 rounded" style={{ width: '100%', height: '32px' }} />
+                    </div>
+                  ))
+                ) : (immoReviewsData.reviews && immoReviewsData.reviews.length > 0) ? (
                   immoReviewsData.reviews.map((rev) => (
                     <div key={rev.id} className="card">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -968,47 +1289,78 @@ export const ImmoDashboard = () => {
               </div>
 
               <div className="mt">
-                <div className="card">
-                  <Icon name="chart" />
-                  <b>{immoStatsData?.occupancy_rate || '92%'}</b>
-                  <span>Taux d'occupation moyen</span>
-                  <br />
-                  <i className="pos">+4% vs moyenne ville</i>
-                </div>
-                <div className="card">
-                  <Icon name="cal" />
-                  <b>{immoStatsData?.average_stay || '4.6 nuits'}</b>
-                  <span>Durée moyenne de séjour</span>
-                  <br />
-                  <i className="pos">Clientèle internationale</i>
-                </div>
-                <div className="card">
-                  <Icon name="star" />
-                  <b>{immoStatsData?.repeat_travelers || '78%'}</b>
-                  <span>Voyageurs récurrents</span>
-                  <br />
-                  <i className="pos">Programme Fidélité Tiki</i>
-                </div>
+                {isLoading || loadingStats || !immoStatsData ? (
+                  [1, 2, 3].map((i) => (
+                    <div key={i} className="card">
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '24px', width: '24px', marginBottom: '12px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '28px', width: '70px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '14px', width: '130px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '12px', width: '110px' }} />
+                    </div>
+                  ))
+                ) : (
+                  <>
+                    <div className="card">
+                      <Icon name="chart" />
+                      <b>{immoStatsData.average_occupancy || immoStatsData.occupancy_rate || '0%'}</b>
+                      <span>Taux d'occupation moyen</span>
+                      <br />
+                      <i className="pos">
+                        {immoStatsData.occupancy_rate_value > 0 ? `${immoStatsData.occupancy_rate_value}% sur la période active` : 'Calculé en temps réel'}
+                      </i>
+                    </div>
+                    <div className="card">
+                      <Icon name="cal" />
+                      <b>{immoStatsData.average_stay || (immoStatsData.average_stay_value ? `${immoStatsData.average_stay_value} nuits` : '0 nuit')}</b>
+                      <span>Durée moyenne de séjour</span>
+                      <br />
+                      <i className="pos">Moyenne réelle par séjour</i>
+                    </div>
+                    <div className="card">
+                      <Icon name="star" />
+                      <b>{immoStatsData.recurring_guests_pct || immoStatsData.repeat_travelers || '0%'}</b>
+                      <span>Voyageurs récurrents</span>
+                      <br />
+                      <i className="pos">
+                        {immoStatsData.recurring_guests_value > 0 ? `${immoStatsData.recurring_guests_value}% fidélisés` : 'Basé sur les séjours multiples'}
+                      </i>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="card" style={{ marginTop: '20px' }}>
                 <b>Taux d'occupation mensuel (2026)</b>
                 <div style={{ display: 'grid', gap: '14px', marginTop: '16px' }}>
-                  {(immoStatsData?.monthly || [
-                    { month: 'Juillet', rate: 96 },
-                    { month: 'Août', rate: 98 },
-                    { month: 'Septembre', rate: 89 },
-                    { month: 'Octobre', rate: 92 },
-                    { month: 'Novembre (prévisions)', rate: 84 },
-                  ]).map((item, idx) => (
-                    <div key={idx} style={{ display: 'grid', gridTemplateColumns: '130px 1fr 60px', alignItems: 'center', gap: '12px' }}>
-                      <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{item.month}</span>
-                      <div style={{ height: '10px', background: '#f1f5f9', borderRadius: '10px', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${item.rate}%`, background: 'var(--r)', borderRadius: '10px' }}></div>
+                  {isLoading || loadingStats || !immoStatsData ? (
+                    [1, 2, 3, 4, 5, 6].map((i) => (
+                      <div key={i} className="animate-pulse bg-gray-100 rounded" style={{ height: '24px', width: '100%' }} />
+                    ))
+                  ) : (immoStatsData.monthly_occupancy || immoStatsData.monthly || []).length > 0 ? (
+                    (immoStatsData.monthly_occupancy || immoStatsData.monthly).map((item, idx) => (
+                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '130px 1fr 60px', alignItems: 'center', gap: '12px' }}>
+                        <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{item.month}</span>
+                        <div style={{ height: '10px', background: '#f1f5f9', borderRadius: '10px', overflow: 'hidden' }}>
+                          <div 
+                            style={{ 
+                              height: '100%', 
+                              width: `${Math.min(100, item.rate || 0)}%`, 
+                              background: item.rate > 0 ? 'var(--r)' : '#e2e8f0', 
+                              borderRadius: '10px',
+                              transition: 'width 0.4s ease-in-out'
+                            }} 
+                          />
+                        </div>
+                        <b style={{ textAlign: 'right', fontSize: '13.5px', color: item.rate > 0 ? 'inherit' : 'var(--m)' }}>
+                          {item.rate}%
+                        </b>
                       </div>
-                      <b style={{ textAlign: 'right', fontSize: '13.5px' }}>{item.rate}%</b>
+                    ))
+                  ) : (
+                    <div style={{ padding: '20px', textAlign: 'center', color: 'var(--m)' }}>
+                      Aucune statistique d'occupation enregistrée
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
             </div>
@@ -1029,121 +1381,139 @@ export const ImmoDashboard = () => {
               </div>
 
               <div className="card" style={{ maxWidth: '680px' }}>
-                <form onSubmit={handleSaveSettings} style={{ display: 'grid', gap: '16px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                      Nom complet du propriétaire
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.name || ''}
-                      onChange={(e) => setSettings({ ...settings, name: e.target.value })}
-                      style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      required
-                    />
+                {isLoading ? (
+                  <div style={{ display: 'grid', gap: '16px', padding: '10px 0' }}>
+                    <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px', width: '100%' }} />
+                    <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                    </div>
+                    <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                    </div>
+                    <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                      <div className="animate-pulse bg-gray-100 rounded" style={{ height: '42px' }} />
+                    </div>
                   </div>
-
-                  <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                ) : (
+                  <form onSubmit={handleSaveSettings} style={{ display: 'grid', gap: '16px' }}>
                     <div>
                       <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        Email professionnel
+                        Nom complet du propriétaire
                       </label>
                       <input
-                        type="email"
-                        value={settings.email || ''}
-                        onChange={(e) => setSettings({ ...settings, email: e.target.value })}
+                        type="text"
+                        value={settings.name || ''}
+                        onChange={(e) => setSettings({ ...settings, name: e.target.value })}
                         style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
                         required
                       />
                     </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        Téléphone / WhatsApp
-                      </label>
-                      <input
-                        type="text"
-                        value={settings.phone || ''}
-                        onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                        required
-                      />
-                    </div>
-                  </div>
 
-                  <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        Raison sociale / Entreprise
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: Atlas Hospitality & Riads SARL"
-                        value={settings.companyName || ''}
-                        onChange={(e) => setSettings({ ...settings, companyName: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
+                    <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          Email professionnel
+                        </label>
+                        <input
+                          type="email"
+                          value={settings.email || ''}
+                          onChange={(e) => setSettings({ ...settings, email: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          Téléphone / WhatsApp
+                        </label>
+                        <input
+                          type="text"
+                          value={settings.phone || ''}
+                          onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                          required
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        N° Licence d'exploitation
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: LIC-IMMO-2024-MA-7741"
-                        value={settings.licenseNumber || ''}
-                        onChange={(e) => setSettings({ ...settings, licenseNumber: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
-                    </div>
-                  </div>
 
-                  <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        Banque partenaire
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: Attijariwafa bank"
-                        value={settings.bank || ''}
-                        onChange={(e) => setSettings({ ...settings, bank: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
+                    <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          Raison sociale / Entreprise
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ex: Atlas Hospitality & Riads SARL"
+                          value={settings.companyName || ''}
+                          onChange={(e) => setSettings({ ...settings, companyName: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          N° Licence d'exploitation
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ex: LIC-IMMO-2024-MA-7741"
+                          value={settings.licenseNumber || ''}
+                          onChange={(e) => setSettings({ ...settings, licenseNumber: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
-                        Relevé d'Identité Bancaire (RIB - 24 chiffres)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: 011 780 0000123456789012 45"
-                        value={settings.rib || ''}
-                        onChange={(e) => setSettings({ ...settings, rib: e.target.value })}
-                        style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                      />
+
+                    <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          Banque partenaire
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ex: Attijariwafa bank"
+                          value={settings.bank || ''}
+                          onChange={(e) => setSettings({ ...settings, bank: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
+                          Relevé d'Identité Bancaire (RIB - 24 chiffres)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ex: 011 780 0000123456789012 45"
+                          value={settings.rib || ''}
+                          onChange={(e) => setSettings({ ...settings, rib: e.target.value })}
+                          style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                        />
+                      </div>
                     </div>
-                  </div>
 
-                  <div style={{ display: 'flex', gap: '16px', marginTop: '6px' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13.5px' }}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(settings.emailNotif)}
-                        onChange={(e) => setSettings({ ...settings, emailNotif: e.target.checked })}
-                      />
-                      Notifications par email pour chaque réservation
-                    </label>
-                  </div>
+                    <div style={{ display: 'flex', gap: '16px', marginTop: '6px' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13.5px' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settings.emailNotif)}
+                          onChange={(e) => setSettings({ ...settings, emailNotif: e.target.checked })}
+                        />
+                        Notifications par email pour chaque réservation
+                      </label>
+                    </div>
 
-                  <button
-                    type="submit"
-                    className="bt d"
-                    disabled={isSavingSettings}
-                    style={{ marginTop: '10px', padding: '12px 20px', opacity: isSavingSettings ? 0.7 : 1 }}
-                  >
-                    {isSavingSettings ? 'Enregistrement en cours...' : 'Sauvegarder les modifications'}
-                  </button>
-                </form>
+                    <button
+                      type="submit"
+                      className="bt d"
+                      disabled={isSavingSettings}
+                      style={{ marginTop: '10px', padding: '12px 20px', opacity: isSavingSettings ? 0.7 : 1 }}
+                    >
+                      {isSavingSettings ? 'Enregistrement en cours...' : 'Sauvegarder les modifications'}
+                    </button>
+                  </form>
+                )}
               </div>
             </div>
           )}
@@ -1470,12 +1840,11 @@ export const ImmoDashboard = () => {
           </div>
         </div>
       )}
-      {/* Modale d'édition complète de la Fiche Véhicule */}
-      <VehicleEditModal
-        isOpen={Boolean(selectedCarForEdit)}
-        car={selectedCarForEdit}
-        onClose={() => setSelectedCarForEdit(null)}
-        onSave={handleSaveCarEdit}
+      {/* Modale de Calendrier et Disponibilités du Logement */}
+      <PropertyCalendarModal
+        isOpen={Boolean(selectedPropertyForCalendar)}
+        property={selectedPropertyForCalendar}
+        onClose={() => setSelectedPropertyForCalendar(null)}
       />
     </DashboardLayout>
   );

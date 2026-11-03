@@ -162,14 +162,64 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
     }
 
     // ==========================================
-    // 2. Mode Connexion (Login) : Validation Stricte
+    // 2. Mode Connexion (Login) : Appel API Réel Laravel
     // ==========================================
-    // A. Chercher dans les comptes prédéfinis (DEMO_ACCOUNTS)
+    try {
+      // 1. Appel API Laravel (POST /api/login ou /api/auth/login)
+      const res = await authApi.login(normalizedEmail, cleanPassword);
+      if (res && (res.token || res.user || res.success)) {
+        const token = res.token || res.data?.token;
+        if (token) {
+          localStorage.setItem('token', token);
+          localStorage.setItem('auth_token', token);
+        }
+
+        const returnedUser = res.user || {};
+        const rawRole = returnedUser.role || (segActive === 1 ? 'host' : 'traveler');
+
+        // Redirection ciblée selon le rôle
+        let targetRoute = '/dashboard/user';
+        if (rawRole === 'host' || rawRole === 'immo') targetRoute = '/dashboard/immo';
+        else if (rawRole === 'auto') targetRoute = '/dashboard/auto';
+        else if (rawRole === 'traveler' || rawRole === 'user') targetRoute = '/dashboard/user';
+        else if (rawRole === 'admin') targetRoute = '/dashboard/admin';
+        else if (rawRole === 'driver') targetRoute = '/dashboard/driver';
+        else if (res.redirect_to || res.redirect_url) targetRoute = res.redirect_to || res.redirect_url;
+
+        const normalizedRole = rawRole === 'host' ? 'immo' : (rawRole === 'traveler' ? 'user' : rawRole);
+        const userName = returnedUser.name || normalizedEmail.split('@')[0];
+
+        login({
+          id: returnedUser.id || Date.now(),
+          name: userName,
+          email: normalizedEmail,
+          role: normalizedRole,
+          token: token,
+        });
+
+        showToast(`Connexion réussie — Bienvenue ${userName} !`);
+
+        if (navigate) {
+          setTimeout(() => {
+            navigate(targetRoute);
+          }, 350);
+        }
+        return;
+      }
+    } catch (err) {
+      // Si l'API retourne une erreur 401 explicite d'identifiants incorrects
+      if (err?.response?.status === 401 || err?.status === 401) {
+        showToast(err?.response?.data?.message || err?.message || 'Identifiants incorrects (email ou mot de passe invalide).');
+        return;
+      }
+      console.warn('[Axios Auth Login Fallback to local accounts]', err);
+    }
+
+    // Fallback pour comptes démo en mode déconnecté / local
     const demoAccount = Object.values(DEMO_ACCOUNTS).find(
       (acc) => acc.email.toLowerCase() === normalizedEmail
     );
 
-    // B. Chercher dans les utilisateurs inscrits dans localStorage
     let registeredUsers = [];
     try {
       registeredUsers = JSON.parse(localStorage.getItem('tiki_registered_users') || '[]');
@@ -183,13 +233,11 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
 
     const targetAccount = demoAccount || registeredAccount;
 
-    // RÈGLE 1 : Si l'email n'existe pas -> BLOQUER et ne JAMAIS entrer au Dashboard
     if (!targetAccount) {
       showToast("Cet email n'existe pas. Veuillez vérifier l'adresse ou créer un compte.");
       return;
     }
 
-    // RÈGLE 2 : Si le mot de passe est faux -> BLOQUER et ne JAMAIS entrer au Dashboard
     const isPasswordValid = targetAccount.passwords
       ? targetAccount.passwords.includes(cleanPassword)
       : targetAccount.password === cleanPassword;
@@ -199,51 +247,27 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
       return;
     }
 
-    // RÈGLE 3 : Email et mot de passe corrects -> Connexion autorisée vers son dashboard
     const userRole = targetAccount.role || (segActive === 1 ? 'immo' : 'user');
     const userName = targetAccount.name || normalizedEmail.split('@')[0];
+    let fallbackRoute = '/dashboard/user';
+    if (userRole === 'immo' || userRole === 'host') fallbackRoute = '/dashboard/immo';
+    else if (userRole === 'auto') fallbackRoute = '/dashboard/auto';
+    else if (userRole === 'admin') fallbackRoute = '/dashboard/admin';
+    else if (userRole === 'driver') fallbackRoute = '/dashboard/driver';
 
-    try {
-      // Envoi de la requête de connexion via Axios (POST /api/auth/login ou /api/login)
-      const res = await authApi.login(normalizedEmail, cleanPassword);
-      const token = res?.token || res?.data?.token || targetAccount.token;
+    login({
+      id: targetAccount.id,
+      name: userName,
+      email: normalizedEmail,
+      role: userRole,
+    });
 
-      if (token) {
-        localStorage.setItem('token', token);
-        localStorage.setItem('auth_token', token);
-      }
+    showToast(`Connexion réussie — Bienvenue ${userName} !`);
 
-      login({
-        id: res?.user?.id || targetAccount.id,
-        name: res?.user?.name || userName,
-        email: normalizedEmail,
-        role: userRole,
-        token: token,
-      });
-
-      showToast(`Connexion réussie — Bienvenue ${userName} !`);
-
-      if (navigate) {
-        setTimeout(() => {
-          navigate(`/dashboard/${userRole}`);
-        }, 350);
-      }
-    } catch (err) {
-      console.warn('[Axios Auth Login Fallback]', err);
-      login({
-        id: targetAccount.id,
-        name: userName,
-        email: normalizedEmail,
-        role: userRole,
-      });
-
-      showToast(`Connexion réussie — Bienvenue ${userName} !`);
-
-      if (navigate) {
-        setTimeout(() => {
-          navigate(`/dashboard/${userRole}`);
-        }, 350);
-      }
+    if (navigate) {
+      setTimeout(() => {
+        navigate(fallbackRoute);
+      }, 350);
     }
   };
 
@@ -263,9 +287,38 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
     }
   };
 
-  const handleQuickDemo = (roleKey) => {
+  const handleQuickDemo = async (roleKey) => {
+    const key = (roleKey === 'mmo' || roleKey === 'host') ? 'immo' : roleKey;
+    const demo = DEMO_ACCOUNTS[key];
+    const roleName = demo?.name || roleKey;
+
+    if (demo?.email) {
+      try {
+        const res = await authApi.login(demo.email, 'password');
+        const validToken = res?.token || res?.data?.token;
+        if (validToken) {
+          localStorage.setItem('token', validToken);
+          localStorage.setItem('auth_token', validToken);
+          login({
+            ...demo,
+            id: res.user?.id || demo.id,
+            role: res.user?.role === 'traveler' ? 'user' : (res.user?.role || demo.role),
+            token: validToken,
+          });
+          showToast(`Connexion réussie : ${roleName}`);
+          if (navigate) {
+            setTimeout(() => {
+              navigate(`/dashboard/${roleKey}`);
+            }, 250);
+          }
+          return;
+        }
+      } catch (err) {
+        console.warn('[QuickDemo] API Login fallback', err);
+      }
+    }
+
     loginDemo(roleKey);
-    const roleName = DEMO_ACCOUNTS[roleKey]?.name || roleKey;
     showToast(`Connexion réussie : ${roleName}`);
     if (navigate) {
       setTimeout(() => {
