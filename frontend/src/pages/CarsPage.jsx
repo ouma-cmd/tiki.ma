@@ -5,6 +5,7 @@ import { CarCard } from '../components/CarCard';
 import { DatePicker } from '../components/DatePicker';
 import { Icon } from '../components/Icons';
 import { useToast } from '../store';
+import { CAR_AGENCIES } from '../components/search/CarSearchBar';
 
 export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }) => {
   const routerNavigate = useNavigate();
@@ -25,14 +26,23 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
   const [selectedCategory, setSelectedCategory] = useState('Toutes catégories');
   const [loading, setLoading] = useState(false);
 
+  // Statistiques dynamiques du bandeau véhicules
+  const [carStats, setCarStats] = useState({
+    available_cars: 12,
+    locations_count: 4,
+    support_text: '24/7',
+    avg_rating: '4,9',
+  });
+  const [isStatsLoading, setIsStatsLoading] = useState(false);
+
   // Dedicated Car Reservation Filter State from URL Query Params (synced with Header search bar)
   const selectedAgency = searchParams.get('agency') || 'Toutes les agences';
-  const carStartDate = searchParams.get('start') || '2026-11-13';
-  const carEndDate = searchParams.get('end') || '2026-11-18';
+  const carStartDate = searchParams.get('start') || '2026-11-20';
+  const carEndDate = searchParams.get('end') || '2026-11-25';
   const carVehicleType = searchParams.get('type') || 'Tous les types';
   const [onlyAvailable, setOnlyAvailable] = useState(false);
 
-  // Chargement et synchronisation en direct des véhicules (mises à jour & suppressions instantanées)
+  // Chargement et synchronisation en direct des véhicules
   useEffect(() => {
     const controller = new AbortController();
     let isMounted = true;
@@ -63,7 +73,6 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
 
     fetchCars(controller.signal);
 
-    // Réactivité immédiate : suppression, ajout ou mise à jour
     const handleCarsUpdated = (event) => {
       if (!isMounted) return;
       if (event?.detail?.action === 'delete' && event?.detail?.id) {
@@ -89,25 +98,35 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
     };
   }, []);
 
-  const agencies = [
-    'Toutes les agences',
-    'Aéroport Marrakech Menara (RAK)',
-    'Aéroport Casablanca Mohammed V (CMN)',
-    'Aéroport Tanger Ibn Battouta (TNG)',
-    'Aéroport Agadir Al Massira (AGA)',
-    'Centre-ville Rabat Agdal',
-  ];
+  // Chargement dynamique des statistiques réelles de la flotte depuis MySQL
+  useEffect(() => {
+    let isMounted = true;
+    setIsStatsLoading(true);
 
-  const vehicleTypes = [
-    'Tous les types',
-    'SUV & 4x4',
-    'Berline',
-    'Luxe & Premium',
-    'Avec chauffeur',
-    'Électrique',
-    'Familial',
-    'Économique',
-  ];
+    carsApi.getCarsStats()
+      .then((res) => {
+        if (!isMounted) return;
+        const data = res?.data || res;
+        if (data) {
+          setCarStats({
+            available_cars: data.available_cars ?? data.total_available_cars ?? 12,
+            locations_count: data.locations_count ?? 4,
+            support_text: data.support_text || '24/7',
+            avg_rating: data.avg_rating || data.average_rating || '4,9',
+          });
+        }
+      })
+      .catch((err) => {
+        console.error('[CarsPage getCarsStats error]', err);
+      })
+      .finally(() => {
+        if (isMounted) setIsStatsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const rentalDays = useMemo(() => {
     if (!carStartDate || !carEndDate) return 5;
@@ -117,7 +136,7 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
     return diff > 0 ? diff : 1;
   }, [carStartDate, carEndDate]);
 
-  // 1. Déduplication stricte par ID pour éviter tout doublon ou carte fantôme
+  // Déduplication stricte par ID
   const sanitizedCars = useMemo(() => {
     const seen = new Set();
     return carsList.filter((car) => {
@@ -129,17 +148,15 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
     });
   }, [carsList]);
 
-  // 2. Filtrage stable, sécurisé et déterministe
+  // Filtrage stable et sécurisé
   const filteredCars = useMemo(() => {
     return sanitizedCars.filter((car) => {
-      // Normalisation des agences
       const carAgencies = Array.isArray(car.agencies)
         ? car.agencies
         : typeof car.agencies === 'string'
         ? [car.agencies]
         : [];
 
-      // Normalisation des catégories
       const carCategories = Array.isArray(car.categories)
         ? car.categories
         : car.category
@@ -165,7 +182,7 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
         if (!matchesCategory) return false;
       }
 
-      // C. Filtre par type de véhicule (issu de la barre de recherche)
+      // C. Filtre par type de véhicule
       if (carVehicleType && carVehicleType !== 'Tous les types' && carVehicleType.trim() !== '') {
         const typeQuery = carVehicleType.toLowerCase().trim();
         const matchesType =
@@ -200,7 +217,7 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
     if (onSelectCar) {
       onSelectCar(enrichedCar);
     } else {
-      showToast(`${car.model} réservée — notre équipe vous contacte`);
+      navigate(`/car/${car.id}`, { state: enrichedCar });
     }
   };
 
@@ -212,80 +229,15 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
   };
 
   return (
-    <section className="pg on" id="p-cars">
-      {/* 1. Hero Banner Présentation */}
-      <div className="ban">
-        <div>
-          <h1>Votre mobilité premium au Maroc</h1>
-          <p>
-            Première plateforme au Maroc à intégrer la location de véhicules premium.
-            Chauffeurs disponibles 24h/24, livraison aéroport incluse dans tout le Royaume.
-          </p>
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button className="bt" onClick={() => navigate('/services')}>
-              Voir les services
-            </button>
-            <button
-              className="bt o"
-              onClick={() => showToast('Estimation envoyée par email')}
-            >
-              Estimer le prix
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Bandeau des statistiques m-qad au-dessus des filtres de catégories */}
-      <div className="car-stats-banner">
-        <div className="car-stat-card">
-          <div className="car-stat-icon-wrap">
-            <Icon name="car" />
-          </div>
-          <div className="car-stat-text">
-            <b>350+</b>
-            <span>Véhicules disponibles</span>
-          </div>
-        </div>
-
-        <div className="car-stat-card">
-          <div className="car-stat-icon-wrap">
-            <Icon name="plane" />
-          </div>
-          <div className="car-stat-text">
-            <b>9</b>
-            <span>Aéroports & Agences</span>
-          </div>
-        </div>
-
-        <div className="car-stat-card">
-          <div className="car-stat-icon-wrap">
-            <Icon name="shield" />
-          </div>
-          <div className="car-stat-text">
-            <b>24/7</b>
-            <span>Assistance & Chauffeurs</span>
-          </div>
-        </div>
-
-        <div className="car-stat-card">
-          <div className="car-stat-icon-wrap">
-            <Icon name="star" />
-          </div>
-          <div className="car-stat-text">
-            <b>4,9 / 5</b>
-            <span>Note moyenne voyageurs</span>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Filtres par catégories + Disponibilité réelle */}
+    <section className="pg on" id="p-cars" style={{ padding: '0 24px 48px' }}>
+      {/* 1. Catégories de véhicules & Filtres DIRECTEMENT EN HAUT DE PAGE */}
       <div
         id="cf"
         style={{
           display: 'flex',
           gap: '12px',
           flexWrap: 'wrap',
-          margin: '0 0 26px',
+          margin: '16px 0 24px',
           alignItems: 'center',
           justifyContent: 'space-between',
         }}
@@ -331,28 +283,19 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
             onChange={(e) => setOnlyAvailable(e.target.checked)}
             style={{ accentColor: 'var(--r)', width: '15px', height: '15px', cursor: 'pointer' }}
           />
-          <span>Dispo. réelle</span>
+          <span style={{ fontSize: '13px', fontWeight: 600 }}>Dispo. réelle</span>
         </div>
       </div>
 
-      {/* 5. Cars Grid */}
-      <div className="gr" id="cars">
+      {/* 2. Grille des Véhicules DIRECTEMENT SOUS LES FILTRES */}
+      <div className="gr" id="cars" style={{ marginBottom: '48px' }}>
         {filteredCars.length > 0 ? (
           filteredCars.map((car) => (
             <CarCard
               key={`car-card-${car.id}`}
               car={car}
               showBookButton={true}
-              onClick={() =>
-                onSelectCar &&
-                onSelectCar({
-                  ...car,
-                  selectedAgency,
-                  carStartDate,
-                  carEndDate,
-                  rentalDays,
-                })
-              }
+              onClick={() => handleBook(car)}
               onBook={handleBook}
               onOpenLightbox={onOpenLightbox}
             />
@@ -371,6 +314,71 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
             </button>
           </div>
         )}
+      </div>
+
+      {/* 3. Bandeau des statistiques — Descendu en bas de page */}
+      <div className="car-stats-banner" style={{ marginBottom: '24px' }}>
+        <div className="car-stat-card">
+          <div className="car-stat-icon-wrap">
+            <Icon name="car" />
+          </div>
+          <div className="car-stat-text">
+            <b>{isStatsLoading ? '...' : `${carStats.available_cars}+`}</b>
+            <span>Véhicules disponibles</span>
+          </div>
+        </div>
+
+        <div className="car-stat-card">
+          <div className="car-stat-icon-wrap">
+            <Icon name="plane" />
+          </div>
+          <div className="car-stat-text">
+            <b>{isStatsLoading ? '...' : carStats.locations_count}</b>
+            <span>Aéroports & Agences</span>
+          </div>
+        </div>
+
+        <div className="car-stat-card">
+          <div className="car-stat-icon-wrap">
+            <Icon name="shield" />
+          </div>
+          <div className="car-stat-text">
+            <b>{carStats.support_text || '24/7'}</b>
+            <span>Assistance & Chauffeurs</span>
+          </div>
+        </div>
+
+        <div className="car-stat-card">
+          <div className="car-stat-icon-wrap">
+            <Icon name="star" />
+          </div>
+          <div className="car-stat-text">
+            <b>{isStatsLoading ? '...' : `${carStats.avg_rating} / 5`}</b>
+            <span>Note moyenne voyageurs</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Hero Banner Marketing ("Votre mobilité premium au Maroc") — Descendu tout en bas de page */}
+      <div className="ban" style={{ marginTop: '0' }}>
+        <div>
+          <h1>Votre mobilité premium au Maroc</h1>
+          <p>
+            Première plateforme au Maroc à intégrer la location de véhicules premium.
+            Chauffeurs disponibles 24h/24, livraison aéroport ou centre-ville incluse dans tout le Royaume.
+          </p>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button className="bt" onClick={() => navigate('/services')}>
+              Voir les services
+            </button>
+            <button
+              className="bt o"
+              onClick={() => showToast('Estimation envoyée par email')}
+            >
+              Estimer le prix
+            </button>
+          </div>
+        </div>
       </div>
     </section>
   );

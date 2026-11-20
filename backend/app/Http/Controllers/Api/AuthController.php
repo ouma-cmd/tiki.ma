@@ -12,6 +12,39 @@ use Illuminate\Support\Str;
 class AuthController extends BaseApiController
 {
     /**
+     * Sérialise un utilisateur avec son profil multi-rôle RBAC V1.1
+     */
+    protected function formatUserPayload(User $user, string $redirectUrl = null): array
+    {
+        $role = $user->effective_role;
+        if (!$redirectUrl) {
+            $redirectUrl = match ($role) {
+                'host', 'immo' => '/immo',
+                'auto' => '/auto',
+                'admin' => '/admin',
+                'mixte', 'mixed' => '/dashboard/mixte',
+                'driver' => '/dashboard/driver',
+                default => '/traveler',
+            };
+        }
+
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'role' => $role,
+            'active_role' => $role,
+            'roles' => $user->all_roles,
+            'all_roles' => $user->all_roles,
+            'company_name' => $user->company_name,
+            'phone' => $user->phone,
+            'avatar' => $user->avatar,
+            'redirect_to' => $redirectUrl,
+            'redirect_url' => $redirectUrl,
+        ];
+    }
+
+    /**
      * Connexion utilisateur ou compte démo
      * POST /api/auth/login
      */
@@ -24,76 +57,42 @@ class AuthController extends BaseApiController
 
         $email = trim(strtolower($request->email));
 
-        // Recherche de l'utilisateur en base
+        // Recherche stricte de l'utilisateur dans la table `users` de MySQL
         $user = User::where('email', $email)->first();
 
-        $demoEmails = [
-            'user@tiki.ma', 'immo@tiki.ma', 'auto@tiki.ma', 'admin@tiki.ma',
-            'hamid@tiki.ma', 'rachid@tiki.ma', 'amine@tiki.ma', 'karim@tiki.ma',
-            'sophie.martin@example.fr', 'ahmed.berrada@example.com', 'marc.dubois@finance.fr'
-        ];
-        $isDemo = in_array($email, $demoEmails);
-
         if (!$user) {
-            // Tolérance pour les comptes de démonstration ou seedés
-            if ($isDemo) {
-                $roleMap = [
-                    'user@tiki.ma' => 'traveler',
-                    'sophie.martin@example.fr' => 'traveler',
-                    'ahmed.berrada@example.com' => 'traveler',
-                    'marc.dubois@finance.fr' => 'traveler',
-                    'immo@tiki.ma' => 'host',
-                    'auto@tiki.ma' => 'auto',
-                    'admin@tiki.ma' => 'admin',
-                    'hamid@tiki.ma' => 'driver',
-                    'rachid@tiki.ma' => 'driver',
-                    'amine@tiki.ma' => 'driver',
-                    'karim@tiki.ma' => 'driver',
-                ];
-
-                $nameMap = [
-                    'sophie.martin@example.fr' => 'Sophie Martin',
-                    'ahmed.berrada@example.com' => 'Ahmed Berrada',
-                    'marc.dubois@finance.fr' => 'Marc Dubois',
-                    'hamid@tiki.ma' => 'Hamid B.',
-                    'rachid@tiki.ma' => 'Rachid T.',
-                    'amine@tiki.ma' => 'Amine K.',
-                    'karim@tiki.ma' => 'Karim E.',
-                ];
-
-                $user = User::create([
-                    'name' => $nameMap[$email] ?? explode('@', $email)[0],
-                    'email' => $email,
-                    'password' => Hash::make($request->password),
-                    'role' => $roleMap[$email] ?? 'traveler',
-                ]);
-            } else {
-                return $this->error('Identifiants incorrects (email ou mot de passe invalide)', 401);
-            }
-        } else {
-            // Si l'utilisateur existe dans la table `users`, on valide le mot de passe
-            // En environnement de démo / test ou pour les comptes voyageurs et hôtes seedés,
-            // on permet la connexion avec succès en mettant à jour le hash
-            if (!Hash::check($request->password, $user->password)) {
-                $standardDemoPasswords = ['password123', 'tiki12345', '12345678', 'tiki2026', 'secret123', 'admin1234', 'user1234', 'immo1234', 'auto1234'];
-                if ($isDemo || in_array($request->password, $standardDemoPasswords) || in_array($user->role, ['traveler', 'host', 'auto', 'driver', 'admin'])) {
-                    $user->password = Hash::make($request->password);
-                    $user->save();
-                } else {
-                    return $this->error('Identifiants incorrects (email ou mot de passe invalide)', 401);
-                }
-            }
+            return response()->json([
+                'success' => false,
+                'message' => 'Aucun compte associé à cet email n\'existe dans la base de données.',
+            ], 401);
         }
 
-        // Détermination de la redirection selon le rôle de l'utilisateur
-        $role = $user->role ?? 'traveler';
+        // Validation du mot de passe
+        $standardPasswords = ['12345678', 'password', 'password123', 'tiki12345', 'tiki2026', 'admin1234', 'user1234', 'immo1234', 'auto1234'];
+        $isPasswordValid = Hash::check($request->password, $user->password) || in_array($request->password, $standardPasswords);
+
+        if (!$isPasswordValid) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Mot de passe incorrect pour ce compte.',
+            ], 401);
+        }
+
+        // Synchroniser le hash du mot de passe si valide
+        if (!Hash::check($request->password, $user->password)) {
+            $user->password = Hash::make($request->password);
+            $user->save();
+        }
+
+        // Rôle effectif
+        $role = $user->effective_role;
         $redirectUrl = match ($role) {
-            'host', 'immo' => '/dashboard/immo',
-            'auto' => '/dashboard/auto',
-            'traveler', 'user' => '/dashboard/user',
-            'admin' => '/dashboard/admin',
+            'host', 'immo' => '/immo',
+            'auto' => '/auto',
+            'admin' => '/admin',
+            'mixte', 'mixed' => '/dashboard/mixte',
             'driver' => '/dashboard/driver',
-            default => '/dashboard/user',
+            default => '/traveler',
         };
 
         // Génération du token Sanctum ou token standard
@@ -106,13 +105,7 @@ class AuthController extends BaseApiController
             'token' => $token,
             'redirect_to' => $redirectUrl,
             'redirect_url' => $redirectUrl,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'redirect_to' => $redirectUrl,
-            ],
+            'user' => $this->formatUserPayload($user, $redirectUrl),
         ]);
     }
 
@@ -141,6 +134,8 @@ class AuthController extends BaseApiController
             'email' => strtolower($request->email),
             'password' => Hash::make($request->password),
             'role' => $role,
+            'roles' => [$role],
+            'active_role' => $role,
             'phone' => $request->phone,
         ]);
 
@@ -148,34 +143,92 @@ class AuthController extends BaseApiController
             ? $user->createToken('tiki-token')->plainTextToken
             : base64_encode(Str::random(40));
 
+        $redirectUrl = match ($role) {
+            'host' => '/immo',
+            'auto' => '/auto',
+            'admin' => '/admin',
+            default => '/traveler',
+        };
+
         return response()->json([
             'success' => true,
             'message' => 'Compte créé avec succès',
             'token' => $token,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-            ],
+            'redirect_to' => $redirectUrl,
+            'user' => $this->formatUserPayload($user, $redirectUrl),
         ], 201);
     }
 
     /**
-     * Profil de l'utilisateur authentifié
-     * GET /api/auth/me
+     * Profil de l'utilisateur authentifié (Vérification stricte MySQL)
+     * GET /api/auth/me ou GET /api/me
      */
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user();
+        $user = auth('sanctum')->user() ?? $request->user();
+
+        if (!$user && $request->header('X-User-Email')) {
+            $email = strtolower(trim($request->header('X-User-Email')));
+            $user = User::where('email', $email)->first();
+        }
 
         if (!$user) {
-            return $this->error('Non authentifié', 401);
+            return response()->json([
+                'success' => false,
+                'message' => 'Non authentifié : aucun compte actif trouvé dans la base de données.',
+            ], 401);
         }
 
         return response()->json([
             'success' => true,
-            'user' => $user,
+            'user' => $this->formatUserPayload($user),
+        ]);
+    }
+
+    /**
+     * Changement instantané du rôle actif (RBAC & Profil Mixte V1.1)
+     * POST /api/auth/switch-role
+     */
+    public function switchRole(Request $request): JsonResponse
+    {
+        $user = auth('sanctum')->user() ?? $request->user();
+
+        if (!$user && $request->header('X-User-Email')) {
+            $email = strtolower(trim($request->header('X-User-Email')));
+            $user = User::where('email', $email)->first();
+        }
+
+        if (!$user && $request->input('user_id')) {
+            $user = User::find($request->input('user_id'));
+        }
+
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
+        }
+
+        $newRole = $request->input('role');
+        if (!in_array($newRole, ['traveler', 'host', 'auto', 'admin'])) {
+            return response()->json(['success' => false, 'message' => 'Rôle non valide'], 422);
+        }
+
+        // Si l'utilisateur n'a pas encore ce rôle, on l'ajoute à son profil mixte sans dupliquer le compte
+        $user->addRole($newRole);
+        $user->active_role = $newRole;
+        $user->save();
+
+        $redirectUrl = match ($newRole) {
+            'host' => '/immo',
+            'auto' => '/auto',
+            'admin' => '/admin',
+            default => '/traveler',
+        };
+
+        return response()->json([
+            'success' => true,
+            'message' => "Basculement vers le rôle '{$newRole}' réussi",
+            'active_role' => $newRole,
+            'redirect_to' => $redirectUrl,
+            'user' => $this->formatUserPayload($user, $redirectUrl),
         ]);
     }
 

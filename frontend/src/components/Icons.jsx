@@ -7,27 +7,32 @@ export const Icon = ({ name, className = '', style = {}, size }) => {
   switch (name) {
     case 'globe':
       return (
-        <svg className={cls} style={customStyle} viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" />
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="2" y1="12" x2="22" y2="12" />
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10z" />
         </svg>
       );
     case 'home':
       return (
-        <svg className={cls} style={customStyle} viewBox="0 0 24 24">
-          <path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6" />
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
         </svg>
       );
     case 'car':
       return (
-        <svg className={cls} style={customStyle} viewBox="0 0 24 24">
-          <path d="M5 16v-4l2-5h10l2 5v4M3 16h18M7 19v-3M17 19v-3M7 12h10" />
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="1" y="3" width="15" height="13" />
+          <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+          <circle cx="5.5" cy="18.5" r="2.5" />
+          <circle cx="18.5" cy="18.5" r="2.5" />
         </svg>
       );
     case 'bell':
       return (
-        <svg className={cls} style={customStyle} viewBox="0 0 24 24">
-          <path d="M4 17h16M6 17a6 6 0 0 1 12 0M12 8V6M10 6h4" />
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
       );
     case 'riad':
@@ -218,7 +223,24 @@ export const Icon = ({ name, className = '', style = {}, size }) => {
           <path d="M12 21s-8-5.5-9.5-11A5.2 5.2 0 0 1 12 6.5 5.2 5.2 0 0 1 21.5 10C20 15.5 12 21 12 21z" />
         </svg>
       );
+    case 'fuel':
+      return (
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24">
+          <path d="M3 21h8V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v17zM2 21h10" />
+          <rect x="5" y="6" width="4" height="4" rx="0.5" />
+          <path d="M11 7h2a2 2 0 0 1 2 2v7a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V9l-2-2" />
+        </svg>
+      );
+    case 'luggage':
+      return (
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24">
+          <rect x="6" y="7" width="12" height="14" rx="2" />
+          <path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3M10 11v6M14 11v6" />
+        </svg>
+      );
     default:
       return null;
   }
 };
+
+export default Icon;

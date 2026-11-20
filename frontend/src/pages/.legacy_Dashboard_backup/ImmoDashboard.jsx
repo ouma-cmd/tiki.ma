@@ -2,10 +2,11 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../store';
 import { Icon } from '../../components/Icons';
-import { propertiesApi, dashboardApi, immoApi, messagesApi } from '../../services';
+import { propertiesApi, dashboardApi, immoApi, messagesApi, bookingsApi } from '../../services';
 import { fmt } from '../../data/constants';
 import { DashboardLayout } from './DashboardLayout';
 import { PropertyCalendarModal } from './PropertyCalendarModal';
+import { HostMessages } from './HostMessages';
 
 // Barre latérale 100% dédiée à la gestion immobilière
 const IMMO_SIDEBAR = [
@@ -113,6 +114,8 @@ export const ImmoDashboard = () => {
   const [isDownloadingFiscal, setIsDownloadingFiscal] = useState(false);
   const [isDownloadingAttestation, setIsDownloadingAttestation] = useState(false);
   const [immoReviewsData, setImmoReviewsData] = useState(null);
+  const [reviews, setReviews] = useState([]);
+  const [loadingReviews, setLoadingReviews] = useState(true);
   const [immoStatsData, setImmoStatsData] = useState(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
@@ -125,7 +128,7 @@ export const ImmoDashboard = () => {
     setIsLoading(true);
 
     Promise.all([
-      propertiesApi.getAll(),
+      immoApi.getMyProperties(),
       immoApi.getOverview(),
       immoApi.getRecentBookings(),
       immoApi.getTopProperties(),
@@ -134,7 +137,7 @@ export const ImmoDashboard = () => {
       dashboardApi.getImmoReviews(),
       immoApi.getStats(),
       dashboardApi.getImmoSettings(),
-      messagesApi.getConversations(),
+      messagesApi.getHostMessages(),
     ])
       .then(([props, overview, recents, tops, allRes, fin, rev, stats, sett, msgs]) => {
         if (!isMounted) return;
@@ -153,7 +156,11 @@ export const ImmoDashboard = () => {
             }));
           }
         }
-        if (rev) setImmoReviewsData(rev);
+        if (rev) {
+          setImmoReviewsData(rev);
+          setReviews(Array.isArray(rev.reviews) ? rev.reviews : (Array.isArray(rev.data) ? rev.data : []));
+          setLoadingReviews(false);
+        }
         if (stats) setImmoStatsData(stats);
         if (sett?.settings) {
           setSettings((prev) => ({
@@ -189,95 +196,88 @@ export const ImmoDashboard = () => {
       .catch((err) => console.error('[ImmoDashboard Res Filter error]', err));
   }, [resFilter]);
 
-  // État de la messagerie voyageurs (100% MySQL avec Cache Local)
-  const [conversations, setConversations] = useState(() => {
-    try {
-      const cached = localStorage.getItem('tiki_cached_host_conversations');
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [activeChatId, setActiveChatId] = useState(() => {
-    try {
-      const cached = localStorage.getItem('tiki_cached_host_conversations');
-      const list = cached ? JSON.parse(cached) : [];
-      return list.length > 0 ? list[0].id : null;
-    } catch {
-      return null;
-    }
-  });
+  // État de la messagerie voyageurs (100% MySQL tiki_ma)
+  const [conversations, setConversations] = useState([]);
+  const [activeChatId, setActiveChatId] = useState(null);
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [msgInput, setMsgInput] = useState('');
   const chatMessagesRef = useRef(null);
 
-  // Charger les conversations réelles depuis Laravel
-  const fetchConversations = async (selectUserId = null) => {
-    setIsChatLoading(true);
+  // Charger les conversations réelles de l'hôte connecté depuis Laravel (GET /api/host/messages)
+  const fetchConversations = async (selectUserId = null, silent = false) => {
+    if (!silent) setIsChatLoading(true);
     try {
-      const res = await messagesApi.getConversations();
-      const list = res?.conversations || [];
+      const res = await messagesApi.getHostMessages();
+      const list = res?.conversations || (Array.isArray(res) ? res : []);
       if (list.length > 0) {
         const idToSelect = selectUserId || (activeChatId && list.some((c) => c.id === activeChatId) ? activeChatId : list[0].id);
         setActiveChatId(idToSelect);
 
         try {
           const detailRes = await messagesApi.getConversation(idToSelect);
-          const fullChat = detailRes?.messages || [];
+          const fullChat = detailRes?.messages || (Array.isArray(detailRes) ? detailRes : []);
           const updatedList = list.map((c) =>
             c.id === idToSelect
               ? { ...c, unread_count: 0, chat: fullChat.length > 0 ? fullChat : (c.chat || []) }
               : c
           );
           setConversations(updatedList);
-          try {
-            localStorage.setItem('tiki_cached_host_conversations', JSON.stringify(updatedList));
-          } catch (e) {}
           return;
         } catch (detailErr) {
-          console.warn('[ImmoDashboard] Detail messages fallback', detailErr);
+          console.warn('[ImmoDashboard] Detail messages error', detailErr);
         }
 
         setConversations(list);
-        try {
-          localStorage.setItem('tiki_cached_host_conversations', JSON.stringify(list));
-        } catch (e) {}
       } else {
-        setConversations((prev) => (prev.length > 0 ? prev : []));
+        setConversations([]);
+        setActiveChatId(null);
       }
     } catch (err) {
       console.error('[ImmoDashboard] Error loading conversations', err);
+      if (!silent) {
+        setConversations([]);
+        setActiveChatId(null);
+      }
     } finally {
-      setIsChatLoading(false);
+      if (!silent) setIsChatLoading(false);
     }
   };
 
-  // Recharger lors de l'activation de l'onglet messagerie
+  // Rafraîchissement automatique et écoute du focus de la fenêtre (Polling toutes les 4s)
   useEffect(() => {
-    if (activeTab === 'msg') {
-      fetchConversations();
-    }
-  }, [activeTab]);
+    if (activeTab !== 'msg') return;
+
+    fetchConversations(activeChatId);
+
+    const interval = setInterval(() => {
+      fetchConversations(activeChatId, true);
+    }, 4000);
+
+    const onFocus = () => {
+      fetchConversations(activeChatId, true);
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [activeTab, activeChatId]);
 
   // Sélectionner une conversation et charger l'historique complet
   const handleSelectConversation = async (convId) => {
     setActiveChatId(convId);
     try {
       const res = await messagesApi.getConversation(convId);
-      if (res?.messages) {
-        setConversations((prev) => {
-          const updated = prev.map((c) =>
-            c.id === convId
-              ? { ...c, unread_count: 0, chat: res.messages }
-              : c
-          );
-          try {
-            localStorage.setItem('tiki_cached_host_conversations', JSON.stringify(updated));
-          } catch (e) {}
-          return updated;
-        });
-      }
+      const msgs = res?.messages || (Array.isArray(res) ? res : []);
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? { ...c, unread_count: 0, chat: msgs }
+            : c
+        )
+      );
     } catch (err) {
       console.error('[ImmoDashboard] Error loading conversation thread', err);
     }
@@ -448,6 +448,41 @@ export const ImmoDashboard = () => {
     showToast('Logement supprimé avec succès');
   };
 
+  // Valider une demande de réservation (Workflow V1.1)
+  const handleAcceptBooking = async (res) => {
+    try {
+      const targetRef = res.reference || res.id;
+      await bookingsApi.accept(targetRef);
+      setReservations((prev) =>
+        prev.map((r) =>
+          r.id === res.id ? { ...r, status: 'Accepté — Attente acompte', statusTag: 'p', raw_status: 'accepted_payment_pending' } : r
+        )
+      );
+      showToast(`Demande #${res.id} validée ! Invitation de paiement transmise au voyageur (délai 24h).`);
+    } catch (err) {
+      console.error('[ImmoDashboard] Accept booking error', err);
+      showToast(err?.response?.data?.message || 'Erreur lors de la validation');
+    }
+  };
+
+  // Refuser une demande de réservation (Workflow V1.1)
+  const handleRejectBooking = async (res) => {
+    if (!window.confirm('Voulez-vous vraiment refuser cette demande ? Les dates seront immédiatement libérées du calendrier.')) return;
+    try {
+      const targetRef = res.reference || res.id;
+      await bookingsApi.reject(targetRef, { reason: 'Logement indisponible aux dates souhaitées' });
+      setReservations((prev) =>
+        prev.map((r) =>
+          r.id === res.id ? { ...r, status: 'Refusé', statusTag: 'rd', raw_status: 'rejected' } : r
+        )
+      );
+      showToast(`Demande #${res.id} refusée. Calendrier libéré.`);
+    } catch (err) {
+      console.error('[ImmoDashboard] Reject booking error', err);
+      showToast(err?.response?.data?.message || 'Erreur lors du refus');
+    }
+  };
+
   // Mettre à jour le statut d'une réservation dans MySQL
   const handleUpdateResStatus = async (id, newStatus, newTag) => {
     try {
@@ -468,25 +503,29 @@ export const ImmoDashboard = () => {
     const text = msgInput.trim();
     if (!text || !currentChat) return;
 
-    const targetUserId = currentChat.id || currentChat.userId;
+    const targetUserId = currentChat.id || currentChat.userId || currentChat.user?.id;
     const tempId = `temp-${Date.now()}`;
     const optimisticMsg = {
       id: tempId,
+      sender_id: 'me',
+      is_me: true,
       sender: 'host',
       text: text,
+      content: text,
+      message: text,
       time: 'À l’instant',
       created_at: new Date().toISOString(),
       is_read: false,
     };
 
-    // Mise à jour optimiste immédiate dans l'UI
+    // Mise à jour optimiste immédiate dans l'UI et réinitialisation du champ
     setConversations((prev) =>
       prev.map((c) =>
         c.id === currentChat.id
           ? {
               ...c,
               chat: [...(c.chat || []), optimisticMsg],
-              last_message: { text, time: 'À l’instant' },
+              last_message: { id: tempId, text, content: text, message: text, time: 'À l’instant' },
             }
           : c
       )
@@ -498,24 +537,44 @@ export const ImmoDashboard = () => {
       const res = await messagesApi.sendMessage({
         receiver_id: targetUserId,
         content: text,
+        message: text,
         booking_id: currentChat.booking_id,
         property_id: currentChat.property_id,
       });
 
-      if (res?.message) {
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === currentChat.id
-              ? {
-                  ...c,
-                  chat: (c.chat || []).map((m) =>
-                    m.id === tempId ? res.message : m
-                  ),
-                }
-              : c
-          )
-        );
-      }
+      const savedMsg = res?.data || (typeof res?.message === 'object' ? res.message : null);
+      const finalText = savedMsg?.text || savedMsg?.content || savedMsg?.message || text;
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === currentChat.id
+            ? {
+                ...c,
+                chat: (c.chat || []).map((m) =>
+                  m.id === tempId
+                    ? {
+                        ...(savedMsg || {}),
+                        id: savedMsg?.id || tempId,
+                        text: finalText,
+                        content: finalText,
+                        message: finalText,
+                        is_me: true,
+                        sender: 'host',
+                        time: savedMsg?.time || 'À l’instant',
+                      }
+                    : m
+                ),
+                last_message: {
+                  ...(savedMsg || {}),
+                  text: finalText,
+                  content: finalText,
+                  message: finalText,
+                  time: savedMsg?.time || 'À l’instant',
+                },
+              }
+            : c
+        )
+      );
       showToast('Message envoyé au voyageur !');
     } catch (err) {
       console.error('[ImmoDashboard] Send message error', err);
@@ -848,70 +907,102 @@ export const ImmoDashboard = () => {
                         <th>Bien</th>
                         <th>Voyageur</th>
                         <th>Dates</th>
-                        <th>Montant</th>
+                        <th>Brut</th>
+                        <th>Acompte (30%)</th>
+                        <th>Com. Tiki (10%)</th>
+                        <th>Net Hôte</th>
                         <th>Statut</th>
-                        <th>Action</th>
+                        <th>Reversement</th>
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {isLoading ? (
                         [1, 2, 3, 4, 5].map((i) => (
                           <tr key={`skel-all-res-${i}`}>
-                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '60px' }} /></td>
-                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '130px' }} /></td>
-                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '100px' }} /></td>
-                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '90px' }} /></td>
-                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '16px', width: '80px' }} /></td>
-                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '22px', width: '65px', borderRadius: '12px' }} /></td>
-                            <td><div className="animate-pulse bg-gray-100 rounded" style={{ height: '26px', width: '70px', borderRadius: '12px' }} /></td>
+                            <td colSpan={11}><div className="animate-pulse bg-gray-100 rounded" style={{ height: '24px' }} /></td>
                           </tr>
                         ))
                       ) : filteredReservations.length === 0 ? (
                         <tr>
-                          <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: 'var(--m)' }}>
+                          <td colSpan={11} style={{ textAlign: 'center', padding: '36px', color: 'var(--m)' }}>
                             Aucune réservation trouvée pour ce statut.
                           </td>
                         </tr>
                       ) : (
-                        filteredReservations.map((res) => (
-                          <tr key={res.id}>
-                            <td><b>#TK-{res.id}</b></td>
-                            <td>{res.item}</td>
-                            <td>{res.guest}</td>
-                            <td>{res.dates}</td>
-                            <td><b>{res.amount}</b></td>
-                            <td>
-                              <span className={`tag ${res.statusTag}`}>{res.status}</span>
-                            </td>
-                            <td>
-                              {res.status.toLowerCase() === 'en attente' ? (
-                                <div style={{ display: 'flex', gap: '6px' }}>
-                                  <button
-                                    className="pill"
-                                    style={{ background: '#117a3c', color: '#fff' }}
-                                    onClick={() => handleUpdateResStatus(res.id, 'Confirmé', 'g')}
-                                  >
-                                    Valider
-                                  </button>
-                                  <button
-                                    className="pill"
-                                    style={{ background: '#c0143f', color: '#fff' }}
-                                    onClick={() => handleUpdateResStatus(res.id, 'Annulé', 'rd')}
-                                  >
-                                    Refuser
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  className="pill"
-                                  onClick={() => showToast(`Détails envoyés pour ${res.guest}`)}
+                        filteredReservations.map((res) => {
+                          const total = res.total_amount || res.raw_amount || 0;
+                          const deposit = res.deposit_amount || Math.round(total * 0.3);
+                          const commission = res.commission_amount || Math.round(total * 0.10);
+                          const payout = res.payout_amount || (total - commission);
+                          const payoutStatus = res.payout_status || (res.statusTag === 'g' ? 'pret' : 'en_attente');
+                          const isPending = (res.raw_status === 'pending_host') || (res.status && res.status.toLowerCase().includes('attente'));
+
+                          return (
+                            <tr key={res.id}>
+                              <td><b>#TK-{res.id}</b></td>
+                              <td>{res.item}</td>
+                              <td>{res.guest}</td>
+                              <td>{res.dates}</td>
+                              <td style={{ fontWeight: 600 }}>{fmt(total)} MAD</td>
+                              <td style={{ color: '#1353ef' }}>{fmt(deposit)} MAD</td>
+                              <td style={{ color: '#64748b' }}>{fmt(commission)} MAD</td>
+                              <td style={{ color: '#059669', fontWeight: 700 }}>{fmt(payout)} MAD</td>
+                              <td>
+                                <span className={`tag ${res.statusTag}`}>{res.status}</span>
+                              </td>
+                              <td>
+                                <span
+                                  style={{
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    padding: '2px 8px',
+                                    borderRadius: '10px',
+                                    background: payoutStatus === 'paye' ? '#dcfce7' : payoutStatus === 'pret' ? '#e0e7ff' : '#fef3c7',
+                                    color: payoutStatus === 'paye' ? '#166534' : payoutStatus === 'pret' ? '#3730a3' : '#92400e',
+                                  }}
                                 >
-                                  Détails
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))
+                                  {payoutStatus === 'paye' ? '● Payé' : payoutStatus === 'pret' ? '● Prêt' : '● En attente'}
+                                </span>
+                              </td>
+                              <td>
+                                {isPending ? (
+                                  <div style={{ display: 'flex', gap: '6px' }}>
+                                    <button
+                                      type="button"
+                                      className="pill"
+                                      style={{ background: '#117a3c', color: '#fff', fontWeight: 600 }}
+                                      onClick={() => handleAcceptBooking(res)}
+                                      title="Accepter la demande et poser le verrou 24h sur le paiement client"
+                                    >
+                                      ✓ Accepter
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="pill"
+                                      style={{ background: '#c0143f', color: '#fff', fontWeight: 600 }}
+                                      onClick={() => handleRejectBooking(res)}
+                                      title="Refuser la demande et libérer les dates sur le calendrier"
+                                    >
+                                      ✕ Refuser
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <a
+                                    href={`http://127.0.0.1:8000/api/bookings/${res.reference || res.id}/contract`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="pill"
+                                    style={{ textDecoration: 'none', display: 'inline-block' }}
+                                    title="Voir le contrat A4 officiel"
+                                  >
+                                    📄 Contrat A4
+                                  </a>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -923,164 +1014,7 @@ export const ImmoDashboard = () => {
           {/* ==================================================== */}
           {/* 5. TAB: MESSAGES (msg)                               */}
           {/* ==================================================== */}
-          {activeTab === 'msg' && (
-            <div>
-              <div className="bar">
-                <div>
-                  <h2 style={{ fontSize: '24px', margin: 0 }}>Messagerie Voyageurs</h2>
-                  <span style={{ color: 'var(--m)' }}>
-                    Échangez avec vos clients avant et pendant leur séjour
-                  </span>
-                </div>
-              </div>
-
-              <div className="dash-chat-container">
-                {/* Liste des discussions */}
-                <div className="dash-chat-sidebar">
-                  <div className="dash-chat-sidebar-header">
-                    <h3>Conversations</h3>
-                    <span className="tag g" style={{ fontSize: '11px', fontWeight: 700 }}>
-                      {conversations.length} actives
-                    </span>
-                  </div>
-
-                  <div className="dash-chat-list">
-                    {isChatLoading ? (
-                      [1, 2, 3].map((n) => (
-                        <div key={`skel-chat-${n}`} className="dash-chat-item animate-pulse">
-                          <div className="dash-chat-avatar bg-gray-200" style={{ opacity: 0.6 }} />
-                          <div className="dash-chat-item-content" style={{ flex: 1 }}>
-                            <div className="bg-gray-100 rounded" style={{ height: '14px', width: '50%', marginBottom: '8px' }} />
-                            <div className="bg-gray-100 rounded" style={{ height: '12px', width: '70%', marginBottom: '6px' }} />
-                            <div className="bg-gray-100 rounded" style={{ height: '11px', width: '90%' }} />
-                          </div>
-                        </div>
-                      ))
-                    ) : conversations.length === 0 ? (
-                      <div style={{ padding: '30px 16px', textAlign: 'center', color: 'var(--m)' }}>
-                        Aucune conversation active pour le moment.
-                      </div>
-                    ) : (
-                      conversations.map((conv) => {
-                        const lastMsg = (conv.chat && conv.chat.length > 0)
-                          ? conv.chat[conv.chat.length - 1]
-                          : conv.last_message;
-                        const isActive = activeChatId === conv.id;
-                        return (
-                          <div
-                            key={conv.id}
-                            className={`dash-chat-item ${isActive ? 'active' : ''}`}
-                            onClick={() => handleSelectConversation(conv.id)}
-                            style={{ cursor: 'pointer' }}
-                          >
-                            <div className="dash-chat-avatar online">
-                              {conv.avatar || (conv.guest ? conv.guest.slice(0, 2).toUpperCase() : 'VO')}
-                            </div>
-                            <div className="dash-chat-item-content">
-                              <div className="dash-chat-item-top">
-                                <b>{conv.guest}</b>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  {conv.unread_count > 0 && (
-                                    <span className="tag r" style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '8px' }}>
-                                      {conv.unread_count}
-                                    </span>
-                                  )}
-                                  <span className="dash-chat-item-time">{lastMsg?.time || ''}</span>
-                                </div>
-                              </div>
-                              <div className="dash-chat-item-property">{conv.property}</div>
-                              <p className="dash-chat-item-last">{lastMsg?.text || ''}</p>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-
-                {/* Fil de discussion principal */}
-                <div className="dash-chat-main">
-                  {isChatLoading ? (
-                    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }} className="animate-pulse">
-                      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '16px' }}>
-                        <div className="dash-chat-avatar bg-gray-200" />
-                        <div style={{ flex: 1 }}>
-                          <div className="bg-gray-100 rounded" style={{ height: '16px', width: '140px', marginBottom: '6px' }} />
-                          <div className="bg-gray-100 rounded" style={{ height: '12px', width: '200px' }} />
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '20px' }}>
-                        <div className="bg-gray-100 rounded" style={{ height: '42px', width: '60%', alignSelf: 'flex-start', borderRadius: '12px' }} />
-                        <div className="bg-gray-100 rounded" style={{ height: '42px', width: '65%', alignSelf: 'flex-end', borderRadius: '12px' }} />
-                        <div className="bg-gray-100 rounded" style={{ height: '42px', width: '50%', alignSelf: 'flex-start', borderRadius: '12px' }} />
-                      </div>
-                    </div>
-                  ) : currentChat ? (
-                    <>
-                      <div className="dash-chat-main-header">
-                        <div className="dash-chat-guest-info">
-                          <div className="dash-chat-avatar online">
-                            {currentChat.avatar || (currentChat.guest ? currentChat.guest.slice(0, 2).toUpperCase() : 'VO')}
-                          </div>
-                          <div className="dash-chat-guest-details">
-                            <h4>{currentChat.guest}</h4>
-                            <span>{currentChat.property} · Voyageur vérifié Tiki</span>
-                          </div>
-                        </div>
-                        <span className="tag g">● En ligne</span>
-                      </div>
-
-                      <div className="dash-chat-messages" ref={chatMessagesRef}>
-                        {(currentChat.chat || []).length === 0 ? (
-                          <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--m)' }}>
-                            Démarrez votre conversation avec {currentChat.guest}.
-                          </div>
-                        ) : (
-                          (currentChat.chat || []).map((m, i) => (
-                            <div key={m.id || i} className={`dash-chat-bubble-wrap ${m.sender}`}>
-                              <div className="dash-chat-bubble">
-                                {m.text}
-                              </div>
-                              <span className="dash-chat-time">{m.time}</span>
-                            </div>
-                          ))
-                        )}
-                      </div>
-
-                      <div className="dash-chat-input-bar">
-                        <form onSubmit={handleSendChatMessage} className="dash-chat-input-form">
-                          <input
-                            type="text"
-                            className="dash-chat-input"
-                            placeholder={`Répondre à ${currentChat.guest}...`}
-                            value={msgInput}
-                            onChange={(e) => setMsgInput(e.target.value)}
-                            disabled={isSendingMessage}
-                          />
-                          <button
-                            type="submit"
-                            className="dash-chat-send-btn"
-                            disabled={isSendingMessage || !msgInput.trim()}
-                            style={{ opacity: isSendingMessage || !msgInput.trim() ? 0.6 : 1 }}
-                          >
-                            <span>{isSendingMessage ? 'Envoi...' : 'Envoyer'}</span>
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                              <line x1="22" y1="2" x2="11" y2="13"></line>
-                              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                            </svg>
-                          </button>
-                        </form>
-                      </div>
-                    </>
-                  ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--m)', padding: '60px' }}>
-                      Sélectionnez une discussion pour afficher les messages.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          {activeTab === 'msg' && <HostMessages />}
 
           {/* ==================================================== */}
           {/* 6. TAB: FINANCES & REVENUS LOCATIFS (fin)            */}
@@ -1210,17 +1144,17 @@ export const ImmoDashboard = () => {
                 <div>
                   <h2 style={{ fontSize: '24px', margin: 0 }}>Avis & Évaluations Clients</h2>
                   <span style={{ color: 'var(--m)' }}>
-                    {isLoading || !immoReviewsData ? (
+                    {isLoading || loadingReviews || !immoReviewsData ? (
                       <span className="animate-pulse bg-gray-100 rounded inline-block" style={{ height: '16px', width: '220px', verticalAlign: 'middle' }} />
                     ) : (
-                      `Note moyenne globale : ${immoReviewsData.average_rating ? Number(immoReviewsData.average_rating).toFixed(2).replace('.', ',') : '5,00'} / 5 étoiles (${immoReviewsData.total_reviews ?? 0} avis certifiés)`
+                      `Note moyenne globale : ${immoReviewsData.total_reviews > 0 && immoReviewsData.average_rating ? Number(immoReviewsData.average_rating).toFixed(2).replace('.', ',') : '0,00'} / 5 étoiles (${immoReviewsData.total_reviews ?? 0} avis certifiés)`
                     )}
                   </span>
                 </div>
               </div>
 
               <div style={{ display: 'grid', gap: '14px' }}>
-                {isLoading || !immoReviewsData ? (
+                {isLoading || loadingReviews || !immoReviewsData ? (
                   [1, 2, 3].map((i) => (
                     <div key={`skel-rev-${i}`} className="card animate-pulse">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -1236,8 +1170,8 @@ export const ImmoDashboard = () => {
                       <div className="bg-gray-100 rounded" style={{ width: '100%', height: '32px' }} />
                     </div>
                   ))
-                ) : (immoReviewsData.reviews && immoReviewsData.reviews.length > 0) ? (
-                  immoReviewsData.reviews.map((rev) => (
+                ) : reviews.length > 0 ? (
+                  reviews.map((rev) => (
                     <div key={rev.id} className="card">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1251,12 +1185,12 @@ export const ImmoDashboard = () => {
                               color: '#0f172a',
                             }}
                           >
-                            {rev.avatar || rev.author?.slice(0, 2).toUpperCase()}
+                            {rev.avatar || (rev.author ? rev.author.slice(0, 2).toUpperCase() : 'VT')}
                           </div>
                           <div>
                             <b>{rev.author}</b>
                             <span style={{ color: 'var(--m)', fontSize: '13px', display: 'block' }}>
-                              {rev.label} · {rev.date}
+                              {rev.property_name || rev.label} · {rev.date}
                             </span>
                           </div>
                         </div>
@@ -1268,8 +1202,14 @@ export const ImmoDashboard = () => {
                     </div>
                   ))
                 ) : (
-                  <div className="card" style={{ textAlign: 'center', padding: '24px', color: 'var(--m)' }}>
-                    Aucun avis pour le moment
+                  <div className="dash-empty-state card" style={{ textAlign: 'center', padding: '48px 24px', background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '40px', marginBottom: '12px' }}>⭐</div>
+                    <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px 0', color: '#1e293b' }}>
+                      Aucun avis reçu pour le moment
+                    </h3>
+                    <p style={{ color: '#64748b', fontSize: '14px', margin: 0, maxWidth: '420px', marginLeft: 'auto', marginRight: 'auto' }}>
+                      Les avis et notes certifiés laissés par vos voyageurs apparaîtront ici après leurs séjours.
+                    </p>
                   </div>
                 )}
               </div>

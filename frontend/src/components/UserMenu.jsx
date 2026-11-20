@@ -28,41 +28,109 @@ export const UserMenu = () => {
     navigate(to);
   };
 
+  const userInitials = user?.role === 'admin'
+    ? 'AD'
+    : (user?.name
+        ? user.name
+            .split(' ')
+            .filter(Boolean)
+            .map((n) => n[0])
+            .join('')
+            .slice(0, 2)
+            .toUpperCase()
+        : 'TK');
+
+  // Détermine le tableau de bord spécifique selon le rôle défini à l'inscription / profil utilisateur
+  const getRoleDashboardInfo = () => {
+    const rawRole = (user?.active_role || user?.role || 'traveler').toLowerCase();
+
+    if (rawRole === 'admin' || rawRole === 'superadmin') {
+      return {
+        label: 'Super-Administration',
+        icon: '🛡️',
+        to: '/dashboard/admin',
+        color: '#4f46e5',
+        badge: '🛡️ Admin',
+      };
+    }
+    if (rawRole === 'host' || rawRole === 'immo' || rawRole === 'hote') {
+      return {
+        label: 'Espace Hôte Immobilier',
+        icon: '🏠',
+        to: '/dashboard/immo',
+        color: '#1451f1',
+        badge: '🏠 Hôte',
+      };
+    }
+    if (rawRole === 'auto' || rawRole === 'loueur') {
+      return {
+        label: 'Espace Loueur Automobile',
+        icon: '🚗',
+        to: '/dashboard/auto',
+        color: '#0284c7',
+        badge: '🚗 Loueur',
+      };
+    }
+    if (rawRole === 'mixte' || rawRole === 'mixed') {
+      return {
+        label: 'Profil Mixte (3-en-1)',
+        icon: '✨',
+        to: '/dashboard/mixte',
+        color: '#7c3aed',
+        badge: '✨ Mixte',
+      };
+    }
+    return {
+      label: 'Espace Voyageur (Client)',
+      icon: '🏖️',
+      to: '/dashboard/client',
+      color: '#0f172a',
+      badge: '🏖️ Voyageur',
+    };
+  };
+
+  const dashboardInfo = getRoleDashboardInfo();
+  const isTraveler = !user?.role || user?.role === 'traveler' || user?.role === 'user' || user?.role === 'client';
+
   return (
-    <div className="rt" ref={menuRef}>
-      <Link className="host" to="/host-access" onClick={() => setIsOpen(false)}>
+    <div className="header-actions" ref={menuRef}>
+      <Link className="btn-become-host" to="/host-access" onClick={() => setIsOpen(false)}>
         Devenir hôte
       </Link>
 
       <button
-        className="ci"
-        aria-label="Compte"
-        onClick={() => {
-          handleNav(isAuthenticated ? '/dashboard' : '/auth?mode=login&role=traveler');
-        }}
-        title={isAuthenticated ? `Connecté: ${user?.name || user?.email}` : 'Connexion'}
+        type="button"
+        className="btn-lang-pill"
+        title="Changer de langue / Langue actuelle: FR"
+        onClick={() => showToast('Langue : Français')}
       >
-        <svg
-          width="26"
-          height="26"
-          viewBox="0 0 24 24"
-          fill={isAuthenticated ? 'var(--r)' : 'none'}
-          stroke={isAuthenticated ? 'var(--r)' : 'currentColor'}
-          strokeWidth="1.8"
-        >
-          <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" />
-          <circle cx="12" cy="10" r="3.5" />
-          <path d="M5.5 19c1.5-3 4-4 6.5-4s5 1 6.5 4" />
-        </svg>
+        <span>FR</span>
       </button>
 
       <button
-        className="ci"
-        aria-label="Menu"
+        type="button"
+        className="btn-user-avatar"
+        aria-label="Menu utilisateur"
         onClick={() => setIsOpen((prev) => !prev)}
+        title={isAuthenticated ? `Connecté: ${user?.name || user?.email}` : 'Connexion / Menu'}
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-          <path d="M4 6h16M4 12h16M4 18h16" />
+        {isAuthenticated ? (
+          <div className="user-avatar-circle">
+            {userInitials}
+          </div>
+        ) : (
+          <div className="user-avatar-guest">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+          </div>
+        )}
+
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="18" x2="21" y2="18" />
         </svg>
       </button>
 
@@ -70,34 +138,59 @@ export const UserMenu = () => {
         <div className="mn on">
           {isAuthenticated ? (
             <>
-              <div style={{ padding: '12px 20px', borderBottom: '1px solid #eee', background: 'var(--g)' }}>
-                <b style={{ display: 'block', fontSize: '15px' }}>{user?.name || user?.email}</b>
-                <small style={{ color: 'var(--m)', fontSize: '12px' }}>{user?.email}</small>
+              {/* En-tête profil & rôle utilisateur */}
+              <div style={{ padding: '12px 20px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
+                <b style={{ display: 'block', fontSize: '15px', color: '#0f172a' }}>{user?.name || user?.email}</b>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px' }}>
+                  <small style={{ color: '#64748b', fontSize: '12px' }}>{user?.email}</small>
+                  <span style={{ fontSize: '10.5px', background: '#0f172a', color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 600 }}>
+                    {dashboardInfo.badge}
+                  </span>
+                </div>
               </div>
-              <button type="button" onClick={() => handleNav('/dashboard')}>
-                Tableau de bord
+
+              {/* Tableau de bord unique dédié selon le rôle de l'utilisateur */}
+              <button
+                type="button"
+                onClick={() => handleNav(dashboardInfo.to)}
+                style={{ color: dashboardInfo.color, fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
+                <span>{dashboardInfo.icon}</span>
+                <span>{dashboardInfo.label}</span>
               </button>
-              <button type="button" onClick={() => handleNav('/book')}>
-                Mes réservations
-              </button>
-              <button type="button" onClick={() => handleNav('/host-access')}>
-                Espace Hôte & Propriétaire
-              </button>
+
+              {isTraveler && (
+                <button type="button" onClick={() => handleNav('/book')}>
+                  Mes réservations
+                </button>
+              )}
+
+              <hr />
+
+              {isTraveler && (
+                <button type="button" onClick={() => handleNav('/host-access')}>
+                  Devenir Hôte
+                </button>
+              )}
+
               <button type="button" onClick={() => handleNav('/cars')}>
                 Conciergerie auto
               </button>
+
               <button type="button" onClick={() => handleNav('/contact')}>
                 Contact et aide
               </button>
+
               <hr />
+
               <button
                 type="button"
-                style={{ color: '#c0143f' }}
-                onClick={() => {
+                style={{ color: '#dc2626', fontWeight: 600 }}
+                onClick={async () => {
                   setIsOpen(false);
-                  logout();
+                  await logout();
                   showToast('Déconnexion réussie');
-                  navigate('/');
+                  navigate('/login');
                 }}
               >
                 Se déconnecter
@@ -105,25 +198,23 @@ export const UserMenu = () => {
             </>
           ) : (
             <>
-              <button type="button" onClick={() => handleNav('/auth?mode=login&role=traveler')}>
+              <button type="button" onClick={() => handleNav('/login')}>
                 Connexion
               </button>
               <button type="button" onClick={() => handleNav('/auth?mode=signup&role=host')}>
                 S’inscrire
               </button>
+
               <hr />
+
               <button type="button" onClick={() => handleNav('/host-access')}>
-                Espace Hôte & Propriétaire
+                Devenir Hôte
               </button>
-              <button type="button" onClick={() => handleNav('/dashboard')}>
-                Tableau de bord
-              </button>
-              <button type="button" onClick={() => handleNav('/book')}>
-                Mes réservations
-              </button>
+
               <button type="button" onClick={() => handleNav('/cars')}>
                 Conciergerie auto
               </button>
+
               <button type="button" onClick={() => handleNav('/contact')}>
                 Contact et aide
               </button>

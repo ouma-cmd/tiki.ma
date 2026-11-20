@@ -10,14 +10,19 @@ import {
   BookingPage,
   OwnerPage,
   AuthPage,
+  Login,
   ContactPage,
   HostGatewayPage,
   ServicesPage,
-  UserDashboard,
-  ImmoDashboard,
-  AutoDashboard,
-  DriverDashboard,
-  AdminDashboard,
+  HelpPage,
+  AboutPage,
+  TermsPage,
+  PrivacyPage,
+  ClientDashboard,
+  HosterImmoDashboard,
+  LoueurAutoDashboard,
+  MixteDashboard,
+  SuperAdminDashboard,
 } from '../pages';
 
 import { ProtectedRoute } from './ProtectedRoute';
@@ -81,50 +86,78 @@ export const AppRoutes = ({
       />
 
       <Route path="/services" element={<ServicesPage />} />
-      <Route path="/auto" element={<Navigate to="/services" replace />} />
+      <Route path="/concierge" element={<ServicesPage />} />
 
       <Route path="/book" element={<BookingPage />} />
+      <Route path="/checkout" element={<BookingPage />} />
       <Route path="/owner" element={<OwnerPage />} />
 
+      {/* Authentification & Connexion */}
+      <Route path="/login" element={<Login initialMode="login" />} />
       <Route path="/auth" element={<AuthPage />} />
-      <Route path="/reg" element={<Navigate to="/auth" replace />} />
+      <Route path="/reg" element={<Navigate to="/auth?mode=signup" replace />} />
 
       {/* ========================================================= */}
-      {/* Contrôle d'Accès aux Tableaux de Bord par Rôles (RBAC)    */}
+      {/* Contrôle d'Accès aux 5 Tableaux de Bord Officiels (RBAC)  */}
       {/* ========================================================= */}
-      {/* 1. Point d'entrée général : redirige automatiquement vers /dashboard/{role} */}
+
+      {/* 1. Point d'entrée général : redirige automatiquement selon user.role */}
       <Route path="/dashboard" element={<DashboardRedirect />} />
       <Route path="/dash" element={<Navigate to="/dashboard" replace />} />
 
-      {/* 2. Tableau de bord Voyageur (user / traveler) */}
-      <Route element={<ProtectedRoute allowedRoles={['user', 'traveler']} />}>
-        <Route path="/dashboard/user" element={<UserDashboard />} />
-        <Route path="/dashboard/traveler" element={<Navigate to="/dashboard/user" replace />} />
-      </Route>
+      {/* 2. Espace Voyageur (Client) : /dashboard/client */}
+      <Route path="/dashboard/client" element={<ClientDashboard />} />
+      <Route path="/dashboard/client/*" element={<ClientDashboard />} />
+      <Route path="/dashboard/voyageur" element={<Navigate to="/dashboard/client" replace />} />
+      <Route path="/traveler" element={<Navigate to="/dashboard/client" replace />} />
+      <Route path="/traveler/*" element={<Navigate to="/dashboard/client" replace />} />
+      <Route path="/dashboard/user" element={<Navigate to="/dashboard/client" replace />} />
+      <Route path="/dashboard/traveler" element={<Navigate to="/dashboard/client" replace />} />
 
-      {/* 3. Tableau de bord Hôte Immobilier (immo / host) */}
-      <Route element={<ProtectedRoute allowedRoles={['immo', 'host']} />}>
-        <Route path="/dashboard/immo" element={<ImmoDashboard />} />
-        <Route path="/dashboard/host" element={<Navigate to="/dashboard/immo" replace />} />
-      </Route>
+      {/* 3. Espace Hôte Immobilier : /dashboard/host-immo & /dashboard/immo */}
+      <Route path="/dashboard/host-immo" element={<HosterImmoDashboard />} />
+      <Route path="/dashboard/host-immo/*" element={<HosterImmoDashboard />} />
+      <Route path="/dashboard/immo" element={<HosterImmoDashboard />} />
+      <Route path="/dashboard/immo/*" element={<HosterImmoDashboard />} />
+      <Route path="/immo" element={<Navigate to="/dashboard/host-immo" replace />} />
+      <Route path="/immo/*" element={<Navigate to="/dashboard/host-immo" replace />} />
+      <Route path="/dashboard/host" element={<Navigate to="/dashboard/host-immo" replace />} />
 
-      {/* 4. Tableau de bord Flotte Automobile & Conciergerie (auto) */}
-      <Route element={<ProtectedRoute allowedRoles={['auto']} />}>
-        <Route path="/dashboard/auto" element={<AutoDashboard />} />
-      </Route>
+      {/* 4. Espace Loueur Auto : /dashboard/host-auto & /dashboard/auto */}
+      <Route path="/dashboard/host-auto" element={<LoueurAutoDashboard />} />
+      <Route path="/dashboard/host-auto/*" element={<LoueurAutoDashboard />} />
+      <Route path="/dashboard/auto" element={<LoueurAutoDashboard />} />
+      <Route path="/dashboard/auto/*" element={<LoueurAutoDashboard />} />
+      <Route path="/auto" element={<Navigate to="/dashboard/host-auto" replace />} />
+      <Route path="/auto/*" element={<Navigate to="/dashboard/host-auto" replace />} />
 
-      {/* 5. Tableau de bord Administrateur (admin) */}
-      <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
-        <Route path="/dashboard/admin" element={<AdminDashboard />} />
-      </Route>
+      {/* 5. Profil Mixte (3-en-1) : /dashboard/mixte */}
+      <Route path="/dashboard/mixte" element={<MixteDashboard />} />
+      <Route path="/dashboard/mixte/*" element={<MixteDashboard />} />
+      <Route path="/dashboard/profile" element={<Navigate to="/dashboard/mixte" replace />} />
+      <Route path="/dashboard/mixed" element={<Navigate to="/dashboard/mixte" replace />} />
+      <Route path="/profile" element={<Navigate to="/dashboard/mixte" replace />} />
 
-      {/* 6. Espace Chauffeur VIP (driver) */}
-      <Route element={<ProtectedRoute allowedRoles={['driver']} />}>
-        <Route path="/dashboard/driver" element={<DriverDashboard />} />
-      </Route>
+      {/* 6. Console Administration : /dashboard/admin */}
+      <Route path="/dashboard/admin" element={<SuperAdminDashboard />} />
+      <Route path="/dashboard/admin/*" element={<SuperAdminDashboard />} />
+      <Route path="/admin" element={<Navigate to="/dashboard/admin" replace />} />
+      <Route path="/admin/*" element={<Navigate to="/dashboard/admin" replace />} />
 
-      {/* Autres pages & Passerelles */}
+      {/* Pages d'Assistance & FAQ */}
       <Route path="/contact" element={<ContactPage />} />
+      <Route path="/aide" element={<HelpPage />} />
+      <Route path="/help" element={<Navigate to="/aide" replace />} />
+      <Route path="/faq" element={<Navigate to="/aide" replace />} />
+
+      {/* Pages Information & Légales */}
+      <Route path="/a-propos" element={<AboutPage />} />
+      <Route path="/about" element={<Navigate to="/a-propos" replace />} />
+      <Route path="/cgu" element={<TermsPage />} />
+      <Route path="/terms" element={<Navigate to="/cgu" replace />} />
+      <Route path="/confidentialite" element={<PrivacyPage />} />
+      <Route path="/privacy" element={<Navigate to="/confidentialite" replace />} />
+
       <Route path="/host-access" element={<HostGatewayPage />} />
 
       {/* Redirection fallback */}

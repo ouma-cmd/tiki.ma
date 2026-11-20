@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 62" width="60" height="62" fill="none">
+  <!-- Pin contour et fond bleu (#1451f1) -->
+  <path d="M 30 59 C 15 43 5 31 5 20 A 25 25 0 1 1 55 20 C 55 31 45 43 30 59 Z" fill="#1451f1" />
+  
+  <!-- Arche blanche toit & murs -->
+  <path d="M 30 9 L 49 25 L 49 42 L 42 42 L 42 29 L 30 18 L 18 29 L 18 42 L 11 42 L 11 25 Z" fill="#ffffff" />
+  
+  <!-- Fenêtre 4 carreaux (2x2) -->
+  <rect x="25.5" y="25" width="3.5" height="3.5" rx="0.6" fill="#ffffff" />
+  <rect x="31" y="25" width="3.5" height="3.5" rx="0.6" fill="#ffffff" />
+  <rect x="25.5" y="30.5" width="3.5" height="3.5" rx="0.6" fill="#ffffff" />
+  <rect x="31" y="30.5" width="3.5" height="3.5" rx="0.6" fill="#ffffff" />
+</svg>

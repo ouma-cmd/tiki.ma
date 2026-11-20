@@ -22,13 +22,13 @@ export const CITY_COORDS = {
 };
 
 export const CITY_LISTINGS_COUNT = {
-  Marrakech: 842,
-  Casablanca: 634,
-  Fès: 412,
-  Agadir: 380,
-  Essaouira: 198,
-  Chefchaouen: 156,
-  Tanger: 145,
+  Marrakech: 3,
+  Essaouira: 2,
+  Casablanca: 1,
+  Agadir: 1,
+  Fès: 1,
+  Tanger: 1,
+  Chefchaouen: 0,
 };
 
 export const PROPERTY_TYPE_COLORS = {

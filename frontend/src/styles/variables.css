@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap');
+
 :root {
   --r: #1353ef;
   --t: #222222;
@@ -20,10 +22,14 @@ html, body {
 }
 
 body {
-  font: 14px/1.5 Figtree, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 14px/1.5 'Figtree', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color: var(--t);
   background: #ffffff;
   -webkit-font-smoothing: antialiased;
+}
+
+body, button, input, select, textarea, div, span, p, h1, h2, h3, h4, h5, h6, b, strong, a, label {
+  font-family: 'Figtree', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 img, svg {
@@ -68,11 +74,13 @@ button {
 .i {
   width: 1em;
   height: 1em;
+  vertical-align: -0.15em;
+  flex: none;
+}
+.i:not(.dt) {
   stroke: currentColor;
   fill: none;
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-  vertical-align: -0.15em;
-  flex: none;
 }

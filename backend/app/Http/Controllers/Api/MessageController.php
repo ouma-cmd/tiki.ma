@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Message;
+use App\Models\Conversation;
 use App\Models\Booking;
 use App\Models\Property;
+use App\Models\Car;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -12,272 +14,418 @@ use Illuminate\Http\JsonResponse;
 class MessageController extends BaseApiController
 {
     /**
-     * Résout l'utilisateur connecté ou l'hôte par défaut
+     * Résout l'utilisateur authentifié via Sanctum ou en-têtes d'identité
      */
-    protected function getActiveUser(Request $request): User
+    protected function getAuthenticatedUser(Request $request): ?User
     {
-        $user = auth('sanctum')->user() ?? $request->user();
+        $user = auth('sanctum')->user() ?: ($request->user() ?: null);
         if ($user) {
             return $user;
-        }
-
-        // Si l'utilisateur est identifié par en-tête ou paramètre
-        $email = $request->header('X-User-Email') ?? $request->input('user_email');
-        if ($email) {
-            $found = User::where('email', strtolower(trim($email)))->first();
-            if ($found) {
-                return $found;
-            }
         }
 
         $userId = $request->header('X-User-Id') ?? $request->input('user_id');
         if ($userId) {
             $found = User::find($userId);
-            if ($found) {
-                return $found;
-            }
+            if ($found) return $found;
         }
 
-        // Si le rôle demandé est voyageur/user
-        $role = $request->header('X-User-Role');
-        if (in_array($role, ['user', 'traveler'])) {
-            return User::where('email', 'user@tiki.ma')->first() 
-                ?? User::where('role', 'traveler')->first() 
-                ?? User::first();
+        $email = $request->header('X-User-Email') ?? $request->input('user_email');
+        if ($email) {
+            $found = User::where('email', strtolower(trim($email)))->first();
+            if ($found) return $found;
         }
 
-        return User::where('role', 'host')->first() 
-            ?? User::where('email', 'immo@tiki.ma')->first() 
-            ?? User::first();
+        return auth()->user();
     }
 
     /**
-     * Liste des conversations de l'utilisateur connecté groupées par interlocuteur
+     * Liste des conversations réelles de l'utilisateur connecté
      * GET /api/messages/conversations
      */
     public function conversations(Request $request): JsonResponse
     {
-        $currentUser = $this->getActiveUser($request);
-
-        // Trouver tous les IDs des interlocuteurs
-        $interlocutorIds = Message::where('sender_id', $currentUser->id)
-            ->pluck('receiver_id')
-            ->merge(
-                Message::where('receiver_id', $currentUser->id)->pluck('sender_id')
-            )
-            ->unique()
-            ->filter(fn($id) => (int)$id !== (int)$currentUser->id)
-            ->values();
-
-        // Si c'est un voyageur et qu'il n'a pas encore d'interlocuteur dans messages
-        if ($interlocutorIds->isEmpty()) {
-            $hostUser = User::where('role', 'host')->first() ?? User::where('email', 'immo@tiki.ma')->first();
-            if ($hostUser && $hostUser->id !== $currentUser->id) {
-                $interlocutorIds = collect([$hostUser->id]);
-            }
+        $user = $this->getAuthenticatedUser($request);
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        $conversations = [];
+        $userId = $user->id;
 
-        foreach ($interlocutorIds as $otherId) {
-            $otherUser = User::find($otherId);
-            if (!$otherUser) {
-                continue;
-            }
+        // Assurer que le fil de bienvenue "Support Tiki Maroc 24/7" propre à cet utilisateur existe
+        $admin = User::where('role', 'admin')->first() ?: User::find(14);
+        $supportConv = Conversation::where('client_id', $userId)
+            ->where('subject', 'Support Tiki Maroc 24/7')
+            ->first();
 
-            $messages = Message::where(function ($q) use ($currentUser, $otherId) {
-                $q->where('sender_id', $currentUser->id)->where('receiver_id', $otherId);
-            })->orWhere(function ($q) use ($currentUser, $otherId) {
-                $q->where('sender_id', $otherId)->where('receiver_id', $currentUser->id);
-            })->orderBy('created_at', 'asc')->get();
+        if (!$supportConv) {
+            $supportConv = Conversation::create([
+                'client_id'  => $userId,
+                'host_id'    => $admin ? $admin->id : null,
+                'subject'    => 'Support Tiki Maroc 24/7',
+                'booking_id' => null,
+            ]);
 
-            $lastMsg = $messages->last();
-            $unreadCount = $messages->where('receiver_id', $currentUser->id)->where('is_read', false)->count();
+            Message::create([
+                'conversation_id' => $supportConv->id,
+                'sender_id'       => $admin ? $admin->id : $userId,
+                'receiver_id'     => $userId,
+                'body'            => "Bienvenue sur Tiki.ma ! Notre équipe d'assistance et de conciergerie est à votre disposition 24/7 pour toute question sur vos séjours et vos locations.",
+                'content'         => "Bienvenue sur Tiki.ma ! Notre équipe d'assistance et de conciergerie est à votre disposition 24/7 pour toute question sur vos séjours et vos locations.",
+                'is_read'         => true,
+                'read_at'         => now(),
+            ]);
+        }
 
-            // Trouver le bien ou la réservation associée
-            if (in_array($currentUser->role, ['traveler', 'user'])) {
-                $booking = Booking::where(function ($q) use ($currentUser) {
-                    $q->where('user_id', $currentUser->id)->orWhere('email', $currentUser->email);
-                })->whereNotNull('property_id')->latest()->first();
-            } else {
-                $booking = Booking::where(function ($q) use ($otherUser) {
-                    $q->where('user_id', $otherUser->id)->orWhere('email', $otherUser->email);
-                })->whereNotNull('property_id')->latest()->first();
-            }
+        // Récupère STRICTEMENT les conversations où client_id === $userId ou host_id === $userId
+        $convs = Conversation::with(['client', 'host', 'booking.property', 'booking.car', 'lastMessage'])
+            ->where(function ($q) use ($userId) {
+                $q->where('client_id', $userId)
+                  ->orWhere('host_id', $userId);
+            })
+            ->orderBy('updated_at', 'desc')
+            ->get();
 
-            $propertyName = $booking?->property_name 
-                ?? $booking?->property?->name 
-                ?? $lastMsg?->property?->name 
-                ?? 'Riad Traditionnel & Patio';
+        $formatted = $convs->map(function ($conv) use ($userId) {
+            $isClient = ((int)$conv->client_id === (int)$userId);
+            $interlocutor = $isClient ? $conv->host : $conv->client;
+            $isSupport = str_contains($conv->subject ?? '', 'Support') || empty($conv->host_id) || ($interlocutor && $interlocutor->role === 'admin');
 
-            $chat = $messages->map(function ($m) use ($currentUser) {
-                $isMe = ((int)$m->sender_id === (int)$currentUser->id);
-                return [
-                    'id' => $m->id,
-                    'sender_id' => $m->sender_id,
-                    'is_me' => $isMe,
-                    'sender' => $isMe ? 'host' : 'guest',
-                    'text' => $m->content,
-                    'time' => $m->time,
-                    'created_at' => $m->created_at?->toIso8601String(),
-                    'is_read' => (bool)$m->is_read,
-                ];
-            })->values();
+            $name = $isSupport ? 'Support Tiki Maroc 24/7' : ($interlocutor?->name ?: 'Hôte Tiki');
+            $avatar = $isSupport ? 'TK' : ($interlocutor?->avatar ?: strtoupper(substr($name, 0, 2)));
+            $role = $isSupport ? 'Conciergerie & Assistance 24/7' : ($interlocutor?->role === 'auto' ? 'Loueur de véhicules' : 'Hôte vérifié');
+            $phone = $isSupport ? '+212 5 22 00 00 00' : ($interlocutor?->phone ?: '+212 6 61 88 99 00');
 
-            $displayName = $otherUser->name;
-            if (in_array($otherUser->role, ['host', 'immo'])) {
-                $displayName .= ' (Hôte Tiki)';
-            }
+            $propertyName = $isSupport ? 'Support 24/7' : ($conv->booking?->property?->name ?: ($conv->booking?->car_name ?: ($conv->subject ?: 'Séjour Tiki')));
 
-            $conversations[] = [
-                'id' => $otherUser->id,
-                'userId' => $otherUser->id,
-                'guest' => $displayName,
-                'email' => $otherUser->email,
-                'phone' => $otherUser->phone,
-                'avatar' => strtoupper(substr($otherUser->name, 0, 2)),
-                'property' => $propertyName,
-                'booking_id' => $booking?->id ?? $lastMsg?->booking_id,
-                'property_id' => $booking?->property_id ?? $lastMsg?->property_id,
-                'unread_count' => $unreadCount,
-                'last_message' => [
-                    'text' => $lastMsg?->content ?? '',
-                    'time' => $lastMsg?->time ?? '',
+            $lastMsg = $conv->lastMessage;
+            $unreadCount = Message::where('conversation_id', $conv->id)
+                ->where('sender_id', '!=', $userId)
+                ->where('is_read', false)
+                ->count();
+
+            return [
+                'id'              => $conv->id,
+                'conversation_id' => $conv->id,
+                'name'            => $name,
+                'avatar'          => $avatar,
+                'role'            => $role,
+                'phone'           => $phone,
+                'online'          => true,
+                'subject'         => $conv->subject,
+                'property'        => $propertyName,
+                'booking_id'      => $conv->booking_id,
+                'is_support'      => $isSupport,
+                'interlocutor'    => [
+                    'id'     => $interlocutor?->id,
+                    'name'   => $name,
+                    'avatar' => $avatar,
+                    'role'   => $role,
+                    'phone'  => $phone,
                 ],
-                'chat' => $chat,
+                'last_message'    => $lastMsg ? [
+                    'id'          => $lastMsg->id,
+                    'body'        => $lastMsg->body ?: ($lastMsg->content ?: ''),
+                    'text'        => $lastMsg->body ?: ($lastMsg->content ?: ''),
+                    'content'     => $lastMsg->body ?: ($lastMsg->content ?: ''),
+                    'sender_id'   => $lastMsg->sender_id,
+                    'receiver_id' => $lastMsg->receiver_id,
+                    'is_read'     => (bool)$lastMsg->is_read,
+                    'time'        => $lastMsg->time ?: ($lastMsg->created_at ? $lastMsg->created_at->format('H:i') : ''),
+                    'created_at'  => $lastMsg->created_at?->toIso8601String(),
+                ] : null,
+                'unread_count'    => $unreadCount,
+                'updated_at'      => $conv->updated_at?->toIso8601String(),
             ];
-        }
-
-        // Trier par date du dernier message descendante
-        usort($conversations, function ($a, $b) {
-            $lastA = !empty($a['chat']) ? $a['chat'][count($a['chat']) - 1] : null;
-            $lastB = !empty($b['chat']) ? $b['chat'][count($b['chat']) - 1] : null;
-            $tA = $lastA['created_at'] ?? '';
-            $tB = $lastB['created_at'] ?? '';
-            return strcmp($tB, $tA);
         });
 
+        return response()->json($formatted);
+    }
+
+    /**
+     * Détails et messages d'une conversation par son ID
+     * GET /api/messages/conversations/{id}
+     */
+    public function showConversation(Request $request, $id): JsonResponse
+    {
+        $user = $this->getAuthenticatedUser($request);
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $userId = $user->id;
+        $conversation = Conversation::with(['client', 'host', 'booking.property', 'booking.car'])->find($id);
+
+        if (!$conversation) {
+            return response()->json(['message' => 'Conversation introuvable.'], 404);
+        }
+
+        // Vérification de sécurité stricte : l'utilisateur doit être client_id ou host_id
+        if ((int)$conversation->client_id !== (int)$userId && (int)$conversation->host_id !== (int)$userId && $user->role !== 'admin') {
+            return response()->json(['message' => 'Accès refusé.'], 403);
+        }
+
+        // Marquer les messages reçus comme lus
+        Message::where('conversation_id', $conversation->id)
+            ->where('sender_id', '!=', $userId)
+            ->where('is_read', false)
+            ->update([
+                'is_read' => true,
+                'read_at' => now(),
+            ]);
+
+        $messages = Message::where('conversation_id', $conversation->id)
+            ->orderBy('created_at', 'asc')
+            ->get()
+            ->map(function ($m) use ($userId) {
+                $isMe = ((int)$m->sender_id === (int)$userId);
+                $text = $m->body ?: ($m->content ?: '');
+                return [
+                    'id'              => $m->id,
+                    'conversation_id' => $m->conversation_id,
+                    'sender_id'       => $m->sender_id,
+                    'receiver_id'     => $m->receiver_id,
+                    'body'            => $text,
+                    'text'            => $text,
+                    'content'         => $text,
+                    'is_me'           => $isMe,
+                    'isHost'          => !$isMe,
+                    'time'            => $m->time ?: ($m->created_at ? $m->created_at->format('H:i') : ''),
+                    'created_at'      => $m->created_at?->toIso8601String(),
+                    'is_read'         => (bool)$m->is_read,
+                    'read_at'         => $m->read_at?->toIso8601String(),
+                ];
+            });
+
+        $isClient = ((int)$conversation->client_id === (int)$userId);
+        $interlocutor = $isClient ? $conversation->host : $conversation->client;
+        $isSupport = str_contains($conversation->subject ?? '', 'Support') || empty($conversation->host_id) || ($interlocutor && $interlocutor->role === 'admin');
+
+        $name = $isSupport ? 'Support Tiki Maroc 24/7' : ($interlocutor?->name ?: 'Hôte Tiki');
+        $avatar = $isSupport ? 'TK' : ($interlocutor?->avatar ?: strtoupper(substr($name, 0, 2)));
+        $role = $isSupport ? 'Conciergerie & Assistance 24/7' : ($interlocutor?->role === 'auto' ? 'Loueur de véhicules' : 'Hôte vérifié');
+        $phone = $isSupport ? '+212 5 22 00 00 00' : ($interlocutor?->phone ?: '+212 6 61 88 99 00');
+
         return response()->json([
-            'success' => true,
-            'conversations' => $conversations,
+            'success'      => true,
+            'conversation' => [
+                'id'           => $conversation->id,
+                'subject'      => $conversation->subject,
+                'is_support'   => $isSupport,
+                'interlocutor' => [
+                    'id'     => $interlocutor?->id,
+                    'name'   => $name,
+                    'avatar' => $avatar,
+                    'role'   => $role,
+                    'phone'  => $phone,
+                    'online' => true,
+                ],
+                'booking'      => $conversation->booking,
+            ],
+            'messages'     => $messages,
         ]);
     }
 
     /**
-     * Historique des messages échangés avec un interlocuteur
-     * GET /api/messages/{userId}
+     * Enregistrer un message dans une conversation
+     * POST /api/messages/conversations/{id}
      */
-    public function show(Request $request, $userId): JsonResponse
+    public function storeConversationMessage(Request $request, $id): JsonResponse
     {
-        $currentUser = $this->getActiveUser($request);
-        $otherUser = User::find($userId);
-
-        if (!$otherUser) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Voyageur introuvable.',
-            ], 404);
+        $user = $this->getAuthenticatedUser($request);
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        // Marquer comme lus les messages reçus de cet utilisateur
-        Message::where('sender_id', $userId)
-            ->where('receiver_id', $currentUser->id)
-            ->where('is_read', false)
-            ->update(['is_read' => true]);
+        $userId = $user->id;
+        $conversation = Conversation::find($id);
 
-        $messages = Message::where(function ($q) use ($currentUser, $userId) {
-            $q->where('sender_id', $currentUser->id)->where('receiver_id', $userId);
-        })->orWhere(function ($q) use ($currentUser, $userId) {
-            $q->where('sender_id', $userId)->where('receiver_id', $currentUser->id);
+        if (!$conversation) {
+            return response()->json(['message' => 'Conversation introuvable.'], 404);
+        }
+
+        // Vérification de sécurité stricte
+        if ((int)$conversation->client_id !== (int)$userId && (int)$conversation->host_id !== (int)$userId && $user->role !== 'admin') {
+            return response()->json(['message' => 'Accès refusé.'], 403);
+        }
+
+        $body = $request->input('body') ?? $request->input('content') ?? $request->input('text') ?? $request->input('message');
+        if (empty(trim((string)$body))) {
+            return response()->json(['message' => 'Le message ne peut pas être vide.'], 422);
+        }
+
+        $receiverId = ((int)$conversation->client_id === (int)$userId)
+            ? $conversation->host_id
+            : $conversation->client_id;
+
+        $message = Message::create([
+            'conversation_id' => $conversation->id,
+            'sender_id'       => $userId,
+            'receiver_id'     => $receiverId,
+            'booking_id'      => $conversation->booking_id,
+            'body'            => trim($body),
+            'content'         => trim($body),
+            'is_read'         => false,
+        ]);
+
+        $conversation->touch();
+
+        $text = $message->body;
+        $formatted = [
+            'id'              => $message->id,
+            'conversation_id' => $message->conversation_id,
+            'sender_id'       => $message->sender_id,
+            'receiver_id'     => $message->receiver_id,
+            'body'            => $text,
+            'text'            => $text,
+            'content'         => $text,
+            'is_me'           => true,
+            'isHost'          => false,
+            'time'            => $message->created_at ? $message->created_at->format('H:i') : date('H:i'),
+            'created_at'      => $message->created_at?->toIso8601String(),
+            'is_read'         => false,
+        ];
+
+        return response()->json($formatted, 201);
+    }
+
+    /**
+     * Historique par contactId (compatibilité)
+     * GET /api/messages/{contactId}
+     */
+    public function show(Request $request, $contactId): JsonResponse
+    {
+        $user = $this->getAuthenticatedUser($request);
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $userId = $user->id;
+
+        $messages = Message::where(function ($q) use ($userId, $contactId) {
+            $q->where('sender_id', $userId)->where('receiver_id', $contactId);
+        })->orWhere(function ($q) use ($userId, $contactId) {
+            $q->where('sender_id', $contactId)->where('receiver_id', $userId);
         })->orderBy('created_at', 'asc')->get();
 
-        if (in_array($currentUser->role, ['traveler', 'user'])) {
-            $booking = Booking::where(function ($q) use ($currentUser) {
-                $q->where('user_id', $currentUser->id)->orWhere('email', $currentUser->email);
-            })->whereNotNull('property_id')->latest()->first();
-        } else {
-            $booking = Booking::where(function ($q) use ($otherUser) {
-                $q->where('user_id', $otherUser->id)->orWhere('email', $otherUser->email);
-            })->whereNotNull('property_id')->latest()->first();
-        }
+        Message::where('sender_id', $contactId)
+            ->where('receiver_id', $userId)
+            ->where('is_read', false)
+            ->update(['is_read' => true, 'read_at' => now()]);
 
-        $propertyName = $booking?->property_name 
-            ?? $booking?->property?->name 
-            ?? 'Logement Tiki';
-
-        $chat = $messages->map(function ($m) use ($currentUser) {
-            $isMe = ((int)$m->sender_id === (int)$currentUser->id);
+        $formatted = $messages->map(function ($m) use ($userId) {
+            $isMe = ((int)$m->sender_id === (int)$userId);
+            $text = $m->body ?: ($m->content ?: '');
             return [
-                'id' => $m->id,
-                'sender_id' => $m->sender_id,
-                'is_me' => $isMe,
-                'sender' => $isMe ? 'host' : 'guest',
-                'text' => $m->content,
-                'time' => $m->time,
-                'created_at' => $m->created_at?->toIso8601String(),
-                'is_read' => (bool)$m->is_read,
+                'id'          => $m->id,
+                'sender_id'   => $m->sender_id,
+                'receiver_id' => $m->receiver_id,
+                'body'        => $text,
+                'content'     => $text,
+                'text'        => $text,
+                'is_me'       => $isMe,
+                'isHost'      => !$isMe,
+                'time'        => $m->time ?: ($m->created_at ? $m->created_at->format('H:i') : ''),
+                'created_at'  => $m->created_at?->toIso8601String(),
+                'is_read'     => (bool)$m->is_read,
             ];
-        })->values();
+        });
 
-        return response()->json([
-            'success' => true,
-            'user' => [
-                'id' => $otherUser->id,
-                'name' => $otherUser->name,
-                'email' => $otherUser->email,
-                'phone' => $otherUser->phone,
-                'avatar' => strtoupper(substr($otherUser->name, 0, 2)),
-                'property' => $propertyName,
-            ],
-            'messages' => $chat,
-        ]);
+        return response()->json($formatted);
     }
 
     /**
-     * Envoyer un nouveau message
-     * POST /api/messages/send
+     * Messages pour hôte (compatibilité)
+     */
+    public function hostMessages(Request $request): JsonResponse
+    {
+        return $this->conversations($request);
+    }
+
+    /**
+     * Envoi direct par contact ou réservation (compatibilité)
+     * POST /api/messages ou POST /api/messages/send
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $messageText = $request->input('body') ?? $request->input('message') ?? $request->input('content');
+        if (empty(trim((string)$messageText))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Le message ne peut pas être vide.'
+            ], 422);
+        }
+
+        $user = $this->getAuthenticatedUser($request);
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        $senderId = $user->id;
+        $receiverId = $request->input('receiver_id') ?? $request->input('user_id');
+        $conversationId = $request->input('conversation_id');
+
+        if ($conversationId) {
+            return $this->storeConversationMessage($request, $conversationId);
+        }
+
+        if (!$receiverId) {
+            $admin = User::where('role', 'admin')->first();
+            $receiverId = $admin ? $admin->id : 14;
+        }
+
+        // Trouver ou créer la conversation
+        $conv = Conversation::where(function ($q) use ($senderId, $receiverId) {
+            $q->where('client_id', $senderId)->where('host_id', $receiverId);
+        })->orWhere(function ($q) use ($senderId, $receiverId) {
+            $q->where('client_id', $receiverId)->where('host_id', $senderId);
+        })->first();
+
+        if (!$conv) {
+            $conv = Conversation::create([
+                'client_id'  => $senderId,
+                'host_id'    => $receiverId,
+                'subject'    => 'Discussion',
+                'booking_id' => $request->input('booking_id'),
+            ]);
+        }
+
+        $newMessage = Message::create([
+            'conversation_id' => $conv->id,
+            'sender_id'       => $senderId,
+            'receiver_id'     => $receiverId,
+            'property_id'     => $request->input('property_id'),
+            'booking_id'      => $request->input('booking_id'),
+            'body'            => trim($messageText),
+            'content'         => trim($messageText),
+            'is_read'         => false,
+        ]);
+
+        $conv->touch();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Message envoyé avec succès.',
+            'data'    => [
+                'id'              => $newMessage->id,
+                'conversation_id' => $conv->id,
+                'sender_id'       => $newMessage->sender_id,
+                'receiver_id'     => $newMessage->receiver_id,
+                'body'            => $newMessage->body,
+                'text'            => $newMessage->body,
+                'content'         => $newMessage->content,
+                'time'            => $newMessage->time,
+                'is_read'         => false,
+                'is_me'           => true,
+                'created_at'      => $newMessage->created_at?->toIso8601String(),
+            ],
+        ], 201);
+    }
+
+    /**
+     * Alias send
      */
     public function send(Request $request): JsonResponse
     {
-        $request->validate([
-            'receiver_id' => 'required|exists:users,id',
-            'content' => 'required|string|min:1',
-            'booking_id' => 'nullable|exists:bookings,id',
-            'property_id' => 'nullable|exists:properties,id',
-        ]);
-
-        $currentUser = $this->getActiveUser($request);
-
-        $bookingId = $request->booking_id;
-        $propertyId = $request->property_id;
-
-        if (!$propertyId && $bookingId) {
-            $propertyId = Booking::find($bookingId)?->property_id;
-        }
-
-        if (!$propertyId) {
-            $propertyId = Property::first()?->id;
-        }
-
-        $message = Message::create([
-            'sender_id' => $currentUser->id,
-            'receiver_id' => $request->receiver_id,
-            'booking_id' => $bookingId,
-            'property_id' => $propertyId,
-            'content' => $request->content,
-            'is_read' => false,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => [
-                'id' => $message->id,
-                'sender' => 'host',
-                'text' => $message->content,
-                'time' => $message->time,
-                'created_at' => $message->created_at->toIso8601String(),
-                'is_read' => false,
-            ],
-        ], 201);
+        return $this->store($request);
     }
 }

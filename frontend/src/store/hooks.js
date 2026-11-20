@@ -1,4 +1,5 @@
 import { useDispatch, useSelector } from 'react-redux';
+import { authApi } from '../services';
 import {
   selectAuth,
   selectCurrentUser,
@@ -9,6 +10,7 @@ import {
   register,
   loginDemo,
   logout,
+  switchRole,
 } from './slices/authSlice';
 import {
   triggerToast,
@@ -17,6 +19,8 @@ import {
 import {
   selectFavorites,
   toggleFavoriteWithToast,
+  setFavoriteStatus,
+  setFavorites,
 } from './slices/favoritesSlice';
 import {
   selectBooking,
@@ -61,7 +65,22 @@ export const useAuth = () => {
     login: (userData) => dispatch(login(userData)),
     register: (userData) => dispatch(register(userData)),
     loginDemo: (roleKey) => dispatch(loginDemo(roleKey)),
-    logout: () => dispatch(logout()),
+    switchRole: async (newRole) => {
+      try {
+        await authApi.switchRole(newRole);
+      } catch (err) {
+        // Fallback local
+      }
+      dispatch(switchRole(newRole));
+    },
+    logout: async () => {
+      try {
+        await authApi.logout();
+      } catch (err) {
+        // Fallback silencieux en cas d'erreur réseau
+      }
+      dispatch(logout());
+    },
   };
 };
 
@@ -77,17 +96,39 @@ export const useToast = () => {
   };
 };
 
-// 4. Hook useFavorites() connecté au Store Redux
+// 4. Hook useFavorites() connecté au Store Redux & MySQL
 export const useFavorites = () => {
   const dispatch = useDispatch();
-  const favorites = useSelector(selectFavorites);
+  const favorites = useSelector(selectFavorites) || [];
 
   return {
     favorites,
-    isFavorite: (id) => favorites.includes(id),
-    toggleFavorite: (id, e) => {
+    isFavorite: (id, type = null) => {
+      if (!id) return false;
+      const strId = String(id);
+      if (type === 'car' || strId.startsWith('car-') || strId.startsWith('vehicle-')) {
+        const rawCarId = strId.replace(/^(car-|vehicle-)/, '');
+        return favorites.some((fav) => {
+          const f = String(fav);
+          return f === `car-${rawCarId}` || f === `vehicle-${rawCarId}`;
+        });
+      }
+      // Logement (property)
+      const rawPropId = strId.replace(/^(prop-|property-)/, '');
+      return favorites.some((fav) => {
+        const f = String(fav);
+        return f === rawPropId || f === `prop-${rawPropId}` || f === `property-${rawPropId}`;
+      });
+    },
+    toggleFavorite: (idOrPayload, e) => {
       if (e && e.stopPropagation) e.stopPropagation();
-      dispatch(toggleFavoriteWithToast(id));
+      return dispatch(toggleFavoriteWithToast(idOrPayload));
+    },
+    syncFavoriteStatus: (id, isFavorite) => {
+      dispatch(setFavoriteStatus({ id, isFavorite }));
+    },
+    setAllFavorites: (items) => {
+      dispatch(setFavorites(items));
     },
   };
 };
@@ -121,7 +162,7 @@ export const useBooking = () => {
     setBookingStep: (step) => dispatch(setBookingStep(step)),
     setBookingRef: (ref) => dispatch(setBookingRef(ref)),
     setTravelerInfo: (info) => dispatch(setTravelerInfo(info)),
-    confirmReservation: () => dispatch(confirmReservation()),
+    confirmReservation: (ref) => dispatch(confirmReservation(ref)),
   };
 };
 

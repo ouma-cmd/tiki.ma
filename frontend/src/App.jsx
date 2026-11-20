@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { store } from './store';
-import { useBooking } from './store/hooks';
+import { useBooking, useAuth, useFavorites } from './store/hooks';
+import { favoritesApi } from './services/api';
 import {
   Header,
   Footer,
@@ -11,12 +12,45 @@ import {
   InfoModal,
   LightboxModal,
   Toast,
+  FloatingChatWidget,
+  FloatingViewMode,
 } from './components';
 import { AppRoutes, ScrollToTop } from './router';
 
 const AppContent = () => {
   const { selectPropertyForBooking } = useBooking();
+  const { user, isAuthenticated } = useAuth();
+  const { setAllFavorites } = useFavorites();
   const routerNavigate = useNavigate();
+  const location = useLocation();
+  const isDashboard = location.pathname.startsWith('/dashboard');
+
+  // Synchronisation globale des Favoris MySQL pour l'utilisateur connecté (survie F5 & isolation stricte)
+  useEffect(() => {
+    let isMounted = true;
+    if (isAuthenticated && user?.id) {
+      favoritesApi.getFavorites()
+        .then((res) => {
+          if (!isMounted) return;
+          if (Array.isArray(res?.favorite_ids)) {
+            setAllFavorites(res.favorite_ids);
+          } else if (Array.isArray(res?.favorites)) {
+            const keys = [];
+            (res.property_ids || []).forEach(pid => keys.push(Number(pid), String(pid), `prop-${pid}`, `property-${pid}`));
+            (res.car_ids || []).forEach(cid => keys.push(`car-${cid}`, `vehicle-${cid}`));
+            setAllFavorites(keys);
+          }
+        })
+        .catch((err) => {
+          console.warn('[App] Erreur chargement initial des favoris MySQL:', err);
+        });
+    } else if (!isAuthenticated) {
+      setAllFavorites([]);
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated, user?.id]);
 
   // App-level state
   const [selectedCar, setSelectedCar] = useState(null);
@@ -40,7 +74,7 @@ const AppContent = () => {
 
   const handleSelectCar = (car) => {
     setSelectedCar(car);
-    routerNavigate(`/car/${car.id}`);
+    routerNavigate(`/car/${car.id}`, { state: car });
   };
 
   const handleOpenLightbox = (item, initialIndex = 0) => {
@@ -86,7 +120,7 @@ const AppContent = () => {
       />
 
       {/* Route Views */}
-      <main id="main">
+      <main id="main" className={isDashboard ? 'main-fluid-dashboard' : ''}>
         <AppRoutes
           destinationQuery={destinationQuery}
           searchGuests={searchGuests}
@@ -114,6 +148,12 @@ const AppContent = () => {
         title={lightboxState.title}
         subtitle={lightboxState.subtitle}
       />
+
+      {/* Bouton Flottant Mode Photos Réelles (Bas-Gauche) - Visible uniquement si connecté */}
+      {isAuthenticated && <FloatingViewMode />}
+
+      {/* Widget de Messagerie Flottant Style LinkedIn (Bas-Droite) - Visible uniquement si connecté */}
+      {isAuthenticated && <FloatingChatWidget />}
     </>
   );
 };

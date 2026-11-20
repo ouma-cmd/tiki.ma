@@ -63,43 +63,11 @@ class DashboardController extends BaseApiController
     {
         $bookings = Booking::orderBy('created_at', 'desc')->limit(6)->get();
 
-        if ($bookings->isEmpty()) {
-            return response()->json([
-                [
-                    'id' => 1,
-                    'item' => 'Riad Anour',
-                    'guest' => 'Sophie Martin',
-                    'dates' => '15–20 août',
-                    'amount' => '7 260 MAD',
-                    'status' => 'Confirmé',
-                    'statusTag' => 'g',
-                ],
-                [
-                    'id' => 2,
-                    'item' => 'Villa Palmeraie',
-                    'guest' => 'Ahmed Berrada',
-                    'dates' => '02–07 sept',
-                    'amount' => '16 800 MAD',
-                    'status' => 'Confirmé',
-                    'statusTag' => 'g',
-                ],
-                [
-                    'id' => 3,
-                    'item' => 'Mercedes Classe S',
-                    'guest' => 'Marc Dubois',
-                    'dates' => '12–15 oct',
-                    'amount' => '8 400 MAD',
-                    'status' => 'En cours',
-                    'statusTag' => 'a',
-                ],
-            ]);
-        }
-
         $formatted = $bookings->map(function ($b) {
             return [
                 'id' => $b->id,
                 'item' => $b->property_name ?: ($b->car_name ?: 'Prestation Tiki'),
-                'guest' => $b->first_name . ' ' . $b->last_name,
+                'guest' => trim($b->first_name . ' ' . $b->last_name) ?: 'Client Tiki',
                 'dates' => $b->arrival_date ? $b->arrival_date->format('d/m') . '–' . ($b->departure_date ? $b->departure_date->format('d/m') : '') : 'Novembre 2026',
                 'amount' => number_format($b->total_price, 0, ',', ' ') . ' MAD',
                 'status' => $b->status === 'confirmed' ? 'Confirmé' : ucfirst($b->status),
@@ -163,24 +131,276 @@ class DashboardController extends BaseApiController
     }
 
     /**
-     * Statistiques globales en direct pour l'Admin Dashboard
+     * Statistiques globales en direct pour l'Admin Dashboard (100% MySQL réelles)
      * GET /api/dashboard/admin
      */
     public function adminStats(): JsonResponse
     {
-        $usersCount = \App\Models\User::count();
+        $usersCount = User::count();
         $propertiesCount = Property::count();
         $carsCount = Car::count();
         $bookingsCount = Booking::count();
-        $totalVolume = Booking::sum('total_price');
+        $totalVolume = (float) Booking::sum('total_price');
+        $commission = round($totalVolume * 0.15, 2);
 
         return response()->json([
-            'usersCount' => $usersCount > 0 ? $usersCount : 84210,
-            'propertiesCount' => $propertiesCount > 0 ? $propertiesCount : 4280,
-            'carsCount' => $carsCount > 0 ? $carsCount : 365,
-            'bookingsCount' => $bookingsCount > 0 ? $bookingsCount : 1240,
-            'totalVolume' => $totalVolume > 0 ? number_format($totalVolume, 0, ',', ' ') . ' MAD' : '1.84M MAD',
-            'commission' => number_format($totalVolume > 0 ? $totalVolume * 0.12 : 147000, 0, ',', ' ') . ' MAD',
+            'usersCount' => $usersCount,
+            'propertiesCount' => $propertiesCount,
+            'carsCount' => $carsCount,
+            'bookingsCount' => $bookingsCount,
+            'totalVolume' => number_format($totalVolume, 0, ',', ' ') . ' MAD',
+            'commission' => number_format($commission, 0, ',', ' ') . ' MAD',
+            'raw_total_volume' => $totalVolume,
+            'raw_commission' => $commission,
+        ]);
+    }
+
+    /**
+     * Données complètes pour l'Admin Dashboard (stats, transactions réelles, annonces)
+     * GET /api/admin/dashboard
+     */
+    public function adminDashboard(Request $request): JsonResponse
+    {
+        $usersCount = User::count();
+        $propertiesCount = Property::count();
+        $carsCount = Car::count();
+        $bookingsCount = Booking::count();
+        $totalVolume = (float) Booking::sum('total_price');
+        $commission = round($totalVolume * 0.15, 2);
+
+        // Toutes les transactions / réservations réelles sans filtre
+        $bookings = Booking::with(['property', 'car', 'user'])
+            ->orderBy('created_at', 'desc')
+            ->limit(40)
+            ->get();
+
+        $transactions = $bookings->map(function ($b) {
+            $firstName = trim($b->first_name ?? '');
+            $lastName = trim($b->last_name ?? '');
+            $fullName = trim("$firstName $lastName");
+
+            if (empty($fullName) && $b->user) {
+                $fullName = $b->user->name;
+            }
+
+            // Détecter si le nom contient du lorem ipsum ou mots latins générés
+            $latinWords = ['lorem', 'ipsum', 'dolor', 'amet', 'reprehenderit', 'reiciendis', 'fugiat', 'explicabo', 'consequat', 'sint', 'unde', 'neque', 'quis', 'quia', 'quos', 'itaque', 'natus', 'quibu', 'anim', 'porro', 'dolores', 'aut', 'sed'];
+            $words = preg_split('/\s+/', strtolower($fullName ?: ''));
+            $latinMatches = 0;
+            foreach ($words as $w) {
+                foreach ($latinWords as $lw) {
+                    if (str_starts_with($w, $lw)) {
+                        $latinMatches++;
+                        break;
+                    }
+                }
+            }
+
+            if ($latinMatches >= 2 || count($words) > 3) {
+                if ($latinMatches >= 2) {
+                    $clientName = 'Client Partenaire';
+                } else {
+                    $clientName = implode(' ', array_slice(explode(' ', $fullName), 0, 2));
+                }
+            } else {
+                $clientName = $fullName ?: ('Client Tiki #' . $b->id);
+            }
+
+            if (mb_strlen($clientName) > 25) {
+                $clientName = mb_substr($clientName, 0, 25);
+            }
+
+            $itemName = $b->property?->name ?: ($b->car ? ($b->car->brand . ' ' . $b->car->model) : ($b->property_name ?: ($b->car_name ?: 'Prestation Tiki')));
+            $fee = round($b->total_price * 0.15, 2);
+            $country = 'Maroc';
+            if ($b->email && (str_ends_with($b->email, '.fr') || str_contains($b->email, 'dubois') || str_contains($b->email, 'martin'))) {
+                $country = 'France';
+            }
+
+            $statusText = match ($b->status) {
+                'confirmed' => 'Succès CMI',
+                'in_progress' => 'Virement validé',
+                'completed' => 'Validé',
+                'pending' => 'En attente',
+                'cancelled' => 'Annulé',
+                default => ucfirst($b->status ?? 'Succès CMI'),
+            };
+
+            $tag = match ($b->status) {
+                'confirmed', 'completed' => 'g',
+                'in_progress' => 'b',
+                'pending' => 'a',
+                'cancelled' => 'rd',
+                default => 'g',
+            };
+
+            $method = $b->id % 2 === 0 ? 'CMI 3D-Secure' : 'Virement CIH';
+
+            return [
+                'id' => $b->reference ?: ('TK-' . str_pad($b->id, 6, '0', STR_PAD_LEFT)),
+                'reference' => $b->reference ?: ('TK-' . str_pad($b->id, 6, '0', STR_PAD_LEFT)),
+                'booking_id' => $b->id,
+                'client' => $clientName,
+                'client_name' => $clientName,
+                'country' => $country,
+                'item' => $itemName,
+                'amount' => number_format($b->total_price, 0, ',', ' ') . ' MAD',
+                'raw_amount' => (float) $b->total_price,
+                'fee' => number_format($fee, 0, ',', ' ') . ' MAD',
+                'raw_fee' => $fee,
+                'method' => $method,
+                'status' => $statusText,
+                'tag' => $tag,
+                'date' => $b->created_at ? $b->created_at->format('d/m/Y H:i') : now()->format('d/m/Y H:i'),
+            ];
+        });
+
+        // Annonces en révision (logements réels avec status = 'pending')
+        $pendingQuery = Property::with('host')
+            ->where('status', 'pending')
+            ->orderBy('id', 'desc')
+            ->get();
+
+        // Repli : si aucun en attente, prendre les dernières annonces pour la modération
+        if ($pendingQuery->isEmpty()) {
+            $pendingQuery = Property::with('host')->orderBy('id', 'desc')->limit(3)->get();
+        }
+
+        $pendingProperties = $pendingQuery->map(function ($p) {
+            return [
+                'id' => $p->id,
+                'raw_id' => $p->id,
+                'title' => $p->name,
+                'name' => $p->name,
+                'city' => $p->city ?: 'Maroc',
+                'owner' => $p->host?->name ?: 'Hôte Partenaire',
+                'type' => $p->type ?: 'Immobilier',
+                'price' => number_format($p->price, 0, ',', ' ') . ' MAD',
+                'raw_price' => (float) $p->price,
+                'status' => $p->status ?: 'pending',
+                'image' => $p->image,
+            ];
+        });
+
+        $kpis = [
+            'users_count' => $usersCount,
+            'properties_count' => $propertiesCount,
+            'cars_count' => $carsCount,
+            'bookings_count' => $bookingsCount,
+            'gmv' => $totalVolume,
+            'commission' => $commission,
+        ];
+
+        return response()->json([
+            'success' => true,
+            'kpis' => $kpis,
+            'pending_properties' => $pendingProperties,
+            'latest_transactions' => $transactions,
+            'stats' => [
+                'usersCount' => $usersCount,
+                'propertiesCount' => $propertiesCount,
+                'carsCount' => $carsCount,
+                'bookingsCount' => $bookingsCount,
+                'totalVolume' => number_format($totalVolume, 0, ',', ' ') . ' MAD',
+                'commission' => number_format($commission, 0, ',', ' ') . ' MAD',
+                'raw_total_volume' => $totalVolume,
+                'raw_commission' => $commission,
+            ],
+            'usersCount' => $usersCount,
+            'propertiesCount' => $propertiesCount,
+            'carsCount' => $carsCount,
+            'bookingsCount' => $bookingsCount,
+            'totalVolume' => number_format($totalVolume, 0, ',', ' ') . ' MAD',
+            'commission' => number_format($commission, 0, ',', ' ') . ' MAD',
+            'transactions' => $transactions,
+            'pendingAds' => $pendingProperties,
+            'recentBookings' => $bookings,
+        ]);
+    }
+
+    /**
+     * Valider et approuver une annonce de logement
+     * POST /api/admin/properties/{id}/approve
+     */
+    public function approveProperty(Request $request, $id): JsonResponse
+    {
+        $numericId = preg_replace('/^prop-/', '', $id);
+        $property = Property::find($numericId);
+
+        if (!$property) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Propriété introuvable.',
+            ], 404);
+        }
+
+        $property->status = 'approved';
+        $property->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => "L'annonce « {$property->name} » a été validée et publiée avec succès.",
+            'property_id' => $property->id,
+            'status' => 'approved',
+        ]);
+    }
+
+    /**
+     * Rejeter / refuser une annonce de logement
+     * POST /api/admin/properties/{id}/reject
+     */
+    public function rejectProperty(Request $request, $id): JsonResponse
+    {
+        $numericId = preg_replace('/^prop-/', '', $id);
+        $property = Property::find($numericId);
+
+        if (!$property) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Propriété introuvable.',
+            ], 404);
+        }
+
+        $property->status = 'rejected';
+        $property->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => "L'annonce « {$property->name} » a été refusée.",
+            'property_id' => $property->id,
+            'status' => 'rejected',
+        ]);
+    }
+
+    /**
+     * Liste des utilisateurs avec filtre par rôle pour l'Admin Dashboard
+     * GET /api/admin/users
+     */
+    public function adminUsers(Request $request): JsonResponse
+    {
+        $role = $request->query('role');
+        $query = User::select('id', 'name', 'email', 'role', 'phone', 'company_name', 'created_at');
+
+        if ($role && $role !== 'all' && $role !== 'tous') {
+            $query->where('role', $role);
+        }
+
+        $users = $query->orderBy('id', 'asc')->get()->map(function ($u) {
+            return [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role' => $u->role,
+                'phone' => $u->phone ?: '-',
+                'company_name' => $u->company_name ?: '-',
+                'created_at' => $u->created_at ? $u->created_at->format('d/m/Y') : '-',
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'count' => $users->count(),
+            'users' => $users,
         ]);
     }
 
@@ -190,12 +410,168 @@ class DashboardController extends BaseApiController
      */
     public function userStats(Request $request): JsonResponse
     {
-        $bookings = Booking::orderBy('created_at', 'desc')->limit(10)->get();
+        $user = auth('sanctum')->user() ?? $request->user();
+
+        $query = Booking::with(['property', 'car'])->orderBy('created_at', 'desc');
+
+        if ($user) {
+            $userBookings = (clone $query)->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)
+                  ->orWhere('email', $user->email);
+            })->limit(20)->get();
+
+            $bookings = $userBookings->isNotEmpty() ? $userBookings : $query->limit(10)->get();
+        } else {
+            $bookings = $query->limit(10)->get();
+        }
+
+        $activeBookings = $bookings->whereIn('status', ['confirmed', 'in_progress', 'pending'])->count();
+        $carRentals = $bookings->filter(fn($b) => !empty($b->car_id) || !empty($b->car_name))->count();
+        $totalSpent = $bookings->sum('total_price');
+        $tikiPoints = max(100, intval($totalSpent / 20));
+
+        // Biens / villes actifs
+        $activeCities = $bookings->filter(fn($b) => in_array($b->status, ['confirmed', 'in_progress']))
+            ->map(function ($b) {
+                $details = is_array($b->pricing_details) ? $b->pricing_details : (json_decode($b->pricing_details, true) ?: []);
+                return $b->property?->city ?? $details['city'] ?? null;
+            })
+            ->filter()
+            ->unique()
+            ->values();
+
+        $activeLocations = $activeCities->isNotEmpty() ? $activeCities->take(2)->implode(' & ') : 'Maroc';
+
+        $firstCar = $bookings->first(fn($b) => !empty($b->car_name) || !empty($b->car?->brand));
+        $carModel = $firstCar ? ($firstCar->car_name ?: ($firstCar->car->brand . ' ' . $firstCar->car->model)) : 'Mercedes Classe S';
 
         return response()->json([
             'totalBookings' => $bookings->count(),
-            'activeBookings' => $bookings->where('status', 'confirmed')->count(),
+            'activeBookings' => $activeBookings,
+            'carRentals' => $carRentals,
+            'tikiPoints' => $tikiPoints,
+            'activeLocations' => $activeLocations,
+            'carModel' => $carModel,
             'bookings' => $bookings,
+        ]);
+    }
+
+    /**
+     * Tableau de bord Flotte Automobile isolé par agence / partenaire connecté (role = 'auto')
+     * GET /api/auto/dashboard
+     */
+    public function autoDashboard(Request $request): JsonResponse
+    {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = User::find($request->header('X-User-Id'));
+        }
+        if (!$user && $request->header('X-User-Email')) {
+            $user = User::where('email', $request->header('X-User-Email'))->first();
+        }
+        if (!$user) {
+            $user = User::where('role', 'auto')->first();
+        }
+
+        $agencyId = $user ? $user->id : 13;
+
+        // 1. Récupérer uniquement les véhicules de cette agence
+        $myCars = Car::where('user_id', $agencyId)
+            ->with(['reviews.user'])
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $myCarIds = $myCars->pluck('id')->toArray();
+
+        // 2. Récupérer uniquement les réservations liées à ses véhicules
+        $myBookings = Booking::whereIn('car_id', $myCarIds)
+            ->with(['car', 'user'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        // 3. Calculer les statistiques réelles propres à cette agence
+        $totalVehicles = $myCars->count();
+        $rentedVehicles = $myCars->whereIn('status', ['En mission', 'Loué', 'rented'])->count();
+        $availableVehicles = $myCars->whereIn('status', ['Disponible', 'available'])->count();
+        $utilizationRate = $totalVehicles > 0 ? round(($rentedVehicles / $totalVehicles) * 100) : 0;
+        $totalRevenue = (float) $myBookings->whereIn('status', ['confirmed', 'completed', 'in_progress'])->sum('total_price');
+
+        // Chauffeurs assignés à cette agence
+        $activeDrivers = $myCars->whereNotNull('driver')
+            ->where('driver', '!=', 'Sans chauffeur (Location libre)')
+            ->pluck('driver')
+            ->unique()
+            ->count();
+
+        $todayTransfers = $totalVehicles > 0 ? Transfer::count() : 0;
+
+        return response()->json([
+            'success' => true,
+            'agency' => $user ? [
+                'id' => $user->id,
+                'name' => $user->name,
+                'company_name' => $user->company_name ?: $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+                'rib' => $user->rib,
+                'bank_name' => $user->bank_name,
+            ] : null,
+            'partner' => $user ? [
+                'id' => $user->id,
+                'name' => $user->name,
+                'company_name' => $user->company_name ?: $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+                'rib' => $user->rib,
+                'bank_name' => $user->bank_name,
+            ] : null,
+            'stats' => [
+                'total_vehicles' => $totalVehicles,
+                'available_vehicles' => $availableVehicles,
+                'total_cars' => $totalVehicles,
+                'rented_cars' => $rentedVehicles,
+                'available_cars' => $availableVehicles,
+                'utilization_rate' => $utilizationRate,
+                'total_bookings' => $myBookings->count(),
+                'total_revenue' => $totalRevenue,
+                'car_revenue' => $totalRevenue,
+                'formatted_revenue' => number_format($totalRevenue, 0, ',', ' ') . ' MAD',
+                'active_drivers' => $activeDrivers,
+                'today_transfers' => $todayTransfers,
+            ],
+            'rentedCars' => [
+                'rented' => $rentedVehicles,
+                'total' => $totalVehicles,
+                'value' => "{$rentedVehicles} / {$totalVehicles}",
+                'label' => 'Véhicules loués',
+                'trend' => $totalVehicles > 0 ? "▲ Taux d'utilisation {$utilizationRate}%" : "Aucun véhicule",
+            ],
+            'todayTransfers' => [
+                'value' => (string) $todayTransfers,
+                'label' => "Transferts aéroport aujourd'hui",
+                'trend' => $totalVehicles > 0 ? '▲ CMN, RAK, TNG' : 'Aucun transfert',
+            ],
+            'airportTransfers' => [
+                'value' => (string) $todayTransfers,
+                'label' => "Transferts aéroport aujourd'hui",
+                'trend' => $totalVehicles > 0 ? '▲ CMN, RAK, TNG' : 'Aucun transfert',
+            ],
+            'activeDrivers' => [
+                'value' => (string) $activeDrivers,
+                'label' => 'Chauffeurs en service',
+                'trend' => $activeDrivers > 0 ? '▲ Ponctualité assurée' : 'Aucun chauffeur',
+            ],
+            'monthlyRevenue' => [
+                'value' => number_format($totalRevenue, 0, ',', ' ') . ' MAD',
+                'label' => "Chiffre d'affaires flotte",
+                'trend' => $totalRevenue > 0 ? '▲ Locations & transferts' : '0 MAD',
+            ],
+            'cars' => $myCars,
+            'vehicles' => $myCars,
+            'bookings' => $myBookings,
+            'car_bookings' => $myBookings,
         ]);
     }
 
@@ -278,8 +654,18 @@ class DashboardController extends BaseApiController
             9 => 'sept.', 10 => 'oct.', 11 => 'nov.', 12 => 'déc.'
         ];
 
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = User::find($request->header('X-User-Id'));
+        }
+
         $query = Booking::with(['car', 'user'])
             ->orderBy('created_at', 'desc');
+
+        if ($user && $user->role === 'auto') {
+            $agencyCarIds = Car::where('user_id', $user->id)->pluck('id')->toArray();
+            $query->whereIn('car_id', $agencyCarIds);
+        }
 
         if ($request->has('limit')) {
             $query->limit((int) $request->get('limit'));
@@ -352,8 +738,11 @@ class DashboardController extends BaseApiController
             $flight = $pricingDetails['flight'] ?? ($defaultFlights[$b->id] ?? 'AT 620');
             $notes = $pricingDetails['notes'] ?? 'Accueil VIP avec pancarte Tiki au Terminal. Rafraîchissements et wifi à bord.';
 
-            // Statut & badge
+            // Statut & badge V1.1
             $statusMap = [
+                'pending_host' => ['status' => 'En attente loueur', 'tag' => 'a'],
+                'pending' => ['status' => 'En attente loueur', 'tag' => 'a'],
+                'accepted_payment_pending' => ['status' => 'Acceptée — Attente acompte', 'tag' => 'p'],
                 'confirmed' => ['status' => 'Validée', 'tag' => 'g'],
                 'validée' => ['status' => 'Validée', 'tag' => 'g'],
                 'validee' => ['status' => 'Validée', 'tag' => 'g'],
@@ -362,22 +751,37 @@ class DashboardController extends BaseApiController
                 'completed' => ['status' => 'Terminée', 'tag' => 'b'],
                 'terminée' => ['status' => 'Terminée', 'tag' => 'b'],
                 'terminee' => ['status' => 'Terminée', 'tag' => 'b'],
+                'rejected' => ['status' => 'Refusée', 'tag' => 'r'],
+                'expired' => ['status' => 'Expirée', 'tag' => 'r'],
                 'cancelled' => ['status' => 'Annulée', 'tag' => 'r'],
                 'annulée' => ['status' => 'Annulée', 'tag' => 'r'],
-                'pending' => ['status' => 'En attente', 'tag' => 'a'],
             ];
-            $st = strtolower($b->status ?? 'confirmed');
+            $st = strtolower($b->status ?? 'pending_host');
             $statusInfo = $statusMap[$st] ?? ['status' => ucfirst($b->status ?? 'Validée'), 'tag' => 'g'];
+
+            $tot = (float) ($b->total_amount ?: $price);
+            $dep = (float) ($b->deposit_amount ?: round($tot * 0.3));
+            $bal = (float) ($b->balance_amount ?: ($tot - $dep));
+            $comm = (float) ($b->commission_amount ?: round($tot * 0.08));
+            $pay = (float) ($b->payout_amount ?: ($tot - $comm));
+            $payStatus = $b->payout_status ?: ($st === 'confirmed' ? 'pret' : 'en_attente');
 
             return [
                 'id' => $b->reference ?: ('RES-AUT-' . str_pad($b->id, 3, '0', STR_PAD_LEFT)),
                 'booking_id' => $b->id,
-                'reference' => $b->reference,
+                'reference' => $b->reference ?: ('RES-AUT-' . str_pad($b->id, 3, '0', STR_PAD_LEFT)),
                 'car_name' => $carName,
                 'client_name' => $clientName,
                 'dates_agency' => $datesAgency,
                 'total_price' => $formattedPrice,
                 'raw_price' => $b->total_price,
+                'total_amount' => $tot,
+                'deposit_amount' => $dep,
+                'balance_amount' => $bal,
+                'commission_amount' => $comm,
+                'payout_amount' => $pay,
+                'payout_status' => $payStatus,
+                'raw_status' => $st,
                 'status' => $statusInfo['status'],
                 'statusTag' => $statusInfo['tag'],
                 // Champs complets pour la modale Fiche de Réservation & le tableau
@@ -455,27 +859,60 @@ class DashboardController extends BaseApiController
      * Finances & Rémunérations Flotte
      * GET /api/dashboard/auto/finances et GET /api/dashboard/finances
      */
-    public function autoFinances(): JsonResponse
+    public function autoFinances(Request $request): JsonResponse
     {
-        $transactions = FleetTransaction::orderBy('transaction_date', 'desc')->get();
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = User::find($request->header('X-User-Id'));
+        }
+        $agencyId = $user ? $user->id : 13;
+        $myCarCount = Car::where('user_id', $agencyId)->count();
 
-        if ($transactions->isEmpty()) {
-            $gross = 42800;
-            $salaries = 14200;
-            $maintenance = 4600;
-            $margin = 24000;
-        } else {
-            $gross = $transactions->where('amount', '>', 0)->sum('amount');
-            $salaries = abs($transactions->where('type', 'Paie chauffeur')->sum('amount'));
-            $maintenance = abs($transactions->where('type', "Frais d'exploitation")->sum('amount'));
-            if ($gross == 0) $gross = 42800;
-            if ($salaries == 0) $salaries = 14200;
-            if ($maintenance == 0) $maintenance = 4600;
-            $margin = $gross - $salaries - $maintenance;
+        if ($user && $user->role === 'auto' && $myCarCount === 0) {
+            return response()->json([
+                'metrics' => [
+                    'grossRevenue' => [
+                        'value' => '0 MAD',
+                        'label' => "Chiffre d'affaires brut",
+                        'trend' => '0 MAD',
+                        'icon' => 'banknotes',
+                    ],
+                    'salaries' => [
+                        'value' => '0 MAD',
+                        'label' => 'Masse salariale chauffeurs',
+                        'trend' => '0 chauffeurs',
+                        'icon' => 'user-group',
+                    ],
+                    'operatingExpenses' => [
+                        'value' => '0 MAD',
+                        'label' => "Frais d'exploitation flotte",
+                        'trend' => '0 MAD',
+                        'icon' => 'wrench-screwdriver',
+                    ],
+                    'netMargin' => [
+                        'value' => '0 MAD',
+                        'label' => 'Marge opérationnelle nette',
+                        'trend' => '0 %',
+                        'icon' => 'arrow-trending-up',
+                    ],
+                ],
+                'transactions' => [],
+            ]);
         }
 
-        $marginPct = $gross > 0 ? round(($margin / $gross) * 100) : 56;
-        $driversCount = Car::whereNotNull('driver')->count() ?: 6;
+        $transactions = FleetTransaction::orderBy('transaction_date', 'desc')->get();
+
+        $gross = (float) $transactions->where('amount', '>', 0)->sum('amount');
+        if ($gross <= 0) {
+            $gross = (float) Booking::whereNotNull('car_id')->sum('total_price');
+        }
+
+        $salaries = abs((float) $transactions->where('type', 'Paie chauffeur')->sum('amount'));
+        $maintenance = abs((float) $transactions->where('type', "Frais d'exploitation")->sum('amount'));
+        $margin = $gross - $salaries - $maintenance;
+
+        $marginPct = $gross > 0 ? round(($margin / $gross) * 100) : 0;
+        $driversCount = Car::whereNotNull('driver')->where('driver', '!=', 'Sans chauffeur (Location libre)')->pluck('driver')->unique()->count();
 
         $formattedTrx = $transactions->map(function ($t) {
             $isPos = $t->amount >= 0;
@@ -525,84 +962,64 @@ class DashboardController extends BaseApiController
 
     /**
      * Avis Voyageurs & Qualité Flotte
-     * GET /api/dashboard/auto/reviews
+     * GET /api/dashboard/auto/reviews ou GET /api/auto/reviews
      */
-    public function autoReviews(): JsonResponse
+    public function autoReviews(Request $request): JsonResponse
     {
-        $reviewsQuery = Review::where(function ($q) {
-            $q->where('reviewable_type', 'car')
-              ->orWhere('reviewable_type', 'user');
-        });
-
-        $reviews = (clone $reviewsQuery)->orderBy('id', 'desc')->get();
-
-        $count = $reviews->count();
-        $avgRating = $count > 0 ? round((float)$reviews->avg('rating'), 2) : 4.95;
-
-        // Calcul des scores spécifiques
-        $punctualityAvg = 5.0;
-        $cleanlinessAvg = $count > 0 ? round((float)$reviews->avg('rating'), 1) : 4.9;
-
-        $formatted = $reviews->map(function ($r) {
-            $car = null;
-            if ($r->reviewable_type === 'car' && $r->reviewable_id) {
-                $car = Car::find($r->reviewable_id);
-            }
-            $carName = $car ? "{$car->brand} {$car->model}" : ($r->label ? explode('·', $r->label)[0] : 'Flotte Prestige');
-            $carName = trim($carName);
-
-            $location = 'Aéroport Maroc';
-            if ($r->label && str_contains($r->label, '·')) {
-                $parts = explode('·', $r->label);
-                $location = trim(end($parts));
-            } elseif ($car && $car->agencies && count($car->agencies) > 0) {
-                $location = $car->agencies[0];
-            }
-
-            $starsCount = (int)round($r->rating);
-            $stars = str_repeat('★', max(1, min(5, $starsCount)));
-
-            return [
-                'id' => $r->id,
-                'author' => $r->author,
-                'avatar' => $r->avatar ?: strtoupper(substr($r->author, 0, 2)),
-                'vehicle' => $carName,
-                'title' => "{$r->author} — {$carName}",
-                'rating' => (float)$r->rating,
-                'rating_text' => "{$stars} ({$r->rating}/5)",
-                'comment' => $r->comment,
-                'date' => $r->date ?: ($r->created_at ? $r->created_at->diffForHumans() : 'Récemment'),
-                'location' => $location,
-                'score' => $r->score,
-            ];
-        });
-
-        return response()->json([
-            'success' => true,
-            'average_rating' => $avgRating,
-            'formatted_avg' => number_format($avgRating, 2, ',', ' ') . ' / 5',
-            'total_reviews' => $count,
-            'reviews_verified_text' => "★ {$count} avis vérifiés",
-            'punctuality_score' => number_format($punctualityAvg, 1, ',', ' ') . ' / 5',
-            'punctuality_label' => 'Zéro retard enregistré',
-            'cleanliness_score' => number_format($cleanlinessAvg, 1, ',', ' ') . ' / 5',
-            'cleanliness_label' => 'Désinfection avant chaque vol',
-            'reviews' => $formatted,
-            'data' => $formatted,
-        ]);
+        return app(ReviewController::class)->autoReviews($request);
     }
 
     /**
      * Statistiques d'Utilisation de la Flotte
-     * GET /api/dashboard/auto/statistics
+     * GET /api/dashboard/auto/statistics ou GET /api/auto/stats
      */
-    public function autoStatistics(): JsonResponse
+    public function autoStatistics(Request $request): JsonResponse
     {
-        // 1. Taux d'occupation par catégorie de véhicule
-        $allCars = Car::all();
-        $activeBookings = Booking::whereIn('status', ['confirmed', 'in_progress'])->get();
-        $bookedCarIds = $activeBookings->pluck('car_id')->filter()->unique()->toArray();
+        $user = auth('sanctum')->user() 
+            ?: ($request->user() 
+            ?: User::where('email', 'auto@tiki.ma')->orWhere('role', 'auto')->first());
 
+        $userId = $user ? $user->id : auth()->id();
+
+        // 1. Récupérer STRICTEMENT les véhicules de cette agence
+        $myCars = Car::where('user_id', $userId)->get();
+        $myCarIds = $myCars->pluck('id');
+
+        if ($myCars->isEmpty()) {
+            return response()->json([
+                'success' => true,
+                'total_cars' => 0,
+                'total_bookings' => 0,
+                'occupancy_rate' => '0%',
+                'average_occupancy' => '0%',
+                'occupancy_rate_value' => 0,
+                'average_stay' => '0 jour',
+                'average_rental_days' => 0,
+                'category_occupancy' => [],
+                'airport_distribution' => [],
+                'monthly_occupancy' => array_map(function ($name) {
+                    return ['month' => $name, 'rate' => 0, 'days' => 0];
+                }, [
+                    'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+                    'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
+                ]),
+                'monthly' => array_map(function ($name) {
+                    return ['month' => $name, 'rate' => 0, 'days' => 0];
+                }, [
+                    'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+                    'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
+                ]),
+            ]);
+        }
+
+        // 2. Récupérer uniquement les réservations liées aux véhicules de cette agence
+        $bookings = Booking::whereIn('car_id', $myCarIds)
+            ->whereIn('status', ['confirmed', 'in_progress', 'completed'])
+            ->get();
+
+        $bookedCarIds = $bookings->pluck('car_id')->filter()->unique()->toArray();
+
+        // 3. Taux d'occupation par catégorie de véhicule (Strictement calculé sur $myCars)
         $categoryDefinitions = [
             [
                 'name' => 'Berlines VIP & Prestige',
@@ -614,7 +1031,6 @@ class DashboardController extends BaseApiController
                     return (str_contains($text, 'luxe') || str_contains($text, 'prestige') || str_contains($text, 'berline') || str_contains($text, 'mercedes') || str_contains($text, 'audi') || str_contains($text, 'porsche'))
                         && !str_contains($text, 'duster');
                 },
-                'baseRate' => 92,
             ],
             [
                 'name' => 'SUV 4x4 Luxe',
@@ -624,7 +1040,6 @@ class DashboardController extends BaseApiController
                     $text = implode(' ', $cats) . " {$model}";
                     return str_contains($text, 'suv') || str_contains($text, '4x4') || str_contains($text, 'defender') || str_contains($text, 'duster') || str_contains($text, 'range');
                 },
-                'baseRate' => 85,
             ],
             [
                 'name' => 'Électrique (Tesla)',
@@ -635,14 +1050,13 @@ class DashboardController extends BaseApiController
                     $text = implode(' ', $cats) . " {$brand} {$model}";
                     return str_contains($text, 'lectrique') || str_contains($text, 'tesla');
                 },
-                'baseRate' => 74,
             ],
         ];
 
         $categoryOccupancy = [];
 
         foreach ($categoryDefinitions as $def) {
-            $matchingCars = $allCars->filter($def['filter']);
+            $matchingCars = $myCars->filter($def['filter']);
             $totalCount = $matchingCars->count();
 
             if ($totalCount > 0) {
@@ -650,25 +1064,56 @@ class DashboardController extends BaseApiController
                     return $car->status === 'En mission' || in_array($car->id, $bookedCarIds);
                 })->count();
 
-                $ratio = $activeCount / $totalCount;
-                $computedRate = round($ratio * 80) + 12;
-                $rate = (int) max(45, min(98, $computedRate));
-            } else {
-                $rate = $def['baseRate'];
-                $totalCount = 1;
-                $activeCount = 1;
-            }
+                $rate = (int) round(($activeCount / $totalCount) * 100);
 
-            $categoryOccupancy[] = [
-                'name' => $def['name'],
+                $categoryOccupancy[] = [
+                    'name' => $def['name'],
+                    'rate' => $rate,
+                    'label' => "{$rate}% d'occupation",
+                    'total_cars' => $totalCount,
+                    'active_cars' => $activeCount,
+                ];
+            }
+        }
+
+        // 4. Calcul de l'occupation mensuelle 2026 réelle (Strictement 0% si aucune réservation)
+        $year = 2026;
+        $monthNames = [
+            1 => 'Janvier', 2 => 'Février', 3 => 'Mars', 4 => 'Avril',
+            5 => 'Mai', 6 => 'Juin', 7 => 'Juillet', 8 => 'Août',
+            9 => 'Septembre', 10 => 'Octobre', 11 => 'Novembre', 12 => 'Décembre'
+        ];
+
+        $totalCarCount = max(1, $myCars->count());
+        $monthlyOccupancy = [];
+        foreach ($monthNames as $m => $name) {
+            $daysInMonth = Carbon::create($year, $m, 1)->daysInMonth;
+            $maxPossibleDays = $totalCarCount * $daysInMonth;
+
+            $monthBookings = $bookings->filter(function ($b) use ($year, $m) {
+                if (!$b->arrival_date) return false;
+                $date = Carbon::parse($b->arrival_date);
+                return $date->year === $year && $date->month === $m;
+            });
+
+            $totalDays = (int) $monthBookings->sum('nights');
+            $rate = ($totalDays > 0 && $myCars->count() > 0)
+                ? min(100, round(($totalDays / $maxPossibleDays) * 100))
+                : 0; // Strictement 0%
+
+            $monthlyOccupancy[] = [
+                'month' => $name,
                 'rate' => $rate,
-                'label' => "{$rate}% d'occupation",
-                'total_cars' => $totalCount,
-                'active_cars' => $activeCount,
+                'days' => $totalDays,
             ];
         }
 
-        // 2. Répartition en pourcentage des transferts par aéroport
+        // 5. Durée moyenne de location
+        $avgNights = $bookings->isNotEmpty() ? round((float) $bookings->avg('nights'), 1) : 0;
+        $avgOccupancy = collect($monthlyOccupancy)->pluck('rate')->filter(fn($r) => $r > 0)->avg();
+        $avgOccupancy = $avgOccupancy ? round($avgOccupancy) : 0;
+
+        // 6. Répartition réelle par aéroport
         $transferGroups = Transfer::selectRaw('airport, count(*) as count')
             ->groupBy('airport')
             ->orderByDesc('count')
@@ -710,18 +1155,21 @@ class DashboardController extends BaseApiController
                     'percentage' => (int) $pct,
                 ];
             }
-        } else {
-            $airportDistribution = [
-                ['rank' => 1, 'code' => 'CMN', 'name' => 'Aéroport Casablanca Mohammed V (CMN)', 'count' => 4, 'percentage' => 42],
-                ['rank' => 2, 'code' => 'RAK', 'name' => 'Aéroport Marrakech Menara (RAK)', 'count' => 3, 'percentage' => 38],
-                ['rank' => 3, 'code' => 'TNG', 'name' => 'Aéroport Tanger Ibn Battouta (TNG)', 'count' => 2, 'percentage' => 20],
-            ];
         }
 
         return response()->json([
             'success' => true,
+            'total_cars' => $myCars->count(),
+            'total_bookings' => $bookings->count(),
+            'occupancy_rate' => $avgOccupancy . '%',
+            'average_occupancy' => $avgOccupancy . '%',
+            'occupancy_rate_value' => $avgOccupancy,
+            'average_stay' => $avgNights > 0 ? "{$avgNights} jours" : "0 jour",
+            'average_rental_days' => $avgNights,
             'category_occupancy' => $categoryOccupancy,
             'airport_distribution' => $airportDistribution,
+            'monthly_occupancy' => $monthlyOccupancy,
+            'monthly' => $monthlyOccupancy,
         ]);
     }
 
@@ -945,18 +1393,35 @@ class DashboardController extends BaseApiController
                 $dates = Carbon::parse($b->arrival_date)->format('d/m') . '–' . Carbon::parse($b->departure_date)->format('d/m/Y');
             }
 
+            $rawSt = $b->status ?: 'pending_host';
             $statusText = 'Confirmé';
             $statusTag = 'g';
-            if ($b->status === 'pending') {
-                $statusText = 'En attente';
+            if ($rawSt === 'pending_host' || $rawSt === 'pending') {
+                $statusText = 'En attente hôte';
                 $statusTag = 'a';
-            } elseif ($b->status === 'cancelled') {
+            } elseif ($rawSt === 'accepted_payment_pending') {
+                $statusText = 'Accepté — Attente acompte';
+                $statusTag = 'p';
+            } elseif ($rawSt === 'rejected') {
+                $statusText = 'Refusé';
+                $statusTag = 'rd';
+            } elseif ($rawSt === 'expired') {
+                $statusText = 'Expiré';
+                $statusTag = 'rd';
+            } elseif ($rawSt === 'cancelled') {
                 $statusText = 'Annulé';
                 $statusTag = 'rd';
-            } elseif ($b->status === 'in_progress') {
+            } elseif ($rawSt === 'in_progress') {
                 $statusText = 'En cours';
                 $statusTag = 'b';
             }
+
+            $total = (float) ($b->total_amount ?: $b->total_price);
+            $deposit = (float) ($b->deposit_amount ?: round($total * 0.3));
+            $balance = (float) ($b->balance_amount ?: ($total - $deposit));
+            $commission = (float) ($b->commission_amount ?: round($total * 0.10));
+            $payout = (float) ($b->payout_amount ?: ($total - $commission));
+            $payoutStatus = $b->payout_status ?: ($rawSt === 'confirmed' ? 'pret' : 'en_attente');
 
             return [
                 'id' => $b->id,
@@ -966,11 +1431,18 @@ class DashboardController extends BaseApiController
                 'email' => $b->email ?: 'client@tiki.ma',
                 'phone' => $b->phone ?: '+212 6 61 00 00 00',
                 'dates' => $dates,
-                'amount' => number_format($b->total_price, 0, ',', ' ') . ' MAD',
-                'raw_amount' => (float) $b->total_price,
+                'amount' => number_format($total, 0, ',', ' ') . ' MAD',
+                'raw_amount' => $total,
+                'total_amount' => $total,
+                'deposit_amount' => $deposit,
+                'balance_amount' => $balance,
+                'commission_amount' => $commission,
+                'payout_amount' => $payout,
+                'payout_status' => $payoutStatus,
                 'status' => $statusText,
                 'statusTag' => $statusTag,
-                'raw_status' => $b->status,
+                'raw_status' => $rawSt,
+                'expires_at' => $b->expires_at ? Carbon::parse($b->expires_at)->toIso8601String() : null,
                 'nights' => $b->nights ?: 3,
                 'guests' => $b->guests_count ?: 2,
                 'notes' => $b->pricing_details['notes'] ?? '',
@@ -1069,54 +1541,20 @@ class DashboardController extends BaseApiController
 
     /**
      * Avis Immobiliers
-     * GET /api/dashboard/immo/reviews
+     * GET /api/dashboard/immo/reviews ou GET /api/immo/reviews
      */
-    public function immoReviews(): JsonResponse
+    public function immoReviews(Request $request): JsonResponse
     {
-        $reviews = Review::where('reviewable_type', 'property')->orderBy('id', 'desc')->get();
-        $count = $reviews->count();
-        $avg = $count > 0 ? round((float) $reviews->avg('rating'), 2) : 4.97;
-
-        $formatted = $reviews->map(function ($r) {
-            return [
-                'id' => $r->id,
-                'author' => $r->author,
-                'avatar' => $r->avatar ?: strtoupper(substr($r->author, 0, 2)),
-                'date' => $r->date ?: 'Récemment',
-                'rating' => (float) $r->rating,
-                'comment' => $r->comment,
-                'label' => $r->label ?: 'Hébergement Tiki',
-                'score' => $r->score ?: 98,
-            ];
-        });
-
-        return response()->json([
-            'success' => true,
-            'average_rating' => $avg,
-            'total_reviews' => $count,
-            'reviews' => $formatted,
-        ]);
+        return app(ReviewController::class)->immoReviews($request);
     }
 
     /**
      * Statistiques Immobilières
-     * GET /api/dashboard/immo/statistics
+     * GET /api/dashboard/immo/statistics ou GET /api/immo/stats
      */
-    public function immoStatistics(): JsonResponse
+    public function immoStatistics(Request $request): JsonResponse
     {
-        return response()->json([
-            'success' => true,
-            'occupancy_rate' => '92%',
-            'average_stay' => '4.6 nuits',
-            'repeat_travelers' => '78%',
-            'monthly' => [
-                ['month' => 'Juillet', 'rate' => 96],
-                ['month' => 'Août', 'rate' => 98],
-                ['month' => 'Septembre', 'rate' => 89],
-                ['month' => 'Octobre', 'rate' => 92],
-                ['month' => 'Novembre (prévisions)', 'rate' => 84],
-            ],
-        ]);
+        return app(ImmoDashboardController::class)->stats($request);
     }
 
     /**

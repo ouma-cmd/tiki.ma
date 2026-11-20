@@ -9,5 +9,7 @@ export * from './ImmoDashboard';
 export * from './AutoDashboard';
 export * from './DriverDashboard';
 export * from './AdminDashboard';
+export * from './FleetMessages';
+export * from './HostMessages';
 
 export { default } from './DashboardLayout';

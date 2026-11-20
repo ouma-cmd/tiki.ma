@@ -14,6 +14,14 @@ export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
     return tag;
   };
 
+  const title = property.title || property.name || 'Hébergement Tiki';
+  const price = property.price_per_night ?? property.price ?? 0;
+  const ratingDisplay = property.reviews_avg_rating
+    ? Number(property.reviews_avg_rating).toFixed(1).replace('.', ',')
+    : (property.rating ? String(property.rating).replace('.', ',') : 'Nouveau');
+  const reviewCount = property.reviews_count ?? property.reviewsCount ?? 0;
+  const imageSrc = property.image || (Array.isArray(property.images) && property.images.length > 0 ? property.images[0] : null);
+
   return (
     <div className="cd" onClick={onClick}>
       <div
@@ -22,10 +30,10 @@ export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
           background: `linear-gradient(135deg, ${colors.bg1}, ${colors.bg2})`,
         }}
       >
-        {property.image && (
+        {imageSrc && (
           <img
-            src={property.image}
-            alt={property.name}
+            src={imageSrc}
+            alt={title}
             loading="lazy"
             onError={(e) => {
               e.currentTarget.style.display = 'none';
@@ -47,11 +55,11 @@ export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
       </div>
 
       <b>
-        {property.type} · {property.city}
+        {property.type || 'Logement'} · {property.city || 'Maroc'}
       </b>
-      <p>{property.name}</p>
+      <p>{title}</p>
       <p>
-        {fmt(property.price)} MAD / nuit · ★ {String(property.rating).replace('.', ',')}
+        {fmt(price)} MAD / nuit · ★ {ratingDisplay} {reviewCount > 0 ? `(${reviewCount})` : ''}
       </p>
     </div>
   );

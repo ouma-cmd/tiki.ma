@@ -1,12 +1,13 @@
 import React, { useRef, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { propertiesApi, carsApi } from "../services";
+import { propertiesApi, carsApi, publicApi } from "../services";
 import { PropertyCard } from "../components/PropertyCard";
+import { PropertyCardSkeleton } from "../components/PropertyCardSkeleton";
 import { CarCard } from "../components/CarCard";
 import { Icon } from "../components/Icons";
 
 // Composant réutilisable pour une rangée de logements avec défilement
-const PropertyRow = ({ title, link, properties, onSelectProperty, onOpenLightbox, onNavigate }) => {
+const PropertyRow = ({ title, link, properties, onSelectProperty, onOpenLightbox, onNavigate, loading }) => {
   const rowRef = useRef(null);
 
   // Faire défiler vers la gauche (-1) ou la droite (+1)
@@ -24,19 +25,25 @@ const PropertyRow = ({ title, link, properties, onSelectProperty, onOpenLightbox
           <button className="all" onClick={() => onNavigate(link)}>
             Voir tout
           </button>
-          <button aria-label="Précédent" onClick={() => scroll(-1)}>‹</button>
-          <button aria-label="Suivant" onClick={() => scroll(1)}>›</button>
+          {!loading && (
+            <>
+              <button aria-label="Précédent" onClick={() => scroll(-1)}>‹</button>
+              <button aria-label="Suivant" onClick={() => scroll(1)}>›</button>
+            </>
+          )}
         </div>
       </div>
-      <div className="row" ref={rowRef}>
-        {properties.map((prop) => (
-          <PropertyCard
-            key={prop.id}
-            property={prop}
-            onClick={() => onSelectProperty(prop)}
-            onOpenLightbox={onOpenLightbox}
-          />
-        ))}
+      <div className={loading ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6" : "row"} ref={rowRef}>
+        {loading
+          ? Array.from({ length: 4 }).map((_, index) => <PropertyCardSkeleton key={index} />)
+          : properties.map((property) => (
+              <PropertyCard
+                key={property.id}
+                property={property}
+                onClick={() => onSelectProperty(property)}
+                onOpenLightbox={onOpenLightbox}
+              />
+            ))}
       </div>
     </div>
   );
@@ -55,12 +62,44 @@ export const HomePage = ({
   // Données des logements et véhicules (depuis MySQL / Laravel API)
   const [properties, setProperties] = useState([]);
   const [cars, setCars] = useState(() => carsApi.getInitial?.() || []);
+  const [loading, setLoading] = useState(true);
+
+  // Statistiques réelles globales de la plateforme (100% dynamiques depuis MySQL tiki_ma)
+  const [stats, setStats] = useState({ properties: 0, cars: 0, cities: 0, rating: '4,9' });
+  const [statsLoading, setStatsLoading] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+    publicApi
+      .getPlatformStats()
+      .then((res) => {
+        if (!isMounted) return;
+        const d = res?.data || res || {};
+        setStats({
+          properties: d.properties_count ?? d.properties ?? 0,
+          cars: d.cars_count ?? d.cars ?? 0,
+          cities: d.cities_count ?? d.cities ?? 0,
+          rating: d.average_rating ?? d.rating ?? '4,9',
+        });
+      })
+      .catch((err) => {
+        console.warn('[HomePage] Erreur chargement statistiques plateforme:', err);
+      })
+      .finally(() => {
+        if (isMounted) setStatsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Chargement des données au démarrage et écoute des mises à jour en direct
   useEffect(() => {
     let isMounted = true;
 
     const loadData = () => {
+      setLoading(true);
       Promise.all([propertiesApi.getAll(), carsApi.getAll()])
         .then(([propsData, carsData]) => {
           if (isMounted) {
@@ -68,7 +107,10 @@ export const HomePage = ({
             if (Array.isArray(carsData)) setCars(carsData);
           }
         })
-        .catch((err) => console.error("[Axios HomePage error]", err));
+        .catch((err) => console.error("[Axios HomePage error]", err))
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
     };
 
     loadData();
@@ -141,8 +183,162 @@ export const HomePage = ({
 
   return (
     <section className="pg on" id="p-home">
-      {/* Bannière principale */}
-      <div className="hero">
+      {/* Rangées de logements — Immédiatement en haut sous la barre de recherche */}
+      <div id="rows" style={{ marginTop: '12px' }}>
+        {sections.map((section) => (
+          <PropertyRow
+            key={section.title}
+            title={section.title}
+            link={section.link}
+            properties={section.items}
+            loading={loading}
+            onSelectProperty={onSelectProperty}
+            onOpenLightbox={onOpenLightbox}
+            onNavigate={navigate}
+          />
+        ))}
+
+        {/* Rangée des véhicules */}
+        <div className="sec">
+          <div className="sh">
+            <h2 className="h">Conciergerie auto · Exclusif Maroc</h2>
+            <div className="arr">
+              <button className="all" onClick={() => navigate("/cars")}>
+                Voir tout
+              </button>
+              {!loading && (
+                <>
+                  <button aria-label="Précédent" onClick={() => scrollCars(-1)}>‹</button>
+                  <button aria-label="Suivant" onClick={() => scrollCars(1)}>›</button>
+                </>
+              )}
+            </div>
+          </div>
+          <div className={loading ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6" : "row"} ref={carsRef}>
+            {loading
+              ? Array.from({ length: 4 }).map((_, index) => <PropertyCardSkeleton key={index} />)
+              : cars.map((car) => (
+                  <CarCard
+                    key={`home-car-${car.id}`}
+                    car={car}
+                    showBookButton={false}
+                    onClick={() => onSelectCar && onSelectCar(car)}
+                    onOpenLightbox={onOpenLightbox}
+                  />
+                ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Éléments de réassurance */}
+      <div className="trust" style={{ marginTop: '36px' }}>
+        <div>
+          <i><Icon name="shield" /></i>
+          <p>
+            <b>Paiements sécurisés</b>
+            <span>Chiffrement SSL 256-bit</span>
+          </p>
+        </div>
+        <div>
+          <i><Icon name="users" /></i>
+          <p>
+            <b>Voyageurs vérifiés</b>
+            <span>Identité validée par Tiki</span>
+          </p>
+        </div>
+        <div>
+          <i><Icon name="car" /></i>
+          <p>
+            <b>Conciergerie automobile</b>
+            <span>1ère plateforme au Maroc</span>
+          </p>
+        </div>
+        <div>
+          <i><Icon name="phone" /></i>
+          <p>
+            <b>Support 24h/7j</b>
+            <span>Équipe basée au Maroc</span>
+          </p>
+        </div>
+      </div>
+
+      {/* Chiffres clés connectés dynamiquement à MySQL tiki_ma */}
+      <div className="st" style={{ gridTemplateColumns: "repeat(4, 1fr)", marginTop: "24px" }}>
+        <div>
+          {statsLoading ? (
+            <div
+              className="animate-pulse"
+              style={{
+                height: "28px",
+                width: "80px",
+                margin: "0 auto 6px",
+                background: "#e2e8f0",
+                borderRadius: "6px",
+              }}
+            />
+          ) : (
+            <b>{stats.properties > 0 ? `${stats.properties.toLocaleString('fr-FR')}+` : '0+'}</b>
+          )}
+          <span>Logements</span>
+        </div>
+
+        <div>
+          {statsLoading ? (
+            <div
+              className="animate-pulse"
+              style={{
+                height: "28px",
+                width: "80px",
+                margin: "0 auto 6px",
+                background: "#e2e8f0",
+                borderRadius: "6px",
+              }}
+            />
+          ) : (
+            <b>{stats.cars > 0 ? `${stats.cars.toLocaleString('fr-FR')}+` : '0+'}</b>
+          )}
+          <span>Véhicules</span>
+        </div>
+
+        <div>
+          {statsLoading ? (
+            <div
+              className="animate-pulse"
+              style={{
+                height: "28px",
+                width: "60px",
+                margin: "0 auto 6px",
+                background: "#e2e8f0",
+                borderRadius: "6px",
+              }}
+            />
+          ) : (
+            <b>{stats.cities}</b>
+          )}
+          <span>Villes</span>
+        </div>
+
+        <div>
+          {statsLoading ? (
+            <div
+              className="animate-pulse"
+              style={{
+                height: "28px",
+                width: "60px",
+                margin: "0 auto 6px",
+                background: "#e2e8f0",
+                borderRadius: "6px",
+              }}
+            />
+          ) : (
+            <b>{stats.rating}</b>
+          )}
+          <span>Note moyenne</span>
+        </div>
+      </div>
+
+      {/* Bloc Plateforme — Déplacé tout en bas de la page */}
+      <div className="hero" style={{ marginTop: '40px', marginBottom: '32px' }}>
         <div>
           <h1>Auto, immobilier et services, partout au Maroc</h1>
           <p>
@@ -181,86 +377,10 @@ export const HomePage = ({
           </button>
         </div>
       </div>
-
-      {/* Rangées de logements */}
-      <div id="rows">
-        {sections.map((section) => (
-          <PropertyRow
-            key={section.title}
-            title={section.title}
-            link={section.link}
-            properties={section.items}
-            onSelectProperty={onSelectProperty}
-            onOpenLightbox={onOpenLightbox}
-            onNavigate={navigate}
-          />
-        ))}
-
-        {/* Rangée des véhicules */}
-        <div className="sec">
-          <div className="sh">
-            <h2 className="h">Conciergerie auto · Exclusif Maroc</h2>
-            <div className="arr">
-              <button className="all" onClick={() => navigate("/cars")}>
-                Voir tout
-              </button>
-              <button aria-label="Précédent" onClick={() => scrollCars(-1)}>‹</button>
-              <button aria-label="Suivant" onClick={() => scrollCars(1)}>›</button>
-            </div>
-          </div>
-          <div className="row" ref={carsRef}>
-            {cars.map((car) => (
-              <CarCard
-                key={`home-car-${car.id}`}
-                car={car}
-                showBookButton={false}
-                onClick={() => onSelectCar && onSelectCar(car)}
-                onOpenLightbox={onOpenLightbox}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Éléments de réassurance */}
-      <div className="trust">
-        <div>
-          <i><Icon name="shield" /></i>
-          <p>
-            <b>Paiements sécurisés</b>
-            <span>Chiffrement SSL 256-bit</span>
-          </p>
-        </div>
-        <div>
-          <i><Icon name="users" /></i>
-          <p>
-            <b>Voyageurs vérifiés</b>
-            <span>Identité validée par Tiki</span>
-          </p>
-        </div>
-        <div>
-          <i><Icon name="car" /></i>
-          <p>
-            <b>Conciergerie automobile</b>
-            <span>1ère plateforme au Maroc</span>
-          </p>
-        </div>
-        <div>
-          <i><Icon name="phone" /></i>
-          <p>
-            <b>Support 24h/7j</b>
-            <span>Équipe basée au Maroc</span>
-          </p>
-        </div>
-      </div>
-
-      {/* Chiffres clés */}
-      <div className="st" style={{ gridTemplateColumns: "repeat(4, 1fr)", marginTop: "20px" }}>
-        <div><b>4 200+</b><span>Logements</span></div>
-        <div><b>350+</b><span>Véhicules</span></div>
-        <div><b>12</b><span>Villes</span></div>
-        <div><b>4,9</b><span>Note moyenne</span></div>
-      </div>
     </section>
   );
 };
+
+export const Home = HomePage;
+export { StatsBanner } from "../components/StatsBanner";
+export default HomePage;

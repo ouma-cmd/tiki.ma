@@ -4,8 +4,8 @@ import { triggerToast } from './toastSlice';
 
 const initialState = {
   selectedProperty: propertiesApi.getInitial?.()[0] || null,
-  arrivalDate: '2026-11-13',
-  departureDate: '2026-11-18',
+  arrivalDate: '2026-12-01',
+  departureDate: '2026-12-06',
   guestsCount: '2 voyageurs',
   airportTransfer: false,
   carRental: false,
@@ -82,11 +82,11 @@ export const {
   resetBooking,
 } = bookingSlice.actions;
 
-// Thunk de confirmation avec génération de référence et toast
-export const confirmReservation = () => (dispatch) => {
-  const refCode = 'TK-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+// Thunk de confirmation avec prise en compte de la référence backend réelle
+export const confirmReservation = (customRef) => (dispatch) => {
+  const refCode = customRef || ('TK-' + Math.random().toString(36).slice(2, 8).toUpperCase());
   dispatch(confirmReservationAction(refCode));
-  dispatch(triggerToast('Réservation confirmée !'));
+  dispatch(triggerToast('Demande transmise à l\'hôte !'));
 };
 
 // Selectors
@@ -109,22 +109,21 @@ export const selectNights = (state) => {
   return Math.max(1, diff || 1);
 };
 
-// Sélecteur dérivé pour la tarification détaillée
+// Sélecteur dérivé pour la tarification détaillée (sans options conciergerie auto)
 export const selectPricing = (state) => {
-  const { selectedProperty, airportTransfer, carRental } = state.booking;
+  const { selectedProperty } = state.booking;
   const nights = selectNights(state);
   const pricePerNight = selectedProperty?.price || 1000;
   const base = pricePerNight * nights;
-  const fee = base * 0.1;
-  const optionsTotal = (airportTransfer ? 400 : 0) + (carRental ? 350 * nights : 0);
-  const tva = (base + fee + optionsTotal) * 0.1;
-  const total = base + fee + optionsTotal + tva;
+  const fee = Math.round(base * 0.08);
+  const tva = Math.round((base + fee) * 0.1);
+  const total = base + fee + tva;
 
   return {
     pricePerNight,
     base,
     fee,
-    optionsTotal,
+    optionsTotal: 0,
     tva,
     total,
   };

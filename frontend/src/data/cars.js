@@ -15,7 +15,7 @@ export const CARS = [
     brand: 'Dacia',
     model: 'Duster 4×4',
     specs: 'Automatique · 5 places · Diesel',
-    pricePerDay: 350,
+    pricePerDay: 450,
     tag: 'Disponible',
     icon: 'car',
     categories: ['Économique', 'SUV & 4x4'],

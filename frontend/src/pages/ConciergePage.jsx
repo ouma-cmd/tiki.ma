@@ -2,13 +2,27 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { servicesApi } from '../services';
 import { Icon } from '../components/Icons';
-import { useToast } from '../store';
+import { useToast, useAuth } from '../store';
 
 export const ConciergePage = ({ navigate: propNavigate }) => {
   const routerNavigate = useNavigate();
   const navigate = propNavigate || routerNavigate;
   const { showToast } = useToast();
+  const { isAuthenticated } = useAuth();
   const [servicesList, setServicesList] = useState(() => servicesApi.getInitial?.() || []);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Statistiques réelles des transferts depuis MySQL
+  const [transferStats, setTransferStats] = useState({
+    airports_count: 6,
+    locations_text: '6 aéroports internationaux',
+    reviews_count: 0,
+    reviews_label: '',
+    has_reviews: false,
+    rating: '4,9',
+    support_text: 'Suivi des vols en direct',
+    fixed_rates: 'Tarifs fixes sans supplément',
+  });
 
   // Chargement 100% via Axios API Client (aucun import depuis ../data)
   useEffect(() => {
@@ -18,30 +32,73 @@ export const ConciergePage = ({ navigate: propNavigate }) => {
         if (isMounted && data) setServicesList(data);
       })
       .catch((err) => console.error('[Axios ConciergePage error]', err));
+
+    servicesApi.getTransferStats()
+      .then((res) => {
+        if (isMounted && res?.data) {
+          setTransferStats(res.data);
+        }
+      })
+      .catch((err) => console.warn('[ConciergePage] Erreur transfer stats:', err));
+
     return () => {
       isMounted = false;
     };
   }, []);
+
   const [transferForm, setTransferForm] = useState({
     airport: '',
     flightNumber: '',
     dateTime: '',
-    vehicleType: '',
+    vehicleType: 'Berline VIP (Mercedes / BMW)',
+    notes: '',
   });
 
-  const handleTransferSubmit = (e) => {
+  const handleTransferSubmit = async (e) => {
     e.preventDefault();
     if (!transferForm.airport || !transferForm.flightNumber || !transferForm.dateTime) {
-      showToast('Veuillez compléter les champs signalés');
+      showToast('Veuillez compléter tous les champs requis');
       return;
     }
-    showToast('Transfert réservé, confirmation envoyée par email');
-    setTransferForm({
-      airport: '',
-      flightNumber: '',
-      dateTime: '',
-      vehicleType: '',
-    });
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        airport: transferForm.airport,
+        flight_number: transferForm.flightNumber,
+        arrival_time: transferForm.dateTime,
+        vehicle_type: transferForm.vehicleType || 'Berline VIP',
+        notes: transferForm.notes || null,
+      };
+
+      const res = await servicesApi.bookTransfer(payload);
+      const msg = res?.message || 'Demande de transfert enregistrée avec succès.';
+      showToast(msg);
+
+      setTransferForm({
+        airport: '',
+        flightNumber: '',
+        dateTime: '',
+        vehicleType: 'Berline VIP (Mercedes / BMW)',
+        notes: '',
+      });
+
+      // Redirection après confirmation
+      if (isAuthenticated) {
+        setTimeout(() => {
+          navigate('/traveler');
+        }, 1200);
+      }
+    } catch (err) {
+      console.error('[ConciergePage] Erreur transfert:', err);
+      const errMsg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Erreur lors de la réservation du transfert.';
+      showToast(errMsg);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -68,9 +125,11 @@ export const ConciergePage = ({ navigate: propNavigate }) => {
         <div className="st" style={{ gridTemplateColumns: '1fr' }}>
           <div>
             <Icon name="plane" />{' '}
-            <b style={{ fontSize: '16px', display: 'inline' }}>9 aéroports couverts</b>
+            <b style={{ fontSize: '16px', display: 'inline' }}>
+              {transferStats.airports_count || 6} aéroports couverts
+            </b>
             <br />
-            <span>CMN, RAK, AGA, FEZ, TNG…</span>
+            <span>CMN, RAK, AGA, FEZ, TNG, RBA…</span>
           </div>
           <div>
             <Icon name="car" />{' '}
@@ -78,12 +137,25 @@ export const ConciergePage = ({ navigate: propNavigate }) => {
             <br />
             <span>Mercedes, Porsche, Tesla et plus</span>
           </div>
-          <div>
-            <Icon name="star" />{' '}
-            <b style={{ fontSize: '16px', display: 'inline' }}>4,9/5 · +2 400 avis</b>
-            <br />
-            <span>Service noté 5 étoiles</span>
-          </div>
+          {transferStats.has_reviews ? (
+            <div>
+              <Icon name="star" />{' '}
+              <b style={{ fontSize: '16px', display: 'inline' }}>
+                {transferStats.rating || '4,9'}/5 · {transferStats.reviews_count} avis réels
+              </b>
+              <br />
+              <span>Service d'accueil vérifié Tiki</span>
+            </div>
+          ) : (
+            <div>
+              <Icon name="shield" />{' '}
+              <b style={{ fontSize: '16px', display: 'inline' }}>
+                {transferStats.fixed_rates || 'Tarifs fixes garantis'}
+              </b>
+              <br />
+              <span>{transferStats.support_text || 'Suivi des vols en direct'}</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -129,8 +201,8 @@ export const ConciergePage = ({ navigate: propNavigate }) => {
             Réservez votre transfert aéroport
           </h2>
           <p style={{ color: 'var(--m)', margin: '10px 0 16px' }}>
-            Livraison disponible dans 9 aéroports marocains. Suivi de vol en temps
-            réel — on vous attend même si votre avion a du retard.
+            Livraison disponible dans {transferStats.airports_count || 6} aéroports marocains. Suivi de vol en temps
+            réel — votre chauffeur vous attend avec une pancarte personnalisée même en cas de retard.
           </p>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <span className="tag g">✓ Suivi vol temps réel</span>
@@ -143,15 +215,24 @@ export const ConciergePage = ({ navigate: propNavigate }) => {
         <form className="f" onSubmit={handleTransferSubmit}>
           <label>Aéroport d’arrivée</label>
           <input
-            placeholder="Marrakech Menara (RAK)"
+            list="airports-list"
+            placeholder="Ex: Marrakech Menara (RAK)"
             value={transferForm.airport}
             onChange={(e) => setTransferForm({ ...transferForm, airport: e.target.value })}
             required
           />
+          <datalist id="airports-list">
+            <option value="Aéroport Marrakech Menara (RAK)" />
+            <option value="Aéroport Casablanca Mohammed V (CMN)" />
+            <option value="Aéroport Agadir Al Massira (AGA)" />
+            <option value="Aéroport Tanger Ibn Battouta (TNG)" />
+            <option value="Aéroport Rabat-Salé (RBA)" />
+            <option value="Aéroport Fès Saïss (FEZ)" />
+          </datalist>
 
           <label>Numéro de vol</label>
           <input
-            placeholder="AT 620"
+            placeholder="Ex: AT 620 ou AF 1496"
             value={transferForm.flightNumber}
             onChange={(e) => setTransferForm({ ...transferForm, flightNumber: e.target.value })}
             required
@@ -166,14 +247,25 @@ export const ConciergePage = ({ navigate: propNavigate }) => {
           />
 
           <label>Type de véhicule</label>
-          <input
-            placeholder="Berline / SUV / Van"
+          <select
+            className="in"
             value={transferForm.vehicleType}
             onChange={(e) => setTransferForm({ ...transferForm, vehicleType: e.target.value })}
-          />
+            style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff' }}
+          >
+            <option value="Berline VIP (Mercedes / BMW)">Berline VIP (Mercedes Classe E / BMW) — 400 MAD</option>
+            <option value="Van Premium (Mercedes Classe V)">Van Premium (Mercedes Classe V jusqu'à 7 places) — 650 MAD</option>
+            <option value="SUV Prestige (Range Rover / Cayenne)">SUV Prestige (Range Rover / Porsche) — 650 MAD</option>
+            <option value="Minibus Privé (Groupes)">Minibus Privé (Groupes 8-15 pers.) — 750 MAD</option>
+          </select>
 
-          <button className="bt w" style={{ marginTop: '18px' }} type="submit">
-            Réserver le transfert
+          <button
+            className="bt w"
+            style={{ marginTop: '18px' }}
+            type="submit"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? 'Réservation en cours...' : 'Réserver le transfert'}
           </button>
         </form>
       </div>

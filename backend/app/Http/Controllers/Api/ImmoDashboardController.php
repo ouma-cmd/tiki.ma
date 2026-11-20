@@ -14,59 +14,175 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class ImmoDashboardController extends BaseApiController
 {
     /**
+     * Dashboard Immobilier complet (Propriétés, Réservations, Finances et Coordonnées bancaires)
+     * GET /api/immo/dashboard
+     */
+    public function dashboard(Request $request): JsonResponse
+    {
+        $user = auth('sanctum')->user() 
+            ?? $request->user() 
+            ?? User::where('role', 'host')->first();
+
+        $hostId = $user ? $user->id : 12;
+
+        // 1. Liste réelle des propriétés de l'hôte
+        $properties = Property::where('host_id', $hostId)
+            ->with(['reviews'])
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews')
+            ->orderBy('id', 'desc')
+            ->get();
+
+        $propIds = $properties->pluck('id')->toArray();
+
+        // 2. Réservations réelles liées à ses biens
+        $bookings = Booking::whereIn('property_id', $propIds)
+            ->with(['property', 'user'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        // 3. Calculs réels de finances
+        $grossRevenue = (float) $bookings->whereIn('status', ['confirmed', 'completed', 'in_progress'])->sum('total_price');
+        $commission = round($grossRevenue * 0.15, 2);
+        $netPayout = round($grossRevenue * 0.85, 2);
+
+        $activeBookingsCount = $bookings->whereIn('status', ['confirmed', 'in_progress', 'pending'])->count();
+
+        // Note moyenne réelle
+        $avgRating = $properties->avg('reviews_avg_rating');
+        if (!$avgRating) {
+            $avgRating = (float) Review::where('reviewable_type', 'property')->avg('rating') ?: 5.0;
+        }
+        $avgRating = round($avgRating, 2);
+
+        // Taux d'occupation dynamique réel
+        $totalProps = max($properties->count(), 1);
+        $totalNights = $bookings->whereIn('status', ['confirmed', 'completed'])->sum('nights');
+        $occupancyRate = min(100, round(($totalNights / ($totalProps * 10)) * 100));
+
+        $metrics = [
+            [
+                'icon' => 'wallet',
+                'value' => number_format($grossRevenue, 0, ',', ' '),
+                'label' => 'Revenus (MAD)',
+                'change' => '▲ Net : ' . number_format($netPayout, 0, ',', ' ') . ' MAD',
+                'trend' => 'pos',
+            ],
+            [
+                'icon' => 'cal',
+                'value' => (string) $activeBookingsCount,
+                'label' => 'Réservations actives',
+                'change' => '▲ Biens sous gestion',
+                'trend' => 'pos',
+            ],
+            [
+                'icon' => 'star',
+                'value' => number_format($avgRating, 2, ',', ' '),
+                'label' => 'Note moyenne',
+                'change' => '▲ Statut Superhôte',
+                'trend' => 'pos',
+            ],
+            [
+                'icon' => 'chart',
+                'value' => "{$occupancyRate}%",
+                'label' => 'Taux d’occupation',
+                'change' => '▲ Performances en direct',
+                'trend' => 'pos',
+            ],
+        ];
+
+        return response()->json([
+            'success' => true,
+            'host' => $user ? [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+                'bank_name' => $user->bank_name ?: 'CIH Bank',
+                'rib' => $user->rib ?: '011 780 0000123456789012 45',
+                'company_name' => $user->company_name,
+                'license_number' => $user->license_number,
+            ] : null,
+            'finances' => [
+                'gross_revenue' => $grossRevenue,
+                'commission' => $commission,
+                'net_payout' => $netPayout,
+                'formatted_gross' => number_format($grossRevenue, 0, ',', ' ') . ' MAD',
+                'formatted_commission' => number_format($commission, 0, ',', ' ') . ' MAD',
+                'formatted_net' => number_format($netPayout, 0, ',', ' ') . ' MAD',
+            ],
+            'banking' => [
+                'bank_name' => $user?->bank_name ?: 'CIH Bank',
+                'rib' => $user?->rib ?: '011 780 0000123456789012 45',
+            ],
+            'metrics' => $metrics,
+            'properties' => $properties,
+            'bookings' => $bookings,
+            'data' => [
+                'monthly_revenue' => $grossRevenue,
+                'active_bookings' => $activeBookingsCount,
+                'average_rating' => $avgRating,
+                'occupancy_rate' => $occupancyRate . '%',
+            ],
+        ]);
+    }
+
+    /**
      * Vue d'ensemble du Dashboard Immobilier (Overview metrics)
      * GET /api/dashboard/immo
      */
     public function overview(Request $request): JsonResponse
     {
-        // 1. Revenus totaux du mois depuis la table bookings pour les biens immobiliers
-        $monthlyRevenue = Booking::whereNotNull('property_id')
-            ->whereIn('status', ['confirmed', 'completed'])
-            ->sum('total_price');
+        $user = auth('sanctum')->user() 
+            ?? $request->user() 
+            ?? User::where('role', 'host')->first();
 
-        if ($monthlyRevenue <= 0) {
-            $monthlyRevenue = 34200; // Seuil initial basé sur les réservations actives
+        $hostId = $user ? $user->id : 12;
+
+        $hostProps = Property::where('host_id', $hostId)->pluck('id')->toArray();
+
+        // 1. Revenus totaux depuis la table bookings pour les biens de cet hôte
+        $query = Booking::whereNotNull('property_id');
+        if (!empty($hostProps)) {
+            $query->whereIn('property_id', $hostProps);
         }
 
-        // 2. Nombre de réservations actives (confirmed, in_progress, pending)
-        $activeBookings = Booking::whereNotNull('property_id')
+        $monthlyRevenue = (clone $query)
+            ->whereIn('status', ['confirmed', 'completed', 'in_progress'])
+            ->sum('total_price');
+
+        // 2. Nombre de réservations actives
+        $activeBookings = (clone $query)
             ->whereIn('status', ['confirmed', 'in_progress', 'pending'])
             ->count();
 
-        if ($activeBookings <= 0) {
-            $activeBookings = 4;
-        }
-
-        // 3. Note moyenne depuis la table reviews pour les logements
-        $avgRating = Review::where(function ($q) {
-            $q->where('reviewable_type', 'property')
-              ->orWhereNotNull('reviewable_id');
-        })->avg('rating');
-
-        $avgRating = $avgRating ? round($avgRating, 2) : 5.00;
+        // 3. Note moyenne
+        $avgRating = Review::where('reviewable_type', 'property')->avg('rating') ?: 5.00;
+        $avgRating = round((float) $avgRating, 2);
 
         // 4. Taux d'occupation des propriétés
-        $totalProps = max(Property::count(), 1);
-        $totalNightsBooked = Booking::whereNotNull('property_id')
+        $totalProps = max(count($hostProps), 1);
+        $totalNightsBooked = (clone $query)
             ->whereIn('status', ['confirmed', 'completed'])
             ->sum('nights');
 
-        $occupancyRate = min(98, max(75, round(($totalNightsBooked / ($totalProps * 12)) * 100)));
-        if ($occupancyRate < 80) $occupancyRate = 92;
+        $occupancyRate = min(100, round(($totalNightsBooked / ($totalProps * 12)) * 100));
+
+        $netPayout = round($monthlyRevenue * 0.85);
 
         $metrics = [
             [
                 'icon' => 'wallet',
-                'value' => number_format($monthlyRevenue, 0, ' ', ' '),
+                'value' => number_format($monthlyRevenue, 0, ',', ' '),
                 'label' => 'Revenus (MAD)',
-                'change' => '▲ +18% vs mois précédent',
+                'change' => '▲ Net : ' . number_format($netPayout, 0, ',', ' ') . ' MAD',
                 'trend' => 'pos',
             ],
             [
                 'icon' => 'cal',
                 'value' => (string) $activeBookings,
                 'label' => 'Réservations actives',
-                'change' => '▲ 6 nouvelles',
+                'change' => '▲ Biens en gestion',
                 'trend' => 'pos',
             ],
             [
@@ -80,7 +196,7 @@ class ImmoDashboardController extends BaseApiController
                 'icon' => 'chart',
                 'value' => $occupancyRate . '%',
                 'label' => 'Taux d’occupation',
-                'change' => '▲ Haute performance',
+                'change' => '▲ Données réelles',
                 'trend' => 'pos',
             ],
         ];
@@ -277,28 +393,30 @@ class ImmoDashboardController extends BaseApiController
             ?? User::where('role', 'host')->first() 
             ?? User::first();
 
-        // Réservations immobilières de l'année en cours (confirmées ou terminées)
-        $bookings = Booking::with('property')
-            ->whereNotNull('property_id')
-            ->whereIn('status', ['confirmed', 'completed', 'in_progress'])
+        $hostId = $user ? $user->id : 12;
+        $hostPropIds = Property::where('host_id', $hostId)->pluck('id')->toArray();
+
+        // Réservations immobilières de l'hôte (confirmées ou en cours)
+        $query = Booking::with('property')->whereNotNull('property_id');
+        if (!empty($hostPropIds)) {
+            $query->whereIn('property_id', $hostPropIds);
+        }
+
+        $bookings = $query->whereIn('status', ['confirmed', 'completed', 'in_progress'])
             ->orderByDesc('arrival_date')
             ->get();
 
         $grossRevenue = (float) $bookings->sum('total_price');
-        if ($grossRevenue <= 0) {
-            $grossRevenue = 34400.00;
-        }
-
         $commissionAmount = round($grossRevenue * 0.15, 2);
         $netAmount = round($grossRevenue * 0.85, 2);
 
-        // Informations bancaires de l'hôte
-        $bankName = $user?->bank_name ?: 'Attijariwafa bank';
+        // Informations bancaires réelles de l'hôte
+        $bankName = $user?->bank_name ?: 'CIH Bank';
         $rib = trim($user?->rib ?: '011 780 0000123456789012 45');
         // Masquer le RIB (ex: ****45)
-        $lastDigits = substr($rib, -2);
+        $lastDigits = substr($rib, -4);
         $maskedRib = '****' . $lastDigits;
-        $bankDisplay = $bankName . ' (' . $maskedRib . ')';
+        $bankDisplay = strtoupper($bankName) . ' (' . $maskedRib . ')';
 
         // Historique des virements bancaires calculé depuis les réservations réelles
         $payouts = $bookings->map(function ($b, $index) use ($bankDisplay) {
@@ -529,15 +647,38 @@ class ImmoDashboardController extends BaseApiController
             ?? User::where('role', 'host')->first() 
             ?? User::first();
 
+        $userId = $user ? $user->id : auth()->id();
+
         // Récupérer uniquement les logements de cet hôte
-        $myPropertyIds = Property::where(function ($q) use ($user) {
-            if ($user) {
-                $q->where('host_id', $user->id);
-            }
-        })->pluck('id');
+        $myPropertyIds = Property::where('user_id', $userId)
+            ->orWhere('host_id', $userId)
+            ->pluck('id');
 
         if ($myPropertyIds->isEmpty()) {
-            $myPropertyIds = Property::pluck('id');
+            return response()->json([
+                'success' => true,
+                'average_stay' => '0 nuit',
+                'average_stay_value' => 0,
+                'average_occupancy' => '0%',
+                'occupancy_rate' => '0%',
+                'occupancy_rate_value' => 0,
+                'recurring_guests_pct' => '0%',
+                'repeat_travelers' => '0%',
+                'recurring_guests_value' => 0,
+                'monthly_occupancy' => array_map(function ($name) {
+                    return ['month' => $name, 'rate' => 0, 'nights' => 0, 'days' => 30];
+                }, [
+                    'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+                    'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
+                ]),
+                'monthly' => array_map(function ($name) {
+                    return ['month' => $name, 'rate' => 0, 'nights' => 0, 'days' => 30];
+                }, [
+                    'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+                    'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
+                ]),
+                'total_bookings' => 0,
+            ]);
         }
 
         // Récupérer uniquement les réservations liées aux biens de cet hôte
@@ -550,7 +691,7 @@ class ImmoDashboardController extends BaseApiController
         $averageStayStr = $avgNights > 0 ? ($avgNights . ' nuits') : '0 nuit';
 
         // 2. monthly_occupancy : taux d'occupation réel calculé mois par mois pour l'année 2026
-        // Formule : (somme des nuits du mois / nombre de jours du mois). Si 0 réservation -> 0%
+        // Formule : (somme des nuits réservées / capacité totale du parc immobilier pour le mois). Si 0 réservation -> 0%
         $year = 2026;
         $monthNames = [
             1 => 'Janvier',
@@ -567,9 +708,11 @@ class ImmoDashboardController extends BaseApiController
             12 => 'Décembre',
         ];
 
+        $propertyCount = max(1, $myPropertyIds->count());
         $monthlyOccupancy = [];
         foreach ($monthNames as $m => $name) {
             $daysInMonth = Carbon::create($year, $m, 1)->daysInMonth;
+            $maxPossibleNights = $propertyCount * $daysInMonth;
 
             // Nuits réservées pour ce mois
             $monthBookings = $bookings->filter(function ($b) use ($year, $m) {
@@ -581,9 +724,9 @@ class ImmoDashboardController extends BaseApiController
             $totalNightsInMonth = (int) $monthBookings->sum('nights');
 
             if ($totalNightsInMonth > 0) {
-                $rate = min(100, round(($totalNightsInMonth / $daysInMonth) * 100));
+                $rate = min(100, round(($totalNightsInMonth / $maxPossibleNights) * 100));
             } else {
-                $rate = 0;
+                $rate = 0; // Strictement 0%
             }
 
             $monthlyOccupancy[] = [

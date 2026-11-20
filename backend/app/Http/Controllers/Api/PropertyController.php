@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\Property;
 use App\Models\Booking;
+use App\Models\Review;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
@@ -15,7 +16,12 @@ class PropertyController extends BaseApiController
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Property::query();
+        $query = Property::with([
+            'host:id,name,email,avatar,company_name,created_at',
+            'reviews',
+        ])
+        ->withAvg('reviews', 'rating')
+        ->withCount('reviews');
 
         // 1. Filtre par type (Riad, Villa, Appartement)
         if ($request->filled('type') && $request->type !== 'Tout') {
@@ -28,21 +34,25 @@ class PropertyController extends BaseApiController
         }
 
         // 3. Filtre par fourchette de prix (MAD)
-        if ($request->filled('minPrice')) {
-            $query->where('price', '>=', (float) $request->minPrice);
+        $minPrice = $request->input('minPrice', $request->input('min_price'));
+        $maxPrice = $request->input('maxPrice', $request->input('max_price'));
+        if ($minPrice !== null && $minPrice !== '') {
+            $query->where('price', '>=', (float) $minPrice);
         }
-        if ($request->filled('maxPrice')) {
-            $query->where('price', '<=', (float) $request->maxPrice);
+        if ($maxPrice !== null && $maxPrice !== '') {
+            $query->where('price', '<=', (float) $maxPrice);
         }
 
         // 4. Filtre par capacité de voyageurs
-        if ($request->filled('guests')) {
-            $query->where('guests', '>=', (int) $request->guests);
+        $guests = $request->input('guests', $request->input('max_guests'));
+        if ($guests !== null && $guests !== '') {
+            $query->where('guests', '>=', (int) $guests);
         }
 
         // 5. Recherche textuelle globale (nom, ville, type)
-        if ($request->filled('search')) {
-            $s = trim($request->search);
+        $search = $request->input('search', $request->input('q'));
+        if (!empty($search)) {
+            $s = trim($search);
             $query->where(function ($q) use ($s) {
                 $q->where('name', 'like', "%{$s}%")
                   ->orWhere('city', 'like', "%{$s}%")
@@ -50,16 +60,22 @@ class PropertyController extends BaseApiController
             });
         }
 
-        // 6. Tri (Par défaut: plus récents / ID décroissant pour voir les nouveaux logements créés immédiatement)
-        if ($request->sortBy === '1') {
+        // 6. Tri
+        if ($request->sortBy === '1' || $request->sort_by === 'price_asc') {
             $query->orderBy('price', 'asc');
-        } elseif ($request->sortBy === '2') {
+        } elseif ($request->sortBy === '2' || $request->sort_by === 'rating_desc') {
             $query->orderBy('rating', 'desc');
         } else {
-            $query->orderBy('id', 'desc');
+            $query->orderBy('id', 'asc');
         }
 
-        $properties = $query->get();
+        $properties = $query->get()->map(function ($p) {
+            if ($p->reviews_count > 0 && $p->reviews_avg_rating) {
+                $p->rating = round((float) $p->reviews_avg_rating, 2);
+                $p->reviewsCount = $p->reviews_count;
+            }
+            return $p;
+        });
 
         // Renvoyer directement le tableau pour matcher l'interface React Axios
         return response()->json($properties);
@@ -71,13 +87,60 @@ class PropertyController extends BaseApiController
      */
     public function show($id): JsonResponse
     {
-        $property = Property::find($id);
+        $property = Property::with([
+            'host:id,name,email,avatar,company_name,created_at',
+            'reviews',
+        ])
+        ->withAvg('reviews', 'rating')
+        ->withCount('reviews')
+        ->find($id);
 
         if (!$property) {
             return $this->error("Hébergement introuvable avec l'identifiant {$id}", 404);
         }
 
+        if ($property->reviews_count > 0 && $property->reviews_avg_rating) {
+            $property->rating = round((float) $property->reviews_avg_rating, 2);
+            $property->reviewsCount = $property->reviews_count;
+        }
+
         return response()->json($property);
+    }
+
+    /**
+     * Liste des hébergements appartenant à l'hôte connecté
+     * GET /api/immo/my-properties
+     */
+    public function myProperties(Request $request): JsonResponse
+    {
+        $user = auth('sanctum')->user() ?? $request->user();
+
+        $query = Property::with([
+            'host:id,name,email,avatar,company_name,created_at',
+            'reviews',
+        ])
+        ->withAvg('reviews', 'rating')
+        ->withCount('reviews');
+
+        if ($user) {
+            $properties = (clone $query)->where('host_id', $user->id)->orderBy('id', 'desc')->get();
+            if ($properties->isEmpty()) {
+                // Si l'hôte n'a pas encore de biens spécifiques, renvoyer les biens gérés
+                $properties = $query->orderBy('id', 'desc')->get();
+            }
+        } else {
+            $properties = $query->orderBy('id', 'desc')->get();
+        }
+
+        $properties = $properties->map(function ($p) {
+            if ($p->reviews_count > 0 && $p->reviews_avg_rating) {
+                $p->rating = round((float) $p->reviews_avg_rating, 2);
+                $p->reviewsCount = $p->reviews_count;
+            }
+            return $p;
+        });
+
+        return response()->json($properties);
     }
 
     /**
@@ -92,17 +155,14 @@ class PropertyController extends BaseApiController
             return $this->error("Hébergement introuvable", 404);
         }
 
-        $reviews = $property->reviews;
-
-        // Si aucun avis en base, renvoyer les critères standards
-        if ($reviews->isEmpty()) {
-            return response()->json([
-                ['label' => 'Propreté', 'score' => 98],
-                ['label' => 'Emplacement', 'score' => 96],
-                ['label' => 'Communication', 'score' => 99],
-                ['label' => 'Rapport qualité/prix', 'score' => 94],
-            ]);
-        }
+        $reviews = Review::where('property_id', $property->id)
+            ->orWhere(function ($q) use ($property) {
+                $q->where('reviewable_type', 'property')
+                  ->where('reviewable_id', $property->id);
+            })
+            ->with('user:id,name,avatar')
+            ->orderBy('id', 'desc')
+            ->get();
 
         return response()->json($reviews);
     }
@@ -163,7 +223,7 @@ class PropertyController extends BaseApiController
         $latitude = (float) $request->input('latitude', $coords[0]);
         $longitude = (float) $request->input('longitude', $coords[1]);
 
-        $hostId = $request->user()?->id;
+        $hostId = $request->user()?->id ?? 12;
 
         $property = Property::create([
             'name' => $name,
@@ -230,6 +290,20 @@ class PropertyController extends BaseApiController
             'success' => true,
             'message' => 'Hébergement supprimé avec succès',
         ]);
+    }
+
+    /**
+     * Nombre réel de logements par ville depuis MySQL
+     * GET /api/properties/cities-count
+     */
+    public function citiesCount(): JsonResponse
+    {
+        $counts = Property::groupBy('city')
+            ->whereNotNull('city')
+            ->selectRaw('city, count(*) as count')
+            ->pluck('count', 'city');
+
+        return response()->json($counts);
     }
 
     /**

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 70" width="220" height="70" fill="none">
+  <!-- ICONE MARQUE LOCATIF / PIN + MAISON -->
+  <g transform="translate(6, 6)">
+    <!-- Pin contour et fond bleu (#1451f1) -->
+    <path d="M 29 57 C 15 42 5 31 5 20 A 24 24 0 1 1 53 20 C 53 31 43 42 29 57 Z" fill="#1451f1" />
+    
+    <!-- Arche blanche (toit et murs en négatif) -->
+    <path d="M 29 10 L 47 25 L 47 41 L 41 41 L 41 28 L 29 18 L 17 28 L 17 41 L 11 41 L 11 25 Z" fill="#ffffff" />
+    
+    <!-- Fenêtre à 4 carreaux au centre de la maison intérieure -->
+    <rect x="25" y="24" width="3.2" height="3.2" rx="0.5" fill="#ffffff" />
+    <rect x="29.8" y="24" width="3.2" height="3.2" rx="0.5" fill="#ffffff" />
+    <rect x="25" y="28.8" width="3.2" height="3.2" rx="0.5" fill="#ffffff" />
+    <rect x="29.8" y="28.8" width="3.2" height="3.2" rx="0.5" fill="#ffffff" />
+  </g>
+
+  <!-- TYPOGRAPHIE TIKI.MA -->
+  <!-- "tiki" en noir ultra-bold -->
+  <text x="68" y="41" font-family="'Plus Jakarta Sans', 'Montserrat', -apple-system, sans-serif" font-size="32" font-weight="900" fill="#0f172a" letter-spacing="-0.04em">tiki</text>
+  
+  <!-- ".ma" en bleu vibrant -->
+  <text x="127" y="41" font-family="'Plus Jakarta Sans', 'Montserrat', -apple-system, sans-serif" font-size="32" font-weight="900" fill="#1451f1" letter-spacing="-0.04em">.ma</text>
+
+  <!-- SOUS-TITRE : AUTO · IMMOBILIER · SERVICES -->
+  <text x="70" y="55" font-family="'Plus Jakarta Sans', 'Montserrat', -apple-system, sans-serif" font-size="7.5" font-weight="700" fill="#64748b" letter-spacing="0.14em">AUTO · IMMOBILIER · SERVICES</text>
+</svg>

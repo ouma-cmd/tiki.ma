@@ -18,3 +18,5 @@
 
 /* 5. Dashboard & Multi-role Management Styles */
 @import './styles/dashboard.css';
+@import './styles/dashboards-maquette.css';
+@import './styles/dashboard-saas.css';

@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icons';
 import { fmt } from '../../data/constants';
 import { DashboardLayout } from './DashboardLayout';
 import { VehicleEditModal } from './VehicleEditModal';
-import { dashboardApi, driverMessagesApi, reviewsApi } from '../../services/api';
+import { dashboardApi, driverMessagesApi, reviewsApi, bookingsApi } from '../../services/api';
 import { carsApi } from '../../services';
 // 3. Dashboard Flotte Automobile / Auto (auto@tiki.ma)
 // ==========================================
@@ -15,7 +15,7 @@ const AUTO_SIDEBAR = [
   { id: 'cars', icon: 'car', label: 'Mes véhicules' },
   { type: 'header', label: 'Gestion' },
   { id: 'res', icon: 'cal', label: 'Réservations' },
-  { id: 'msg', icon: 'chat', label: 'Messages chauffeurs' },
+  { id: 'msg', icon: 'chat', label: 'Messages chauffeurs & clients' },
   { id: 'fin', icon: 'wallet', label: 'Finances' },
   { id: 'rev', icon: 'star', label: 'Avis' },
   { type: 'header', label: 'Analytics' },
@@ -43,6 +43,7 @@ export const AutoDashboard = () => {
 
   // État des Avis Voyageurs & Qualité Flotte (GET /api/dashboard/auto/reviews)
   const [autoReviewsData, setAutoReviewsData] = useState(null);
+  const [reviews, setReviews] = useState([]);
   const [loadingAutoReviews, setLoadingAutoReviews] = useState(true);
 
   // État des Statistiques d'Utilisation Flotte (GET /api/dashboard/auto/statistics)
@@ -143,7 +144,7 @@ export const AutoDashboard = () => {
   };
 
   // Messagerie chauffeurs & clients (Backend MySQL)
-  const [activeChatId, setActiveChatId] = useState(0);
+  const [activeChatId, setActiveChatId] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -351,9 +352,11 @@ export const AutoDashboard = () => {
       .then((data) => {
         if (!isMounted || !data) return;
         setAutoReviewsData(data);
+        setReviews(Array.isArray(data.reviews) ? data.reviews : (Array.isArray(data.data) ? data.data : []));
       })
       .catch((err) => {
         console.warn('[AutoDashboard] getAutoReviews error', err);
+        if (isMounted) setReviews([]);
       })
       .finally(() => {
         if (isMounted) setLoadingAutoReviews(false);
@@ -370,7 +373,10 @@ export const AutoDashboard = () => {
     reviewsApi
       .getAutoReviews()
       .then((data) => {
-        if (data) setAutoReviewsData(data);
+        if (data) {
+          setAutoReviewsData(data);
+          setReviews(Array.isArray(data.reviews) ? data.reviews : (Array.isArray(data.data) ? data.data : []));
+        }
       })
       .catch(() => {});
   }, [activeTab]);
@@ -485,12 +491,20 @@ export const AutoDashboard = () => {
       .then((data) => {
         if (!isMounted || !Array.isArray(data)) return;
         setConversations(data);
-        if (data.length > 0 && (activeChatId === 0 || activeChatId === null || activeChatId === undefined)) {
-          setActiveChatId(data[0].id);
+        if (data.length > 0) {
+          if (activeChatId === null || activeChatId === undefined || !data.some((c) => c.id === activeChatId)) {
+            setActiveChatId(data[0].id);
+          }
+        } else {
+          setActiveChatId(null);
         }
       })
       .catch((err) => {
         console.error('[AutoDashboard] getConversations error', err);
+        if (isMounted) {
+          setConversations([]);
+          setActiveChatId(null);
+        }
       })
       .finally(() => {
         if (isMounted) setLoadingConversations(false);
@@ -507,8 +521,11 @@ export const AutoDashboard = () => {
     driverMessagesApi
       .getConversations()
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setConversations(data);
+          if (data.length > 0 && (activeChatId === null || !data.some((c) => c.id === activeChatId))) {
+            setActiveChatId(data[0].id);
+          }
         }
       })
       .catch(() => {});
@@ -524,11 +541,14 @@ export const AutoDashboard = () => {
     setLoadingThread(true);
 
     const cleanDriver = (currentConv.driver_name || currentConv.contact || '').split('(')[0].trim();
+    const receiverId = currentConv.receiver_id || currentConv.driver_id || (typeof currentConv.id === 'number' && currentConv.id > 0 ? currentConv.id : null);
 
     driverMessagesApi
       .getThread({
         driver_name: cleanDriver,
         booking_id: currentConv.booking_id,
+        receiver_id: receiverId,
+        contact_id: receiverId,
       })
       .then((res) => {
         if (!isMounted || !res) return;
@@ -562,12 +582,15 @@ export const AutoDashboard = () => {
     if (!currentConv) return;
 
     const cleanDriver = (currentConv.driver_name || currentConv.contact || '').split('(')[0].trim();
+    const receiverId = currentConv.receiver_id || currentConv.driver_id || (typeof currentConv.id === 'number' && currentConv.id > 0 ? currentConv.id : null);
 
     const interval = setInterval(() => {
       driverMessagesApi
         .getThread({
           driver_name: cleanDriver,
           booking_id: currentConv.booking_id,
+          receiver_id: receiverId,
+          contact_id: receiverId,
         })
         .then((res) => {
           const msgs = Array.isArray(res?.messages) ? res.messages : (Array.isArray(res?.data) ? res.data : null);
@@ -602,9 +625,10 @@ export const AutoDashboard = () => {
     setLoadingVehicles(true);
 
     carsApi
-      .getAll()
+      .getMyCars()
       .then((data) => {
-        if (isMounted && Array.isArray(data) && data.length > 0) {
+        if (!isMounted) return;
+        if (Array.isArray(data)) {
           const seen = new Set();
           const mapped = data
             .filter((c) => {
@@ -618,19 +642,24 @@ export const AutoDashboard = () => {
               model: c.model,
               category: c.category || (c.categories && c.categories[0]) || 'SUV',
               plate: c.plate || `${Math.floor(Math.random() * 80) + 10}-A-${Math.floor(Math.random() * 80000) + 10000}`,
-              pricePerDay: c.pricePerDay || 1500,
+              pricePerDay: c.pricePerDay || c.price_per_day || 1500,
               transmission: c.transmission || 'Automatique',
               seats: c.seats || 5,
-              fuel: c.fuel || 'Diesel',
+              fuel: c.fuel || c.fuel_type || 'Diesel',
               driver: c.driver || 'Hamid B. (Casablanca)',
               status: c.status || 'Disponible',
               statusTag: c.status === 'En mission' ? 'g' : (c.status === 'En révision' ? 'r' : 'a'),
-              photo: (c.photos && c.photos[0]?.url) || c.photo || 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80',
+              photo: (c.photos && c.photos[0]?.url) || (c.images && c.images[0]) || c.photo || 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80',
             }));
           setVehicles(mapped);
+        } else {
+          setVehicles([]);
         }
       })
-      .catch(console.warn)
+      .catch((err) => {
+        console.warn('[AutoDashboard] getMyCars error', err);
+        if (isMounted) setVehicles([]);
+      })
       .finally(() => {
         if (isMounted) {
           setLoadingVehicles(false);
@@ -802,6 +831,41 @@ export const AutoDashboard = () => {
     showToast(`Discussion ouverte : ${cleanDriver} (Mission ${reservation.reference || bookingId})`);
   };
 
+  // Valider une demande de location auto (Workflow V1.1)
+  const handleAcceptBooking = async (res) => {
+    try {
+      const targetRef = res.reference || res.id || res.booking_id;
+      await bookingsApi.accept(targetRef);
+      setCarReservations((prev) =>
+        prev.map((r) =>
+          r.id === res.id ? { ...r, status: 'Acceptée — Attente acompte', statusTag: 'p', raw_status: 'accepted_payment_pending' } : r
+        )
+      );
+      showToast(`Demande #${res.id} acceptée ! Le client dispose de 24h pour payer l’acompte.`);
+    } catch (err) {
+      console.error('[AutoDashboard] Accept booking error', err);
+      showToast(err?.response?.data?.message || 'Erreur lors de la validation');
+    }
+  };
+
+  // Refuser une demande de location auto (Workflow V1.1)
+  const handleRejectBooking = async (res) => {
+    if (!window.confirm('Voulez-vous vraiment refuser cette demande ? Le véhicule sera libéré immédiatement.')) return;
+    try {
+      const targetRef = res.reference || res.id || res.booking_id;
+      await bookingsApi.reject(targetRef, { reason: 'Véhicule indisponible aux dates demandées' });
+      setCarReservations((prev) =>
+        prev.map((r) =>
+          r.id === res.id ? { ...r, status: 'Refusée', statusTag: 'r', raw_status: 'rejected' } : r
+        )
+      );
+      showToast(`Demande #${res.id} refusée. Véhicule libéré.`);
+    } catch (err) {
+      console.error('[AutoDashboard] Reject booking error', err);
+      showToast(err?.response?.data?.message || 'Erreur lors du refus');
+    }
+  };
+
   // Valider la remise des clés et passer la réservation à "En cours"
   const handleValidateHandover = async (res) => {
     if (!res) return;
@@ -841,20 +905,21 @@ export const AutoDashboard = () => {
   // Envoi de message chat via POST /api/driver-messages avec mise à jour optimiste
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!msgInput.trim()) return;
+    if (!msgInput.trim() || !currentChat) return;
 
     const text = msgInput.trim();
     setMsgInput('');
 
     const now = new Date();
     const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const currentConv = conversations.find((c) => c.id === activeChatId) || conversations[0];
-    const cleanDriver = (currentConv?.driver_name || currentConv?.contact || 'Hamid B.').split('(')[0].trim();
+    const cleanDriver = (currentChat.driver_name || currentChat.contact || '').split('(')[0].trim();
+    const receiverId = currentChat.receiver_id || currentChat.driver_id || (typeof currentChat.id === 'number' && currentChat.id > 0 ? currentChat.id : null);
+    const isClient = currentChat.type === 'client' || (currentChat.role && currentChat.role.toLowerCase().includes('client'));
 
     const tempId = Date.now();
     const optimisticMsg = {
       id: tempId,
-      booking_id: currentConv?.booking_id,
+      booking_id: currentChat.booking_id,
       driver_name: cleanDriver,
       sender: 'manager',
       sender_type: 'admin',
@@ -870,7 +935,7 @@ export const AutoDashboard = () => {
     // 2. Mise à jour du dernier message dans la conversation
     setConversations((prev) =>
       prev.map((c) =>
-        c.id === (currentConv ? currentConv.id : activeChatId)
+        c.id === currentChat.id
           ? { ...c, last_message: text, last_message_time: timeStr }
           : c
       )
@@ -880,7 +945,8 @@ export const AutoDashboard = () => {
       const res = await driverMessagesApi.sendMessage({
         message: text,
         driver_name: cleanDriver,
-        booking_id: currentConv?.booking_id,
+        booking_id: currentChat.booking_id,
+        receiver_id: receiverId,
         sender_type: 'admin',
       });
 
@@ -893,10 +959,10 @@ export const AutoDashboard = () => {
       if (typeof res?.unread_count === 'number') {
         setUnreadCount(res.unread_count);
       }
-      showToast('Message transmis au chauffeur');
+      showToast(isClient ? 'Message envoyé au client' : 'Message transmis au chauffeur');
     } catch (err) {
       console.warn('[AutoDashboard] Send message API fallback', err);
-      showToast('Message transmis au chauffeur');
+      showToast(isClient ? 'Message envoyé au client' : 'Message transmis au chauffeur');
     }
   };
 
@@ -940,14 +1006,9 @@ export const AutoDashboard = () => {
   });
 
   const currentChat =
-    conversations.find((c) => c.id === activeChatId) ||
-    conversations[0] || {
-      id: 0,
-      contact: 'Chauffeur Flotte',
-      role: 'Chauffeur Tiki',
-      avatar: 'CH',
-      chat: [],
-    };
+    (conversations.length > 0 && activeChatId !== null)
+      ? (conversations.find((c) => c.id === activeChatId) || conversations[0])
+      : (conversations.length > 0 ? conversations[0] : null);
 
   return (
     <DashboardLayout title="Gestion Flotte & Conciergerie Auto" roleLabel="Gestionnaire Auto" badgeColor="a">
@@ -1167,8 +1228,32 @@ export const AutoDashboard = () => {
                     </div>
                   ))
                 ) : vehicles.length === 0 ? (
-                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px', color: 'var(--m)' }}>
-                    Aucun véhicule enregistré. Cliquez sur "+ Ajouter un véhicule" pour enrichir votre flotte.
+                  <div
+                    style={{
+                      gridColumn: '1 / -1',
+                      textAlign: 'center',
+                      padding: '60px 24px',
+                      background: '#fff',
+                      borderRadius: '16px',
+                      border: '1px dashed #cbd5e1',
+                      margin: '10px 0',
+                    }}
+                  >
+                    <div style={{ fontSize: '42px', marginBottom: '12px' }}>🚗</div>
+                    <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px 0', color: '#1e293b' }}>
+                      Vous n'avez pas encore ajouté de véhicule à votre flotte
+                    </h3>
+                    <p style={{ color: '#64748b', fontSize: '14px', margin: '0 0 20px 0', maxWidth: '500px', marginLeft: 'auto', marginRight: 'auto' }}>
+                      Enregistrez vos berlines, SUV et vans pour commencer à recevoir des réservations de voyageurs.
+                    </p>
+                    <button
+                      type="button"
+                      className="bt d"
+                      onClick={() => setIsAddCarModalOpen(true)}
+                      style={{ padding: '10px 24px', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      + Ajouter un véhicule
+                    </button>
                   </div>
                 ) : (
                   vehicles.map((car) => (
@@ -1280,10 +1365,13 @@ export const AutoDashboard = () => {
                       <th>Réf</th>
                       <th>Véhicule</th>
                       <th>Client</th>
-                      <th>Dates & Agence</th>
-                      <th>Chauffeur</th>
-                      <th>Montant</th>
+                      <th>Dates & Prise en charge</th>
+                      <th>Brut</th>
+                      <th>Acompte (30%)</th>
+                      <th>Com. Tiki (8%)</th>
+                      <th>Net Loueur</th>
                       <th>Statut</th>
+                      <th>Reversement</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -1291,51 +1379,111 @@ export const AutoDashboard = () => {
                     {loadingBookings ? (
                       [1, 2, 3, 4].map((n) => (
                         <tr key={n}>
-                          <td colSpan={8}>
+                          <td colSpan={11}>
                             <div className="animate-pulse bg-gray-200 h-8 rounded" style={{ margin: '4px 0' }} />
                           </td>
                         </tr>
                       ))
                     ) : filteredReservations.length === 0 ? (
                       <tr>
-                        <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: 'var(--m)' }}>
+                        <td colSpan={11} style={{ textAlign: 'center', padding: '36px', color: 'var(--m)' }}>
                           Aucune réservation trouvée pour ce statut.
                         </td>
                       </tr>
                     ) : (
-                      filteredReservations.map((res) => (
-                        <tr key={res.id}>
-                          <td><code>{res.id}</code></td>
-                          <td><b>{res.vehicle}</b></td>
-                          <td>{res.client}</td>
-                          <td>{res.dates}<br /><small style={{ color: 'var(--m)' }}>{res.agency}</small></td>
-                          <td>{res.driver}</td>
-                          <td><b>{res.amount}</b></td>
-                          <td>
-                            <span className={`tag ${res.statusTag}`}>{res.status}</span>
-                          </td>
-                          <td>
-                            <div style={{ display: 'flex', gap: '6px' }}>
-                              <button
-                                type="button"
-                                className="pill"
-                                style={{ padding: '4px 10px', fontSize: '12px' }}
-                                onClick={() => setSelectedResDetails(res)}
+                      filteredReservations.map((res) => {
+                        const total = res.total_amount || res.raw_price || 0;
+                        const deposit = res.deposit_amount || Math.round(total * 0.3);
+                        const commission = res.commission_amount || Math.round(total * 0.08);
+                        const payout = res.payout_amount || (total - commission);
+                        const payoutStatus = res.payout_status || (res.statusTag === 'g' ? 'pret' : 'en_attente');
+                        const isPending = (res.raw_status === 'pending_host') || (res.status && res.status.toLowerCase().includes('attente'));
+
+                        return (
+                          <tr key={res.id}>
+                            <td><code>{res.id}</code></td>
+                            <td><b>{res.vehicle}</b></td>
+                            <td>{res.client}</td>
+                            <td>{res.dates}<br /><small style={{ color: 'var(--m)' }}>{res.agency}</small></td>
+                            <td style={{ fontWeight: 600 }}>{fmt(total)} MAD</td>
+                            <td style={{ color: '#1353ef' }}>{fmt(deposit)} MAD</td>
+                            <td style={{ color: '#64748b' }}>{fmt(commission)} MAD</td>
+                            <td style={{ color: '#059669', fontWeight: 700 }}>{fmt(payout)} MAD</td>
+                            <td>
+                              <span className={`tag ${res.statusTag}`}>{res.status}</span>
+                            </td>
+                            <td>
+                              <span
+                                style={{
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: '10px',
+                                  background: payoutStatus === 'paye' ? '#dcfce7' : payoutStatus === 'pret' ? '#e0e7ff' : '#fef3c7',
+                                  color: payoutStatus === 'paye' ? '#166534' : payoutStatus === 'pret' ? '#3730a3' : '#92400e',
+                                }}
                               >
-                                Détails
-                              </button>
-                              <button
-                                type="button"
-                                className="pill"
-                                style={{ padding: '4px 10px', fontSize: '12px' }}
-                                onClick={() => handleOpenChatForReservation(res)}
-                              >
-                                Message
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
+                                {payoutStatus === 'paye' ? '● Payé' : payoutStatus === 'pret' ? '● Prêt' : '● En attente'}
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                {isPending ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="pill"
+                                      style={{ background: '#117a3c', color: '#fff', fontWeight: 600, padding: '4px 10px', fontSize: '11.5px' }}
+                                      onClick={() => handleAcceptBooking(res)}
+                                      title="Accepter la demande et poser le verrou 24h sur le paiement client"
+                                    >
+                                      ✓ Accepter
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="pill"
+                                      style={{ background: '#c0143f', color: '#fff', fontWeight: 600, padding: '4px 10px', fontSize: '11.5px' }}
+                                      onClick={() => handleRejectBooking(res)}
+                                      title="Refuser la demande et libérer le véhicule"
+                                    >
+                                      ✕ Refuser
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="pill"
+                                      style={{ padding: '4px 8px', fontSize: '11.5px' }}
+                                      onClick={() => setSelectedResDetails(res)}
+                                    >
+                                      Détails
+                                    </button>
+                                    <a
+                                      href={`http://127.0.0.1:8000/api/bookings/${res.reference || res.booking_id || res.id}/contract`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="pill"
+                                      style={{ textDecoration: 'none', background: '#0f172a', color: '#fff', padding: '4px 8px', fontSize: '11.5px', fontWeight: 600 }}
+                                      title="Contrat A4 officiel"
+                                    >
+                                      📄 Contrat A4
+                                    </a>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  className="pill"
+                                  style={{ padding: '4px 8px', fontSize: '11.5px' }}
+                                  onClick={() => handleOpenChatForReservation(res)}
+                                >
+                                  Message
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1376,6 +1524,10 @@ export const AutoDashboard = () => {
                           </div>
                         </div>
                       ))
+                    ) : conversations.length === 0 ? (
+                      <div style={{ padding: '36px 16px', textAlign: 'center', color: 'var(--m)', fontSize: '13.5px' }}>
+                        Aucune conversation active pour le moment
+                      </div>
                     ) : (
                       conversations.map((conv) => {
                         const isActive = activeChatId === conv.id;
@@ -1413,84 +1565,98 @@ export const AutoDashboard = () => {
 
                 {/* Fil de discussion actif */}
                 <div className="dash-chat-main">
-                  <div className="dash-chat-main-header">
-                    <div className="dash-chat-guest-info">
-                      <div className="dash-chat-avatar online">
-                        {currentChat.avatar}
-                      </div>
-                      <div className="dash-chat-guest-details">
-                        <h4>{currentChat.contact}</h4>
-                        <span>{currentChat.role} · Flotte vérifiée Tiki</span>
-                      </div>
+                  {conversations.length === 0 || !currentChat ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px 20px', textAlign: 'center', color: 'var(--m)' }}>
+                      <div style={{ fontSize: '40px', marginBottom: '12px' }}>💬</div>
+                      <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px 0', color: '#1e293b' }}>
+                        Aucune conversation active pour le moment
+                      </h3>
+                      <p style={{ color: '#64748b', fontSize: '14px', margin: 0, maxWidth: '420px' }}>
+                        Les discussions avec vos chauffeurs et partenaires apparaîtront ici dès qu'une mission de transfert ou réservation sera active.
+                      </p>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span className="tag g">● En ligne</span>
-                      <button
-                        className="bt o"
-                        style={{ padding: '7px 14px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                        onClick={() => showToast(`Appel direct avec ${currentChat.contact} initié`)}
-                      >
-                        📞 Appeler
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="dash-chat-messages" ref={chatMessagesRef}>
-                    {loadingThread ? (
-                      <div style={{ textAlign: 'center', padding: '30px', color: 'var(--m)' }}>
-                        <div className="animate-pulse bg-gray-200 rounded" style={{ height: '24px', width: '60%', margin: '0 auto 12px' }} />
-                        <div className="animate-pulse bg-gray-200 rounded" style={{ height: '20px', width: '40%', margin: '0 auto' }} />
-                      </div>
-                    ) : chatMessages.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--m)' }}>
-                        <p style={{ fontWeight: 600, margin: '0 0 6px' }}>Aucun message pour le moment</p>
-                        <small>Envoyez une consigne ci-dessous pour lancer la discussion avec ce chauffeur.</small>
-                      </div>
-                    ) : (
-                      chatMessages.map((m, idx) => {
-                        const isManager = m.sender === 'manager' || m.sender_type === 'admin';
-                        return (
-                          <div
-                            key={m.id || idx}
-                            className={`dash-chat-bubble-wrap ${isManager ? 'host' : 'guest'}`}
-                          >
-                            <div className="dash-chat-bubble">
-                              {m.message || m.text}
-                            </div>
-                            <span className="dash-chat-time">{m.time}</span>
+                  ) : (
+                    <>
+                      <div className="dash-chat-main-header">
+                        <div className="dash-chat-guest-info">
+                          <div className="dash-chat-avatar online">
+                            {currentChat.avatar}
                           </div>
-                        );
-                      })
-                    )}
-                  </div>
+                          <div className="dash-chat-guest-details">
+                            <h4>{currentChat.contact}</h4>
+                            <span>{currentChat.role} · Flotte vérifiée Tiki</span>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span className="tag g">● En ligne</span>
+                          <button
+                            className="bt o"
+                            style={{ padding: '7px 14px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            onClick={() => showToast(`Appel direct avec ${currentChat.contact} initié`)}
+                          >
+                            📞 Appeler
+                          </button>
+                        </div>
+                      </div>
 
-                  <div className="dash-chat-input-bar" style={{ flexShrink: 0, background: '#ffffff', borderTop: '1px solid #e2e8f0' }}>
-                    <form onSubmit={handleSendMessage} className="dash-chat-input-form">
-                      <input
-                        type="text"
-                        className="dash-chat-input"
-                        placeholder={`Écrivez une consigne ou un message à ${currentChat.contact.split(' ')[0]}...`}
-                        value={msgInput}
-                        onChange={(e) => setMsgInput(e.target.value)}
-                      />
-                      <button type="submit" className="dash-chat-send-btn" disabled={!msgInput.trim()}>
-                        <span>Envoyer</span>
-                        <svg
-                          width="15"
-                          height="15"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <line x1="22" y1="2" x2="11" y2="13"></line>
-                          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                        </svg>
-                      </button>
-                    </form>
-                  </div>
+                      <div className="dash-chat-messages" ref={chatMessagesRef}>
+                        {loadingThread ? (
+                          <div style={{ textAlign: 'center', padding: '30px', color: 'var(--m)' }}>
+                            <div className="animate-pulse bg-gray-200 rounded" style={{ height: '24px', width: '60%', margin: '0 auto 12px' }} />
+                            <div className="animate-pulse bg-gray-200 rounded" style={{ height: '20px', width: '40%', margin: '0 auto' }} />
+                          </div>
+                        ) : chatMessages.length === 0 ? (
+                          <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--m)' }}>
+                            <p style={{ fontWeight: 600, margin: '0 0 6px' }}>Aucun message pour le moment</p>
+                            <small>Envoyez une consigne ci-dessous pour lancer la discussion avec ce chauffeur.</small>
+                          </div>
+                        ) : (
+                          chatMessages.map((m, idx) => {
+                            const isManager = m.sender === 'manager' || m.sender_type === 'admin';
+                            return (
+                              <div
+                                key={m.id || idx}
+                                className={`dash-chat-bubble-wrap ${isManager ? 'host' : 'guest'}`}
+                              >
+                                <div className="dash-chat-bubble">
+                                  {m.message || m.text}
+                                </div>
+                                <span className="dash-chat-time">{m.time}</span>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <div className="dash-chat-input-bar" style={{ flexShrink: 0, background: '#ffffff', borderTop: '1px solid #e2e8f0' }}>
+                        <form onSubmit={handleSendMessage} className="dash-chat-input-form">
+                          <input
+                            type="text"
+                            className="dash-chat-input"
+                            placeholder={`Écrivez un message à ${(currentChat.contact || '').split(' ')[0]}...`}
+                            value={msgInput}
+                            onChange={(e) => setMsgInput(e.target.value)}
+                          />
+                          <button type="submit" className="dash-chat-send-btn" disabled={!msgInput.trim()}>
+                            <span>Envoyer</span>
+                            <svg
+                              width="15"
+                              height="15"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <line x1="22" y1="2" x2="11" y2="13"></line>
+                              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                            </svg>
+                          </button>
+                        </form>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -1662,10 +1828,10 @@ export const AutoDashboard = () => {
                     </div>
                   ) : (
                     <>
-                      <b>{autoReviewsData?.formatted_avg || (autoReviewsData?.average_rating ? `${autoReviewsData.average_rating} / 5` : '4,95 / 5')}</b>
+                      <b>{autoReviewsData?.total_reviews > 0 && autoReviewsData?.formatted_avg ? autoReviewsData.formatted_avg : (autoReviewsData?.total_reviews > 0 && autoReviewsData?.average_rating ? `${autoReviewsData.average_rating} / 5` : '0,00 / 5')}</b>
                       <span>Note moyenne globale</span>
                       <br />
-                      <i className="pos">{autoReviewsData?.reviews_verified_text || `★ ${autoReviewsData?.total_reviews || 6} avis vérifiés`}</i>
+                      <i className="pos">{autoReviewsData?.total_reviews > 0 ? (autoReviewsData?.reviews_verified_text || `★ ${autoReviewsData.total_reviews} avis vérifiés`) : '0 avis vérifié'}</i>
                     </>
                   )}
                 </div>
@@ -1679,10 +1845,10 @@ export const AutoDashboard = () => {
                     </div>
                   ) : (
                     <>
-                      <b>{autoReviewsData?.punctuality_score || '5,0 / 5'}</b>
+                      <b>{autoReviewsData?.total_reviews > 0 && autoReviewsData?.punctuality_score ? autoReviewsData.punctuality_score : '0,0 / 5'}</b>
                       <span>Ponctualité navette</span>
                       <br />
-                      <i className="pos">{autoReviewsData?.punctuality_label || 'Zéro retard enregistré'}</i>
+                      <i className="pos">{autoReviewsData?.punctuality_label || 'Aucun retard enregistré'}</i>
                     </>
                   )}
                 </div>
@@ -1696,10 +1862,10 @@ export const AutoDashboard = () => {
                     </div>
                   ) : (
                     <>
-                      <b>{autoReviewsData?.cleanliness_score || '5,0 / 5'}</b>
+                      <b>{autoReviewsData?.total_reviews > 0 && autoReviewsData?.cleanliness_score ? autoReviewsData.cleanliness_score : '0,0 / 5'}</b>
                       <span>Propreté du véhicule</span>
                       <br />
-                      <i className="pos">{autoReviewsData?.cleanliness_label || 'Désinfection avant chaque vol'}</i>
+                      <i className="pos">{autoReviewsData?.cleanliness_label || 'Contrôle qualité prêt'}</i>
                     </>
                   )}
                 </div>
@@ -1715,12 +1881,18 @@ export const AutoDashboard = () => {
                       <div className="animate-pulse bg-gray-200 rounded" style={{ height: '12px', width: '150px' }} />
                     </div>
                   ))
-                ) : (autoReviewsData?.reviews || []).length === 0 ? (
-                  <div className="card" style={{ textAlign: 'center', padding: '30px', color: 'var(--m)' }}>
-                    <p style={{ margin: 0, fontWeight: 600 }}>Aucun avis enregistré pour le moment.</p>
+                ) : reviews.length === 0 ? (
+                  <div className="card dash-empty-state" style={{ textAlign: 'center', padding: '48px 24px', background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '40px', marginBottom: '12px' }}>⭐</div>
+                    <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px 0', color: '#1e293b' }}>
+                      Aucun avis reçu pour le moment
+                    </h3>
+                    <p style={{ color: '#64748b', fontSize: '14px', margin: 0, maxWidth: '420px', marginLeft: 'auto', marginRight: 'auto' }}>
+                      Les retours d'expérience et notes vérifiées laissés par vos clients apparaîtront ici après leurs locations.
+                    </p>
                   </div>
                 ) : (
-                  (autoReviewsData.reviews || []).map((rev) => (
+                  reviews.map((rev) => (
                     <div key={rev.id} className="card">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1766,8 +1938,100 @@ export const AutoDashboard = () => {
             <div>
               <div className="bar">
                 <div>
-                  <h2 style={{ fontSize: '24px', margin: 0 }}>Statistiques d'Utilisation</h2>
-                  <span style={{ color: 'var(--m)' }}>Taux de rotation et performance par catégorie</span>
+                  <h2 style={{ fontSize: '24px', margin: 0 }}>Statistiques & Performances Flotte</h2>
+                  <span style={{ color: 'var(--m)' }}>Taux de rotation, occupation mensuelle et répartition des missions</span>
+                </div>
+              </div>
+
+              {/* Indicateurs clés calculés en direct */}
+              <div className="mt" style={{ marginBottom: '24px' }}>
+                <div className="card">
+                  <Icon name="chart" />
+                  {loadingAutoStats ? (
+                    <div style={{ marginTop: '8px' }}>
+                      <div className="animate-pulse bg-gray-200 rounded" style={{ height: '28px', width: '70px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-200 rounded" style={{ height: '14px', width: '130px' }} />
+                    </div>
+                  ) : (
+                    <>
+                      <b>{autoStatsData?.occupancy_rate || autoStatsData?.average_occupancy || '0%'}</b>
+                      <span>Taux d'occupation moyen</span>
+                      <br />
+                      <i className="pos">
+                        {autoStatsData?.occupancy_rate_value > 0 ? `${autoStatsData.occupancy_rate_value}% sur la période active` : 'Calculé en direct sur votre parc'}
+                      </i>
+                    </>
+                  )}
+                </div>
+
+                <div className="card">
+                  <Icon name="cal" />
+                  {loadingAutoStats ? (
+                    <div style={{ marginTop: '8px' }}>
+                      <div className="animate-pulse bg-gray-200 rounded" style={{ height: '28px', width: '80px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-200 rounded" style={{ height: '14px', width: '130px' }} />
+                    </div>
+                  ) : (
+                    <>
+                      <b>{autoStatsData?.average_stay || (autoStatsData?.average_rental_days ? `${autoStatsData.average_rental_days} jours` : '0 jour')}</b>
+                      <span>Durée moyenne de location</span>
+                      <br />
+                      <i className="pos">Basée sur les réservations réelles</i>
+                    </>
+                  )}
+                </div>
+
+                <div className="card">
+                  <Icon name="car" />
+                  {loadingAutoStats ? (
+                    <div style={{ marginTop: '8px' }}>
+                      <div className="animate-pulse bg-gray-200 rounded" style={{ height: '28px', width: '80px', marginBottom: '8px' }} />
+                      <div className="animate-pulse bg-gray-200 rounded" style={{ height: '14px', width: '130px' }} />
+                    </div>
+                  ) : (
+                    <>
+                      <b>{autoStatsData?.total_cars ?? vehicles.length} véhicules</b>
+                      <span>Flotte déclarée</span>
+                      <br />
+                      <i className="pos">{autoStatsData?.total_bookings ?? 0} réservations enregistrées</i>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Taux d'occupation mensuel 2026 */}
+              <div className="card" style={{ marginBottom: '24px' }}>
+                <b>Taux d'occupation mensuel (2026)</b>
+                <div style={{ display: 'grid', gap: '14px', marginTop: '16px' }}>
+                  {loadingAutoStats ? (
+                    [1, 2, 3, 4, 5, 6].map((i) => (
+                      <div key={i} className="animate-pulse bg-gray-100 rounded" style={{ height: '24px', width: '100%' }} />
+                    ))
+                  ) : (autoStatsData?.monthly_occupancy || autoStatsData?.monthly || []).length > 0 ? (
+                    (autoStatsData.monthly_occupancy || autoStatsData.monthly).map((item, idx) => (
+                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '130px 1fr 60px', alignItems: 'center', gap: '12px' }}>
+                        <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{item.month}</span>
+                        <div style={{ height: '10px', background: '#f1f5f9', borderRadius: '10px', overflow: 'hidden' }}>
+                          <div 
+                            style={{ 
+                              height: '100%', 
+                              width: `${Math.min(100, Math.max(0, item.rate || 0))}%`, 
+                              background: item.rate > 0 ? 'var(--r)' : '#e2e8f0', 
+                              borderRadius: '10px',
+                              transition: 'width 0.4s ease-in-out'
+                            }} 
+                          />
+                        </div>
+                        <b style={{ textAlign: 'right', fontSize: '13.5px', color: item.rate > 0 ? 'inherit' : 'var(--m)' }}>
+                          {item.rate}%
+                        </b>
+                      </div>
+                    ))
+                  ) : (
+                    <div style={{ padding: '20px', textAlign: 'center', color: 'var(--m)' }}>
+                      Aucune statistique d'occupation enregistrée
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1790,13 +2054,13 @@ export const AutoDashboard = () => {
                             <b>{cat.label || `${cat.rate}% d'occupation`}</b>
                           </div>
                           <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginTop: '6px' }}>
-                            <div style={{ width: `${Math.min(100, Math.max(0, cat.rate))}%`, height: '100%', background: 'var(--r)' }} />
+                            <div style={{ width: `${Math.min(100, Math.max(0, cat.rate))}%`, height: '100%', background: cat.rate > 0 ? 'var(--r)' : '#cbd5e1' }} />
                           </div>
                         </div>
                       ))
                     ) : (
                       <div style={{ padding: '16px 0', color: 'var(--m)', fontSize: '13px' }}>
-                        Aucune donnée d'occupation disponible.
+                        Aucune donnée d'occupation disponible pour cette flotte.
                       </div>
                     )}
                   </div>

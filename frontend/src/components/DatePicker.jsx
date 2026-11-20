@@ -406,7 +406,16 @@ export const DatePicker = ({
                 type="button"
                 className="dp-today-btn"
                 style={{ fontWeight: 700 }}
-                onClick={() => setIsOpen(false)}
+                onClick={() => {
+                  if (tempStart && tempEnd && tempStart > tempEnd) {
+                    const s = tempEnd;
+                    const e = tempStart;
+                    setTempStart(s);
+                    setTempEnd(e);
+                    if (onChangeRange) onChangeRange({ startDate: s, endDate: e });
+                  }
+                  setIsOpen(false);
+                }}
               >
                 Appliquer
               </button>

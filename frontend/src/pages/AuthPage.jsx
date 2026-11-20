@@ -1,53 +1,70 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth, useToast, DEMO_ACCOUNTS } from '../store';
-import { authApi } from '../services';
+import React, { useState, useEffect } from "react";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { useAuth, useToast, DEMO_ACCOUNTS } from "../store";
+import { authApi } from "../services";
 
-export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', navigate: propNavigate }) => {
+export const AuthPage = ({
+  initialMode = "signup",
+  initialRole = "traveler",
+  navigate: propNavigate,
+}) => {
   const routerNavigate = useNavigate();
   const navigate = propNavigate || routerNavigate;
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { showToast } = useToast();
-  const { login, register, loginDemo, user, isAuthenticated, logout } = useAuth();
+  const { login, register, loginDemo, user, isAuthenticated, logout } =
+    useAuth();
 
-  const urlMode = searchParams.get('mode');
-  const urlRole = searchParams.get('role');
+  const urlMode = searchParams.get("mode");
+  const urlRole = searchParams.get("role");
 
-  const parsedMode = urlMode || (typeof initialMode === 'object' ? initialMode.mode : initialMode) || 'signup';
-  // "Créer un compte" / signup -> 1 (Je loue mon bien), "Connexion" / login -> 0 (Je voyage)
-  const defaultSegForMode = parsedMode === 'login' ? 0 : 1;
-  const initialRoleSeg = urlRole ? (urlRole === 'host' ? 1 : 0) : defaultSegForMode;
+  const parsedMode =
+    urlMode ||
+    (typeof initialMode === "object" ? initialMode.mode : initialMode) ||
+    "signup";
+  // "Créer un compte" / signup -> 0 (Je voyage / traveler) par défaut, 1 uniquement si urlRole === "host"
+  const targetRole = urlRole || (typeof initialRole === "string" ? initialRole : "traveler");
+  const defaultSegForMode = targetRole === "host" ? 1 : 0;
+  const initialRoleSeg = defaultSegForMode;
 
   const [mode, setMode] = useState(parsedMode);
   const [segActive, setSegActive] = useState(initialRoleSeg);
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
 
   // When coming from "Devenir hôte" -> "Connexion", hide the segment selector
-  const hideSeg = (searchParams.get('hideSeg') === 'true' || urlRole === 'host') && mode === 'login';
+  const hideSeg =
+    (searchParams.get("hideSeg") === "true" || urlRole === "host") &&
+    mode === "login";
 
   // Sync mode and role with URL / prop changes
   useEffect(() => {
-    const currentMode = urlMode || (typeof initialMode === 'object' ? initialMode.mode : initialMode) || 'signup';
+    const currentMode =
+      urlMode ||
+      (typeof initialMode === "object" ? initialMode.mode : initialMode) ||
+      "signup";
     setMode(currentMode);
     if (urlRole) {
-      setSegActive(urlRole === 'host' ? 1 : 0);
+      setSegActive(urlRole === "host" ? 1 : 0);
+    } else if (initialRole) {
+      setSegActive(initialRole === "host" ? 1 : 0);
     } else {
-      setSegActive(currentMode === 'login' ? 0 : 1);
+      setSegActive(0);
     }
   }, [urlMode, urlRole, initialMode, initialRole]);
 
-  const s = mode === 'signup';
+  const s = mode === "signup";
 
   const toggleMode = (e) => {
     e.preventDefault();
     setMode((prev) => {
-      const nextMode = prev === 'signup' ? 'login' : 'signup';
+      const nextMode = prev === "signup" ? "login" : "signup";
       // When switching to signup: default to "Je loue mon bien" (1)
       // When switching to login: default to "Je voyage" (0)
-      setSegActive(nextMode === 'login' ? 0 : 1);
+      setSegActive(nextMode === "login" ? 0 : 1);
       return nextMode;
     });
   };
@@ -56,274 +73,254 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
     e.preventDefault();
 
     if (!email || !password) {
-      showToast('Veuillez compléter les champs signalés');
+      showToast("Veuillez compléter les champs signalés");
       return;
     }
 
     if (password.length < 8) {
-      showToast('Le mot de passe doit comporter au moins 8 caractères');
+      showToast("Le mot de passe doit comporter au moins 8 caractères");
       return;
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const normalizedEmail = cleanEmail === 'mmo@tiki.ma' ? 'immo@tiki.ma' : cleanEmail;
+    const normalizedEmail =
+      cleanEmail === "mmo@tiki.ma" ? "immo@tiki.ma" : cleanEmail;
     const cleanPassword = password.trim();
 
     // ==========================================
-    // 1. Mode Inscription (Signup)
+    // 1. Mode Inscription (Signup) : 100% MySQL
     // ==========================================
     if (s) {
       if (!fullName.trim()) {
-        showToast('Veuillez renseigner votre nom complet');
+        showToast("Veuillez renseigner votre nom complet");
         return;
       }
       if (!acceptTerms) {
-        showToast('Veuillez accepter les CGU');
+        showToast("Veuillez accepter les CGU");
         return;
       }
 
-      // Vérifier si l'email existe déjà dans les comptes démo
-      const isDemoEmail = Object.values(DEMO_ACCOUNTS).some(
-        (acc) => acc.email.toLowerCase() === normalizedEmail
-      );
+      const roleSelected = segActive === 1 ? "host" : "traveler";
 
-      // Vérifier si l'email existe déjà dans les utilisateurs inscrits
-      let registeredUsers = [];
-      try {
-        registeredUsers = JSON.parse(localStorage.getItem('tiki_registered_users') || '[]');
-      } catch {
-        registeredUsers = [];
-      }
-
-      const isRegistered = registeredUsers.some(
-        (u) => u.email.toLowerCase() === normalizedEmail
-      );
-
-      if (isDemoEmail || isRegistered) {
-        showToast('Cet email est déjà utilisé. Veuillez vous connecter.');
-        return;
-      }
-
-      // Détection du rôle choisi
-      let newRole = segActive === 1 ? 'immo' : 'user';
-      if (normalizedEmail.includes('admin')) newRole = 'admin';
-      else if (normalizedEmail.includes('auto')) newRole = 'auto';
-
-      const newUser = {
-        id: Date.now(),
-        name: fullName.trim(),
-        email: normalizedEmail,
-        password: cleanPassword,
-        role: newRole,
-      };
-
-      // Envoi de la requête d'inscription via Axios vers Laravel (POST /api/auth/register)
       try {
         const apiResponse = await authApi.register({
-          fullName: newUser.name,
-          name: newUser.name,
-          email: newUser.email,
+          fullName: fullName.trim(),
+          name: fullName.trim(),
+          email: normalizedEmail,
           password: cleanPassword,
-          role: newUser.role,
+          role: roleSelected,
         });
-        if (apiResponse?.user?.id) {
-          newUser.id = apiResponse.user.id;
+
+        const createdUser = apiResponse?.user || apiResponse?.data?.user;
+        const createdToken = apiResponse?.token || apiResponse?.data?.token;
+
+        if (!createdUser || !createdUser.id) {
+          showToast(
+            "Erreur : impossible de créer ce compte dans la base de données.",
+          );
+          return;
         }
-        if (apiResponse?.token) {
-          newUser.token = apiResponse.token;
-        }
-      } catch (err) {
-        console.error('[Axios Auth Register]', err);
-      }
 
-      registeredUsers.push(newUser);
-      try {
-        localStorage.setItem('tiki_registered_users', JSON.stringify(registeredUsers));
-      } catch (err) {
-        console.error('Erreur stockage utilisateur:', err);
-      }
+        const rawRole = (createdUser.role || roleSelected).toLowerCase();
+        const normalizedRole =
+          rawRole === "host" || rawRole === "immo"
+            ? "host"
+            : rawRole === "traveler" || rawRole === "user"
+              ? "traveler"
+              : rawRole;
 
-      register({
-        id: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role,
-        token: newUser.token,
-      });
+        login({
+          id: createdUser.id,
+          name: createdUser.name,
+          email: createdUser.email,
+          role: normalizedRole,
+          token: createdToken,
+        });
 
-      showToast('Compte créé — bienvenue chez Tiki !');
+        showToast("Compte créé avec succès dans MySQL — bienvenue chez Tiki !");
 
-      if (navigate) {
+        let targetRoute = "/dashboard/client";
+        if (normalizedRole === "host" || normalizedRole === "immo") targetRoute = "/dashboard/host-immo";
+        else if (normalizedRole === "auto") targetRoute = "/dashboard/partner-auto";
+        else if (normalizedRole === "admin") targetRoute = "/dashboard/admin";
+
+        const destination = location.state?.from || targetRoute;
         setTimeout(() => {
-          navigate(`/dashboard/${newRole}`);
-        }, 350);
+          navigate(destination, {
+            replace: true,
+            state: location.state?.bookingState,
+          });
+        }, 300);
+      } catch (err) {
+        const errorMsg =
+          err?.response?.data?.message ||
+          err?.message ||
+          "Erreur lors de l’inscription : cet email est peut-être déjà utilisé.";
+        showToast(errorMsg);
       }
       return;
     }
 
     // ==========================================
-    // 2. Mode Connexion (Login) : Appel API Réel Laravel
+    // 2. Mode Connexion (Login) : 100% MySQL (Stricte)
     // ==========================================
     try {
-      // 1. Appel API Laravel (POST /api/login ou /api/auth/login)
       const res = await authApi.login(normalizedEmail, cleanPassword);
+
       if (res && (res.token || res.user || res.success)) {
         const token = res.token || res.data?.token;
-        if (token) {
-          localStorage.setItem('token', token);
-          localStorage.setItem('auth_token', token);
+        const returnedUser = res.user || res.data?.user;
+
+        if (!returnedUser || !returnedUser.id) {
+          showToast("Erreur : compte non reconnu dans la base MySQL.");
+          return;
         }
 
-        const returnedUser = res.user || {};
-        const rawRole = returnedUser.role || (segActive === 1 ? 'host' : 'traveler');
+        const rawRole = (
+          returnedUser.role || (segActive === 1 ? "host" : "traveler")
+        ).toLowerCase();
 
-        // Redirection ciblée selon le rôle
-        let targetRoute = '/dashboard/user';
-        if (rawRole === 'host' || rawRole === 'immo') targetRoute = '/dashboard/immo';
-        else if (rawRole === 'auto') targetRoute = '/dashboard/auto';
-        else if (rawRole === 'traveler' || rawRole === 'user') targetRoute = '/dashboard/user';
-        else if (rawRole === 'admin') targetRoute = '/dashboard/admin';
-        else if (rawRole === 'driver') targetRoute = '/dashboard/driver';
-        else if (res.redirect_to || res.redirect_url) targetRoute = res.redirect_to || res.redirect_url;
+        // Redirection instantanée selon le rôle réel stocké en base
+        let targetRoute = "/dashboard/client";
+        if (rawRole === "host" || rawRole === "immo") targetRoute = "/dashboard/host-immo";
+        else if (rawRole === "auto") targetRoute = "/dashboard/partner-auto";
+        else if (rawRole === "traveler" || rawRole === "user")
+          targetRoute = "/dashboard/client";
+        else if (rawRole === "admin") targetRoute = "/dashboard/admin";
+        else if (rawRole === "mixte" || rawRole === "mixed" || rawRole === "profile")
+          targetRoute = "/dashboard/mixte";
+        else if (res.redirect_to || res.redirect_url)
+          targetRoute = res.redirect_to || res.redirect_url;
 
-        const normalizedRole = rawRole === 'host' ? 'immo' : (rawRole === 'traveler' ? 'user' : rawRole);
-        const userName = returnedUser.name || normalizedEmail.split('@')[0];
+        const normalizedRole =
+          rawRole === "host" || rawRole === "immo"
+            ? "host"
+            : rawRole === "traveler" || rawRole === "user"
+              ? "traveler"
+              : rawRole;
+        const userName = returnedUser.name || normalizedEmail.split("@")[0];
 
         login({
-          id: returnedUser.id || Date.now(),
+          id: returnedUser.id,
           name: userName,
-          email: normalizedEmail,
+          email: returnedUser.email || normalizedEmail,
           role: normalizedRole,
           token: token,
         });
 
         showToast(`Connexion réussie — Bienvenue ${userName} !`);
 
+        const destination = location.state?.from || targetRoute;
         if (navigate) {
-          setTimeout(() => {
-            navigate(targetRoute);
-          }, 350);
+          navigate(destination, {
+            replace: true,
+            state: location.state?.bookingState,
+          });
         }
         return;
       }
     } catch (err) {
-      // Si l'API retourne une erreur 401 explicite d'identifiants incorrects
-      if (err?.response?.status === 401 || err?.status === 401) {
-        showToast(err?.response?.data?.message || err?.message || 'Identifiants incorrects (email ou mot de passe invalide).');
-        return;
-      }
-      console.warn('[Axios Auth Login Fallback to local accounts]', err);
-    }
-
-    // Fallback pour comptes démo en mode déconnecté / local
-    const demoAccount = Object.values(DEMO_ACCOUNTS).find(
-      (acc) => acc.email.toLowerCase() === normalizedEmail
-    );
-
-    let registeredUsers = [];
-    try {
-      registeredUsers = JSON.parse(localStorage.getItem('tiki_registered_users') || '[]');
-    } catch {
-      registeredUsers = [];
-    }
-
-    const registeredAccount = registeredUsers.find(
-      (u) => u.email.toLowerCase() === normalizedEmail
-    );
-
-    const targetAccount = demoAccount || registeredAccount;
-
-    if (!targetAccount) {
-      showToast("Cet email n'existe pas. Veuillez vérifier l'adresse ou créer un compte.");
+      // Rejet strict : aucun compte non présent dans MySQL ne peut se connecter
+      const errorMsg =
+        err?.response?.data?.message ||
+        err?.message ||
+        "Identifiants incorrects : ce compte n'existe pas dans la base de données.";
+      showToast(errorMsg);
       return;
-    }
-
-    const isPasswordValid = targetAccount.passwords
-      ? targetAccount.passwords.includes(cleanPassword)
-      : targetAccount.password === cleanPassword;
-
-    if (!isPasswordValid) {
-      showToast('Mot de passe incorrect pour ce compte.');
-      return;
-    }
-
-    const userRole = targetAccount.role || (segActive === 1 ? 'immo' : 'user');
-    const userName = targetAccount.name || normalizedEmail.split('@')[0];
-    let fallbackRoute = '/dashboard/user';
-    if (userRole === 'immo' || userRole === 'host') fallbackRoute = '/dashboard/immo';
-    else if (userRole === 'auto') fallbackRoute = '/dashboard/auto';
-    else if (userRole === 'admin') fallbackRoute = '/dashboard/admin';
-    else if (userRole === 'driver') fallbackRoute = '/dashboard/driver';
-
-    login({
-      id: targetAccount.id,
-      name: userName,
-      email: normalizedEmail,
-      role: userRole,
-    });
-
-    showToast(`Connexion réussie — Bienvenue ${userName} !`);
-
-    if (navigate) {
-      setTimeout(() => {
-        navigate(fallbackRoute);
-      }, 350);
     }
   };
 
-  const handleSocialLogin = (provider) => {
-    const defaultName = provider === 'Google' ? 'Karim El Mansouri' : 'Voyageur Tiki';
-    const defaultEmail = provider === 'Google' ? 'karim@tiki.ma' : 'user@tiki.ma';
-    login({
-      name: defaultName,
-      email: defaultEmail,
-      role: segActive === 1 ? 'host' : 'traveler',
-    });
-    showToast(`Connexion ${provider} réussie !`);
-    if (navigate) {
-      setTimeout(() => {
-        navigate(segActive === 1 ? '/dashboard/immo' : '/dashboard');
-      }, 400);
-    }
+  const handleSocialLogin = async (provider) => {
+    showToast(
+      `La connexion par ${provider} requiert un compte synchronisé dans la base MySQL.`,
+    );
   };
 
   const handleQuickDemo = async (roleKey) => {
-    const key = (roleKey === 'mmo' || roleKey === 'host') ? 'immo' : roleKey;
-    const demo = DEMO_ACCOUNTS[key];
-    const roleName = demo?.name || roleKey;
+    // Identifiants réels existants dans la table `users` de MySQL
+    const realDemoCredentials = {
+      user: {
+        email: "user@tiki.ma",
+        pass: "12345678",
+        route: "/traveler",
+        label: "Sara Mansouri (Voyageur)",
+      },
+      traveler: {
+        email: "user@tiki.ma",
+        pass: "12345678",
+        route: "/traveler",
+        label: "Sara Mansouri (Voyageur)",
+      },
+      immo: {
+        email: "immo@tiki.ma",
+        pass: "12345678",
+        route: "/immo",
+        label: "Youssef Benkirane (Hôte Immo)",
+      },
+      host: {
+        email: "immo@tiki.ma",
+        pass: "12345678",
+        route: "/immo",
+        label: "Youssef Benkirane (Hôte Immo)",
+      },
+      auto: {
+        email: "auto@tiki.ma",
+        pass: "12345678",
+        route: "/auto",
+        label: "Prestige Auto Maroc (Flotte)",
+      },
+      admin: {
+        email: "admin@tiki.ma",
+        pass: "12345678",
+        route: "/admin",
+        label: "Super Administrateur",
+      },
+      mixte: {
+        email: "mixte@tiki.ma",
+        pass: "12345678",
+        route: "/dashboard/mixte",
+        label: "Karim El Mansouri (Profil Mixte 3-en-1)",
+      },
+      profile: {
+        email: "mixte@tiki.ma",
+        pass: "12345678",
+        route: "/dashboard/mixte",
+        label: "Karim El Mansouri (Profil Mixte 3-en-1)",
+      },
+    };
 
-    if (demo?.email) {
-      try {
-        const res = await authApi.login(demo.email, 'password');
-        const validToken = res?.token || res?.data?.token;
-        if (validToken) {
-          localStorage.setItem('token', validToken);
-          localStorage.setItem('auth_token', validToken);
-          login({
-            ...demo,
-            id: res.user?.id || demo.id,
-            role: res.user?.role === 'traveler' ? 'user' : (res.user?.role || demo.role),
-            token: validToken,
+    const targetCred = realDemoCredentials[roleKey] || realDemoCredentials.user;
+
+    try {
+      const res = await authApi.login(targetCred.email, targetCred.pass);
+      const validToken = res?.token || res?.data?.token;
+      const dbUser = res?.user || res?.data?.user;
+
+      if (validToken && dbUser) {
+        login({
+          id: dbUser.id,
+          name: dbUser.name,
+          email: dbUser.email,
+          role:
+            dbUser.role === "host"
+              ? "host"
+              : dbUser.role === "traveler"
+                ? "traveler"
+                : dbUser.role,
+          token: validToken,
+        });
+
+        showToast(`Connexion MySQL réussie : ${targetCred.label}`);
+        const destination = location.state?.from || targetCred.route;
+        if (navigate) {
+          navigate(destination, {
+            replace: true,
+            state: location.state?.bookingState,
           });
-          showToast(`Connexion réussie : ${roleName}`);
-          if (navigate) {
-            setTimeout(() => {
-              navigate(`/dashboard/${roleKey}`);
-            }, 250);
-          }
-          return;
         }
-      } catch (err) {
-        console.warn('[QuickDemo] API Login fallback', err);
       }
-    }
-
-    loginDemo(roleKey);
-    showToast(`Connexion réussie : ${roleName}`);
-    if (navigate) {
-      setTimeout(() => {
-        navigate(`/dashboard/${roleKey}`);
-      }, 300);
+    } catch (err) {
+      showToast(err?.message || "Erreur lors de la connexion au compte MySQL.");
     }
   };
 
@@ -333,7 +330,11 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
         {/* Left column */}
         <div>
           <div className="lw">
-            <img src="/logo.webp" alt="tiki.ma" style={{ height: '44px', width: 'auto' }} />
+            <img
+              src="/logo.webp"
+              alt="tiki.ma"
+              style={{ height: "44px", width: "auto" }}
+            />
           </div>
 
           <ul>
@@ -355,7 +356,13 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
             </li>
           </ul>
 
-          <p style={{ background: '#ffffff22', borderRadius: '16px', padding: '16px' }}>
+          <p
+            style={{
+              background: "#ffffff22",
+              borderRadius: "16px",
+              padding: "16px",
+            }}
+          >
             « Grâce à Tiki, j’ai pu louer mon riad et générer 18 000 MAD/mois. »
             <br />
             <small>— Fatima Z., propriétaire à Marrakech ★★★★★</small>
@@ -364,23 +371,23 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
 
         {/* Right column: Form */}
         <div className="f">
-          <h2 id="rt">{s ? 'Créer un compte' : 'Connexion'}</h2>
-          <span style={{ color: 'var(--m)' }} id="rs">
-            {s ? 'Rejoignez 80 000+ membres Tiki' : 'Heureux de vous revoir'}
+          <h2 id="rt">{s ? "Créer un compte" : "Connexion"}</h2>
+          <span style={{ color: "var(--m)" }} id="rs">
+            {s ? "Rejoignez 80 000+ membres Tiki" : "Heureux de vous revoir"}
           </span>
 
           {!hideSeg && (
             <div className="seg">
               <button
                 type="button"
-                className={segActive === 0 ? 'on' : ''}
+                className={segActive === 0 ? "on" : ""}
                 onClick={() => setSegActive(0)}
               >
                 Je voyage
               </button>
               <button
                 type="button"
-                className={segActive === 1 ? 'on' : ''}
+                className={segActive === 1 ? "on" : ""}
                 onClick={() => setSegActive(1)}
               >
                 Je loue mon bien
@@ -391,14 +398,14 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
           <button
             type="button"
             className="sa"
-            onClick={() => handleSocialLogin('Google')}
+            onClick={() => handleSocialLogin("Google")}
           >
             Continuer avec Google
           </button>
           <button
             type="button"
             className="sa"
-            onClick={() => handleSocialLogin('Facebook')}
+            onClick={() => handleSocialLogin("Facebook")}
           >
             Continuer avec Facebook
           </button>
@@ -406,7 +413,7 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
           <div className="dv">ou par email</div>
 
           <form onSubmit={handleSubmit}>
-            <div id="nm" style={{ display: s ? 'block' : 'none' }}>
+            <div id="nm" style={{ display: s ? "block" : "none" }}>
               <label>Nom complet</label>
               <input
                 placeholder="Votre nom complet"
@@ -436,15 +443,15 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
             {s && (
               <label
                 style={{
-                  display: 'flex',
-                  gap: '8px',
+                  display: "flex",
+                  gap: "8px",
                   fontWeight: 400,
-                  margin: '14px 0',
+                  margin: "14px 0",
                 }}
               >
                 <input
                   type="checkbox"
-                  style={{ accentColor: 'var(--r)' }}
+                  style={{ accentColor: "var(--r)" }}
                   checked={acceptTerms}
                   onChange={(e) => setAcceptTerms(e.target.checked)}
                 />
@@ -456,21 +463,29 @@ export const AuthPage = ({ initialMode = 'signup', initialRole = 'traveler', nav
               className="bt w"
               id="rb"
               type="submit"
-              style={{ marginTop: s ? '0' : '18px' }}
+              style={{ marginTop: s ? "0" : "18px" }}
             >
-              {s ? 'Créer mon compte' : 'Se connecter'}
+              {s ? "Créer mon compte" : "Se connecter"}
             </button>
           </form>
 
-          <p style={{ textAlign: 'center', marginTop: '16px', color: 'var(--m)' }}>
-            <span id="rl">{s ? 'Déjà un compte ?' : 'Pas encore de compte ?'}</span>{' '}
+          <p
+            style={{
+              textAlign: "center",
+              marginTop: "16px",
+              color: "var(--m)",
+            }}
+          >
+            <span id="rl">
+              {s ? "Déjà un compte ?" : "Pas encore de compte ?"}
+            </span>{" "}
             <a
               href="#"
               id="rk"
-              style={{ color: 'var(--r)', fontWeight: 700 }}
+              style={{ color: "var(--r)", fontWeight: 700 }}
               onClick={toggleMode}
             >
-              {s ? 'Se connecter' : 'S’inscrire'}
+              {s ? "Se connecter" : "S’inscrire"}
             </a>
           </p>
         </div>

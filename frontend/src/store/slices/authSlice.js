@@ -2,42 +2,63 @@ import { createSlice } from '@reduxjs/toolkit';
 
 const STORAGE_KEY = 'tiki_auth_user';
 
-// Comptes démo préconfigurés avec leurs mots de passe valides
+// Comptes réels synchronisés avec la table `users` de MySQL tiki_ma
 export const DEMO_ACCOUNTS = {
   admin: {
-    id: 1,
-    name: 'Admin Tiki',
+    id: 14,
+    name: 'Super Administrateur',
     email: 'admin@tiki.ma',
     role: 'admin',
-    passwords: ['tiki12345', 'admin1234', '12345678', 'tiki2026', 'admin@tiki.ma'],
+    passwords: ['12345678', 'admin1234', 'tiki12345'],
   },
   immo: {
-    id: 2,
-    name: 'Karim (Hôte Immo)',
+    id: 12,
+    name: 'Youssef Benkirane',
     email: 'immo@tiki.ma',
-    role: 'immo',
-    passwords: ['tiki12345', 'immo1234', '12345678', 'tiki2026', 'immo@tiki.ma'],
+    role: 'host',
+    passwords: ['12345678', 'immo1234', 'tiki12345'],
+  },
+  host: {
+    id: 12,
+    name: 'Youssef Benkirane',
+    email: 'immo@tiki.ma',
+    role: 'host',
+    passwords: ['12345678', 'immo1234', 'tiki12345'],
   },
   auto: {
-    id: 3,
-    name: 'Youssef (Flotte Auto)',
+    id: 13,
+    name: 'Prestige Auto Maroc',
     email: 'auto@tiki.ma',
     role: 'auto',
-    passwords: ['tiki12345', 'auto1234', '12345678', 'tiki2026', 'auto@tiki.ma'],
+    passwords: ['12345678', 'auto1234', 'tiki12345'],
   },
   user: {
-    id: 4,
-    name: 'Sara (Voyageur)',
+    id: 11,
+    name: 'Sara Mansouri',
     email: 'user@tiki.ma',
-    role: 'user',
-    passwords: ['tiki12345', 'user1234', '12345678', 'tiki2026', 'user@tiki.ma'],
+    role: 'traveler',
+    passwords: ['12345678', 'user1234', 'tiki12345'],
   },
-  driver: {
-    id: 5,
-    name: 'Hamid B. (Chauffeur VIP)',
-    email: 'hamid@tiki.ma',
-    role: 'driver',
-    passwords: ['password123', 'tiki12345', '12345678'],
+  traveler: {
+    id: 11,
+    name: 'Sara Mansouri',
+    email: 'user@tiki.ma',
+    role: 'traveler',
+    passwords: ['12345678', 'user1234', 'tiki12345'],
+  },
+  mixte: {
+    id: 35,
+    name: 'Karim El Mansouri',
+    email: 'mixte@tiki.ma',
+    role: 'mixte',
+    passwords: ['12345678', 'mixte1234', 'tiki12345'],
+  },
+  profile: {
+    id: 35,
+    name: 'Karim El Mansouri',
+    email: 'mixte@tiki.ma',
+    role: 'mixte',
+    passwords: ['12345678', 'mixte1234', 'tiki12345'],
   },
 };
 
@@ -68,7 +89,7 @@ const initialState = {
   user: initialUser,
   isAuthenticated: Boolean(initialUser),
   role: initialUser?.role || null,
-  isHost: initialUser?.role === 'immo' || initialUser?.role === 'auto' || initialUser?.role === 'admin',
+  isHost: initialUser?.role === 'immo' || initialUser?.role === 'auto' || initialUser?.role === 'admin' || initialUser?.role === 'mixte',
 };
 
 export const authSlice = createSlice({
@@ -80,10 +101,14 @@ export const authSlice = createSlice({
       let userRole = userData.role || 'user';
       if (userRole === 'traveler') userRole = 'user';
       if (userRole === 'host' || userRole === 'mmo') userRole = 'immo';
+      if (userRole === 'mixte' || userRole === 'mixed' || userRole === 'profile') userRole = 'mixte';
 
       const emailLower = userData.email ? userData.email.trim().toLowerCase() : '';
       if (emailLower === 'immo@tiki.ma' || emailLower === 'mmo@tiki.ma') {
         userRole = 'immo';
+      }
+      if (emailLower === 'mixte@tiki.ma') {
+        userRole = 'mixte';
       }
 
       const newUser = {
@@ -91,13 +116,15 @@ export const authSlice = createSlice({
         name: userData.name || userData.email?.split('@')[0] || 'Utilisateur',
         email: emailLower === 'mmo@tiki.ma' ? 'immo@tiki.ma' : userData.email,
         role: userRole,
+        active_role: userData.active_role || userRole,
+        roles: userData.roles || [userRole],
         token: userData.token || `tiki_tk_${Date.now()}`,
       };
 
       state.user = newUser;
       state.isAuthenticated = true;
       state.role = userRole;
-      state.isHost = userRole === 'immo' || userRole === 'auto' || userRole === 'admin';
+      state.isHost = userRole === 'immo' || userRole === 'auto' || userRole === 'admin' || userRole === 'mixte';
 
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(newUser));
@@ -135,14 +162,38 @@ export const authSlice = createSlice({
         localStorage.removeItem(STORAGE_KEY);
         localStorage.removeItem('token');
         localStorage.removeItem('auth_token');
+        localStorage.removeItem('tiki_cached_user_conversations');
+        localStorage.removeItem('tiki_immo_conversations');
+        localStorage.removeItem('tiki_active_driver_chat_id');
       } catch (err) {
         console.error('Erreur suppression localStorage auth:', err);
+      }
+    },
+
+    switchRole: (state, action) => {
+      const newRole = action.payload;
+      let effectiveRole = newRole;
+      if (effectiveRole === 'traveler') effectiveRole = 'user';
+      if (effectiveRole === 'host' || effectiveRole === 'mmo') effectiveRole = 'immo';
+
+      state.role = effectiveRole;
+      state.isHost = effectiveRole === 'immo' || effectiveRole === 'auto' || effectiveRole === 'admin';
+      if (state.user) {
+        state.user.role = effectiveRole;
+        state.user.active_role = effectiveRole;
+        if (!state.user.roles) state.user.roles = [];
+        if (!state.user.roles.includes(effectiveRole)) {
+          state.user.roles.push(effectiveRole);
+        }
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.user));
+        } catch (err) {}
       }
     },
   },
 });
 
-export const { login, register, loginDemo, logout } = authSlice.actions;
+export const { login, register, loginDemo, logout, switchRole } = authSlice.actions;
 
 // Selectors
 export const selectAuth = (state) => state.auth;

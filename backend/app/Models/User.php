@@ -12,13 +12,24 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable;
 
     /**
-     * Les attributs assignables en masse.
+     * Les rôles disponibles dans Tiki V1.1 :
+     * - traveler : Voyageur / Client
+     * - host : Hôte Immobilier
+     * - auto : Loueur / Gestionnaire Flotte Auto
+     * - admin : Administrateur Marketplace
      */
+    const ROLE_TRAVELER = 'traveler';
+    const ROLE_HOST = 'host';
+    const ROLE_AUTO = 'auto';
+    const ROLE_ADMIN = 'admin';
+
     protected $fillable = [
         'name',
         'email',
         'password',
-        'role', // 'traveler', 'host', 'auto', 'admin'
+        'role',          // Rôle historique / par défaut
+        'roles',         // V1.1 : JSON array des rôles cumulés ['traveler', 'host', 'auto']
+        'active_role',   // V1.1 : Rôle actuellement actif en session
         'phone',
         'avatar',
         'company_name',
@@ -27,36 +38,80 @@ class User extends Authenticatable
         'bank_name',
     ];
 
-    /**
-     * Les attributs cachés lors de la sérialisation JSON.
-     */
     protected $hidden = [
         'password',
         'remember_token',
     ];
 
-    /**
-     * Casts d'attributs.
-     */
     protected $casts = [
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
+        'roles' => 'array',
     ];
 
+    protected $appends = [
+        'all_roles',
+        'effective_role',
+    ];
+
+    public function getAllRolesAttribute(): array
+    {
+        $rolesList = is_array($this->roles) && count($this->roles) > 0
+            ? $this->roles
+            : [$this->role ?: self::ROLE_TRAVELER];
+
+        // S'assurer que le rôle principal est toujours inclus
+        if ($this->role && !in_array($this->role, $rolesList)) {
+            $rolesList[] = $this->role;
+        }
+
+        return array_values(array_unique($rolesList));
+    }
+
+    public function getEffectiveRoleAttribute(): string
+    {
+        return $this->active_role ?: ($this->role ?: self::ROLE_TRAVELER);
+    }
+
     /**
-     * Réservations effectuées par cet utilisateur
+     * Vérifie si l'utilisateur possède un rôle spécifique
      */
+    public function hasRole(string $role): bool
+    {
+        if ($this->role === self::ROLE_ADMIN || $this->active_role === self::ROLE_ADMIN) {
+            return true; // L'administrateur a accès à tout
+        }
+        return in_array($role, $this->all_roles);
+    }
+
+    /**
+     * Ajoute un rôle au profil sans duplication de compte
+     */
+    public function addRole(string $role): self
+    {
+        $current = $this->all_roles;
+        if (!in_array($role, $current)) {
+            $current[] = $role;
+            $this->roles = array_values($current);
+            $this->save();
+        }
+        return $this;
+    }
+
+    // Relations
     public function bookings()
     {
         return $this->hasMany(Booking::class);
     }
 
-    /**
-     * Biens immobiliers gérés (si hôte)
-     */
     public function properties()
     {
         return $this->hasMany(Property::class, 'host_id');
+    }
+
+    public function cars()
+    {
+        return $this->hasMany(Car::class, 'user_id');
     }
 
     public function sentMessages()
@@ -67,5 +122,10 @@ class User extends Authenticatable
     public function receivedMessages()
     {
         return $this->hasMany(Message::class, 'receiver_id');
+    }
+
+    public function favorites()
+    {
+        return $this->hasMany(Favorite::class);
     }
 }

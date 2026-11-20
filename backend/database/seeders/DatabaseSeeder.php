@@ -14,10 +14,12 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UserSeeder::class,
             PropertySeeder::class,
+            DemoPropertiesSeeder::class,
             CarSeeder::class,
             ServiceSeeder::class,
             ReviewSeeder::class,
             MessageSeeder::class,
+            ComprehensiveDashboardsSeeder::class,
         ]);
     }
 }
