@@ -1,4 +1,4 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, createSelector } from '@reduxjs/toolkit';
 import { propertiesApi } from '../../services';
 import { triggerToast } from './toastSlice';
 
@@ -101,32 +101,37 @@ export const selectBookingStep = (state) => state.booking.bookingStep;
 export const selectBookingRef = (state) => state.booking.bookingRef;
 export const selectTravelerInfo = (state) => state.booking.travelerInfo;
 
+export const selectBookingState = (state) => state.booking;
+
 // Sélecteur mémoïsé / dérivé pour le nombre de nuits
-export const selectNights = (state) => {
-  const { arrivalDate, departureDate } = state.booking;
-  if (!arrivalDate || !departureDate) return 1;
-  const diff = Math.round((new Date(departureDate) - new Date(arrivalDate)) / 864e5);
-  return Math.max(1, diff || 1);
-};
+export const selectNights = createSelector(
+  [(state) => state.booking?.arrivalDate, (state) => state.booking?.departureDate],
+  (arrivalDate, departureDate) => {
+    if (!arrivalDate || !departureDate) return 1;
+    const diff = Math.round((new Date(departureDate) - new Date(arrivalDate)) / 864e5);
+    return Math.max(1, diff || 1);
+  }
+);
 
-// Sélecteur dérivé pour la tarification détaillée (sans options conciergerie auto)
-export const selectPricing = (state) => {
-  const { selectedProperty } = state.booking;
-  const nights = selectNights(state);
-  const pricePerNight = selectedProperty?.price || 1000;
-  const base = pricePerNight * nights;
-  const fee = Math.round(base * 0.08);
-  const tva = Math.round((base + fee) * 0.1);
-  const total = base + fee + tva;
+// Sélecteur mémoïsé dérivé pour la tarification détaillée
+export const selectPricing = createSelector(
+  [(state) => state.booking?.selectedProperty?.price, selectNights],
+  (propertyPrice, nights) => {
+    const pricePerNight = propertyPrice || 1000;
+    const base = pricePerNight * nights;
+    const fee = Math.round(base * 0.08);
+    const tva = Math.round((base + fee) * 0.1);
+    const total = base + fee + tva;
 
-  return {
-    pricePerNight,
-    base,
-    fee,
-    optionsTotal: 0,
-    tva,
-    total,
-  };
-};
+    return {
+      pricePerNight,
+      base,
+      fee,
+      optionsTotal: 0,
+      tva,
+      total,
+    };
+  }
+);
 
 export default bookingSlice.reducer;

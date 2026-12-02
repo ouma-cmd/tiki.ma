@@ -54,6 +54,9 @@ class Car extends Model
         'discount_14_days',
         'extras',
         'allowed_hubs',
+        'delivery_available',
+        'delivery_fee',
+        'city',
     ];
 
     protected $casts = [
@@ -90,6 +93,9 @@ class Car extends Model
         'fuel_type',
         'luggage_capacity',
         'images',
+        'image',
+        'image_url',
+        'photo_url',
         'agency',
         'partner',
         'user',
@@ -124,11 +130,40 @@ class Car extends Model
     public function getImagesAttribute()
     {
         if (!empty($this->photos) && is_array($this->photos)) {
-            return array_map(function ($p) {
-                return is_array($p) ? ($p['url'] ?? '') : (string) $p;
-            }, $this->photos);
+            return array_values(array_filter(array_map(function ($p) {
+                $url = is_array($p) ? ($p['url'] ?? '') : (string) $p;
+                if (!empty($url) && preg_match('#/storage/.*#', $url, $m)) {
+                    return $m[0];
+                }
+                return $url;
+            }, $this->photos)));
         }
         return [];
+    }
+
+    public function getImageAttribute()
+    {
+        if (!empty($this->photos) && is_array($this->photos) && !empty($this->photos[0])) {
+            $first = $this->photos[0];
+            $url = is_array($first) ? ($first['url'] ?? '') : (string) $first;
+            if (!empty($url)) {
+                if (preg_match('#/storage/.*#', $url, $m)) {
+                    return $m[0];
+                }
+                return $url;
+            }
+        }
+        return 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80';
+    }
+
+    public function getImageUrlAttribute()
+    {
+        return $this->image;
+    }
+
+    public function getPhotoUrlAttribute()
+    {
+        return $this->image;
     }
 
     public function getAgencyAttribute()
@@ -160,6 +195,16 @@ class Car extends Model
     public function getUserAttribute()
     {
         return $this->user()->first();
+    }
+
+    public function getDiscount713DaysAttribute()
+    {
+        return (int) ($this->discount_7_days ?? 10);
+    }
+
+    public function getDiscount14PlusDaysAttribute()
+    {
+        return (int) ($this->discount_14_days ?? 20);
     }
 
     // Relations

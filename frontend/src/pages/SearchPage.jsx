@@ -29,8 +29,8 @@ export const SearchPage = ({
   const [propertiesList, setPropertiesList] = useState([]);
   const [loading, setLoading] = useState(false);
   const [propertyType, setPropertyType] = useState(activeInitialType);
-  const [minPrice, setMinPrice] = useState(200);
-  const [maxPrice, setMaxPrice] = useState(5000);
+  const [minPrice, setMinPrice] = useState(0);
+  const [maxPrice, setMaxPrice] = useState(50000);
   const [selectedCities, setSelectedCities] = useState([]);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [minRating, setMinRating] = useState(0);
@@ -47,7 +47,7 @@ export const SearchPage = ({
 
   const activeFilterCount =
     (propertyType !== 'Tout' ? 1 : 0) +
-    (minPrice > 200 || maxPrice < 5000 ? 1 : 0) +
+    (minPrice > 0 || maxPrice < 50000 ? 1 : 0) +
     selectedCities.length +
     selectedAmenities.length +
     (minRating > 0 ? 1 : 0);
@@ -114,8 +114,8 @@ export const SearchPage = ({
 
   const resetFilters = () => {
     setPropertyType('Tout');
-    setMinPrice(200);
-    setMaxPrice(5000);
+    setMinPrice(0);
+    setMaxPrice(50000);
     setSelectedCities([]);
     setSelectedAmenities([]);
     setMinRating(0);
@@ -163,8 +163,9 @@ export const SearchPage = ({
     let list = propertiesList.filter((item) => {
       // Type
       if (propertyType !== 'Tout' && item.type !== propertyType) return false;
-      // Price
-      if (item.price < minPrice || item.price > maxPrice) return false;
+      // Price (supporte les montants premium jusqu'à 50 000 MAD sans tronquer les annonces modifiées)
+      const itemPrice = Number(item.price ?? item.price_per_night ?? 0);
+      if (itemPrice < minPrice || (maxPrice > 0 && itemPrice > maxPrice)) return false;
       // Cities
       if (selectedCities.length > 0 && !selectedCities.some((c) => c.toLowerCase() === item.city?.toLowerCase())) {
         return false;
@@ -326,7 +327,7 @@ export const SearchPage = ({
       </div>
 
       {/* Badges des filtres actifs */}
-      {(selectedCities.length > 0 || selectedAmenities.length > 0 || propertyType !== 'Tout' || minRating > 0 || minPrice > 200 || maxPrice < 5000) && (
+      {(selectedCities.length > 0 || selectedAmenities.length > 0 || propertyType !== 'Tout' || minRating > 0 || minPrice > 0 || maxPrice < 50000) && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '18px' }}>
           {selectedCities.map((city) => (
             <span

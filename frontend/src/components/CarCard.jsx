@@ -2,12 +2,13 @@ import React from 'react';
 import { fmt } from '../data/constants';
 import { Icon } from './Icons';
 import { useFavorites } from '../store';
+import { getCarMainImage, handleCarImageError, DEFAULT_CAR_FALLBACK } from '../utils/imageHelper';
 
 export const CarCard = ({ car, onClick, onBook, onOpenLightbox, showBookButton = false }) => {
   const { isFavorite, toggleFavorite } = useFavorites();
   const fav = isFavorite(car.id, 'car');
   const isBlackTheme = car.id === 1;
-  const carImg = car.image || car.photos?.[0]?.url;
+  const carImg = getCarMainImage(car);
 
   // 4 spécifications clés standardisées V1.1 : [5 places] — [Diesel] — [Automatique] — [3 valises]
   const seats = car.seats || 5;
@@ -36,16 +37,12 @@ export const CarCard = ({ car, onClick, onBook, onOpenLightbox, showBookButton =
             : 'linear-gradient(135deg, #7da2f7, #1353ef)',
         }}
       >
-        {carImg && (
-          <img
-            src={carImg}
-            alt={`${car.brand} ${car.model}`}
-            loading="lazy"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-            }}
-          />
-        )}
+        <img
+          src={carImg || DEFAULT_CAR_FALLBACK}
+          alt={`${car.brand} ${car.model}`}
+          loading="lazy"
+          onError={handleCarImageError}
+        />
         <Icon name={car.icon || 'car'} />
         {car.tag && <i className="bd">{car.tag}</i>}
         <button

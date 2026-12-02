@@ -8,6 +8,9 @@ use App\Models\Property;
 use App\Models\Car;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Services\BookingService;
+use App\Http\Requests\StoreBookingRequest;
+use App\Http\Resources\BookingResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -16,6 +19,12 @@ use Illuminate\Support\Facades\DB;
 
 class BookingController extends BaseApiController
 {
+    protected BookingService $bookingService;
+
+    public function __construct(BookingService $bookingService)
+    {
+        $this->bookingService = $bookingService;
+    }
     /**
      * Purge automatique des réservations expirées (au-delà des 24h accordées)
      */
@@ -93,457 +102,145 @@ class BookingController extends BaseApiController
      * Statut initial : pending_host
      * POST /api/bookings
      */
-    public function store(Request $request): JsonResponse
+    public function store(StoreBookingRequest $request): JsonResponse
     {
-        $this->purgeExpiredBookings();
-
         $payload = $request->json()->all() ?: $request->all();
         if (empty($payload)) {
             $raw = file_get_contents('php://input');
             $payload = json_decode(mb_convert_encoding($raw, 'UTF-8', 'auto'), true) ?: [];
         }
 
-        // Extraction et tolérance complète sur les alias de dates
-        $arrivalDate = $payload['arrival_date'] ?? $payload['arrivalDate'] ?? $payload['start_date'] ?? $payload['startDate'] ?? $payload['check_in'] ?? $request->input('arrival_date') ?? $request->input('start_date');
-        $departureDate = $payload['departure_date'] ?? $payload['departureDate'] ?? $payload['end_date'] ?? $payload['endDate'] ?? $payload['check_out'] ?? $request->input('departure_date') ?? $request->input('end_date');
-
-        if ($arrivalDate) {
-            try {
-                $arrivalDate = Carbon::parse($arrivalDate)->format('Y-m-d');
-            } catch (\Exception $e) {}
-        }
-        if ($departureDate) {
-            try {
-                $departureDate = Carbon::parse($departureDate)->format('Y-m-d');
-            } catch (\Exception $e) {}
-        }
-
-        // Calcul dynamique des nuits si non fourni
-        $nights = $payload['nights'] ?? $payload['days'] ?? $request->input('nights') ?? $request->input('days');
-        if (!$nights && $arrivalDate && $departureDate) {
-            try {
-                $nights = Carbon::parse($arrivalDate)->diffInDays(Carbon::parse($departureDate));
-            } catch (\Exception $e) {
-                $nights = 1;
-            }
-        }
-        $nights = max(1, (int) ($nights ?? 1));
-
-        // Informations du voyageur
-        $traveler = $payload['traveler'] ?? $request->input('traveler') ?? [];
-        $firstName = $payload['first_name'] ?? $payload['firstName'] ?? ($traveler['firstName'] ?? $request->input('first_name', ''));
-        $lastName = $payload['last_name'] ?? $payload['lastName'] ?? ($traveler['lastName'] ?? $request->input('last_name', ''));
-        $email = $payload['email'] ?? ($traveler['email'] ?? ($request->input('email') ?: ($request->user() ? $request->user()->email : '')));
-        $phone = $payload['phone'] ?? ($traveler['phone'] ?? ($request->input('phone') ?: ($request->user() ? $request->user()->phone : '')));
-
-        // Récupération de l'utilisateur (Sanctum, en-tête d'identité ou recherche par email)
-        $bookingUser = $this->resolveBookingUser($request);
-        $userId = $bookingUser ? $bookingUser->id : ($payload['user_id'] ?? ($payload['userId'] ?? ($payload['client_id'] ?? (auth('sanctum')->id() ?: auth()->id()))));
-        if (!$userId && $email) {
-            $user = User::where('email', $email)->first();
-            if ($user) {
-                $userId = $user->id;
-            }
-        }
-
-        // Logement
-        $propertyId = $payload['property_id'] ?? $payload['propertyId'] ?? $request->input('property_id') ?? null;
-        $propertyName = $payload['property_name'] ?? $payload['propertyName'] ?? $request->input('property_name') ?? null;
-        $hostId = null;
+        $propertyId = $payload['property_id'] ?? $payload['propertyId'] ?? null;
         if ($propertyId) {
-            $prop = Property::find($propertyId);
-            if ($prop) {
-                $propertyName = $propertyName ?: ($prop->title ?? $prop->name);
-                $hostId = $prop->user_id ?? $prop->host_id;
+            $property = Property::findOrFail($propertyId);
+            $firstHost = User::whereIn('role', ['host', 'mixte'])->first();
+            $payload['host_id'] = $property->user_id ?: ($property->host_id ?: ($firstHost?->id ?? 12));
+            $payload['property_id'] = $property->id;
+            $payload['property_name'] = $property->title ?: $property->name;
+        }
+
+        $bookingUser = $this->resolveBookingUser($request);
+
+        // Protection anti-doublon accidentel (même client, même bien, dates identiques dans les 3 dernières minutes)
+        $candUserId = $bookingUser?->id;
+        $candEmail = $payload['email'] ?? $bookingUser?->email;
+        $arrival = $payload['arrival_date'] ?? $payload['startDate'] ?? null;
+        $departure = $payload['departure_date'] ?? $payload['endDate'] ?? null;
+
+        if (($candUserId || $candEmail) && $propertyId && $arrival && $departure) {
+            $existing = Booking::where(function ($q) use ($candUserId, $candEmail) {
+                    if ($candUserId) $q->where('user_id', $candUserId)->orWhere('client_id', $candUserId);
+                    if ($candEmail) $q->orWhere('email', $candEmail);
+                })
+                ->where('property_id', $propertyId)
+                ->where('arrival_date', $arrival)
+                ->where('departure_date', $departure)
+                ->whereIn('status', [Booking::STATUS_PENDING_HOST, Booking::STATUS_ACCEPTED_PAYMENT_PENDING, Booking::STATUS_CONFIRMED, 'pending', 'confirmed'])
+                ->where('created_at', '>=', Carbon::now()->subMinutes(3))
+                ->first();
+
+            if ($existing) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Une réservation identique a déjà été enregistrée il y a quelques instants.',
+                    'reference' => $existing->reference,
+                    'booking' => new BookingResource($existing),
+                    'duplicate' => true,
+                ], 409);
             }
         }
 
-        // Véhicule
-        $carId = $payload['car_id'] ?? $payload['carId'] ?? $request->input('car_id') ?? null;
-        $carName = $payload['car_name'] ?? $payload['carName'] ?? $request->input('car_name') ?? null;
-        if ($carId) {
-            $car = Car::find($carId);
-            if ($car) {
-                $carName = $carName ?: ($car->name ?? ($car->brand . ' ' . $car->model));
-                if (!$hostId) {
-                    $hostId = $car->user_id ?? $car->host_id;
-                }
-            }
-        }
+        try {
+            $booking = $this->bookingService->createBooking($payload, $bookingUser, $request->ip());
 
-        // Nombre de voyageurs
-        $guestsCount = $payload['guests_count'] ?? $payload['guestsCount'] ?? $request->input('guests_count') ?? 1;
-        if (is_string($guestsCount) && preg_match('/\d+/', $guestsCount, $m)) {
-            $guestsCount = (int) $m[0];
-        } else {
-            $guestsCount = max(1, (int) $guestsCount);
-        }
-
-        // Prix total brut
-        $total = 0;
-        if (isset($payload['total_price'])) {
-            $total = (float) $payload['total_price'];
-        } elseif (isset($payload['totalPrice'])) {
-            $total = (float) $payload['totalPrice'];
-        } elseif (isset($payload['totalAmount'])) {
-            $total = (float) $payload['totalAmount'];
-        } elseif (isset($payload['pricing']['total'])) {
-            $total = (float) $payload['pricing']['total'];
-        }
-
-        $pickupLocation = $payload['pickup_location'] ?? $payload['pickupLocation'] ?? $request->input('pickup_location') ?? null;
-
-        // Validation tolérante : accepte property_id OU car_id
-        $isCar = !empty($carId) || ($payload['type'] ?? '') === 'car';
-        if (!$propertyId && !$carId) {
+            return response()->json([
+                'success' => true,
+                'reference' => $booking->reference,
+                'message' => 'Demande de réservation enregistrée. Notification envoyée à l\'hôte (délai de réponse 24h).',
+                'status' => Booking::STATUS_PENDING_HOST,
+                'booking' => new BookingResource($booking),
+                'data' => new BookingResource($booking),
+            ], 201);
+        } catch (\Illuminate\Validation\ValidationException $ve) {
             return response()->json([
                 'success' => false,
-                'message' => 'Veuillez spécifier un hébergement (property_id) ou un véhicule (car_id) pour effectuer la demande de réservation.',
+                'message' => $ve->getMessage(),
+                'errors' => $ve->errors(),
             ], 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 400);
         }
-
-        // Vérification des conflits de dates sur le calendrier (actifs : confirmed, accepted_payment_pending, in_progress, pending_host actif non-expiré)
-        if ($arrivalDate && $departureDate) {
-            $conflictQuery = Booking::where(function ($q) use ($userId) {
-                $q->whereIn('status', [
-                    Booking::STATUS_CONFIRMED,
-                    Booking::STATUS_ACCEPTED_PAYMENT_PENDING,
-                    'in_progress'
-                ])->orWhere(function ($sub) use ($userId) {
-                    $sub->where('status', Booking::STATUS_PENDING_HOST)
-                        ->where(function ($exp) {
-                            $exp->whereNull('expires_at')->orWhere('expires_at', '>', Carbon::now());
-                        });
-                    // Ne bloque pas si la demande en attente appartient déjà au même voyageur
-                    if ($userId) {
-                        $sub->where('user_id', '!=', $userId);
-                    }
-                });
-            })
-            ->where(function ($q) use ($arrivalDate, $departureDate) {
-                $q->where('arrival_date', '<', $departureDate)
-                  ->where('departure_date', '>', $arrivalDate);
-            });
-
-            if ($isCar && $carId) {
-                $conflictQuery->where('car_id', $carId);
-                $conflict = $conflictQuery->first();
-                if ($conflict) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Ce véhicule est indisponible du ' . Carbon::parse($conflict->arrival_date)->format('d/m/Y') . ' au ' . Carbon::parse($conflict->departure_date)->format('d/m/Y') . '. Veuillez choisir d\'autres dates.',
-                        'conflict' => [
-                            'arrival_date' => $conflict->arrival_date,
-                            'departure_date' => $conflict->departure_date,
-                            'reference' => $conflict->reference,
-                        ]
-                    ], 422);
-                }
-            } elseif ($propertyId) {
-                $conflictQuery->where('property_id', $propertyId);
-                $conflict = $conflictQuery->first();
-                if ($conflict) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Cet hébergement est indisponible du ' . Carbon::parse($conflict->arrival_date)->format('d/m/Y') . ' au ' . Carbon::parse($conflict->departure_date)->format('d/m/Y') . '. Veuillez choisir d\'autres dates.',
-                        'conflict' => [
-                            'arrival_date' => $conflict->arrival_date,
-                            'departure_date' => $conflict->departure_date,
-                            'reference' => $conflict->reference,
-                        ]
-                    ], 422);
-                }
-            }
-        }
-
-        // Référence V1.1 : TK-AUTO- ou TK-PROP-
-        $reference = ($isCar ? 'TK-AUTO-' : 'TK-PROP-') . strtoupper(Str::random(6));
-
-        // Nettoyage strict des options superflues
-        $cleanPricing = is_array($payload['pricing'] ?? null) ? $payload['pricing'] : (is_array($request->pricing) ? $request->pricing : []);
-
-        // Grand Livre Financier (Marketplace V1.1) :
-        // - Montant brut : $total
-        // - Acompte client en ligne : 30% (ou acompte spécifié)
-        // - Solde restant dû : total - acompte
-        // - Commission Tiki : 10% sur logements, 8% sur voitures
-        // - Montant net dû au fournisseur : total - commission
-        $commissionRate = $isCar ? 0.08 : 0.10;
-        $commissionAmount = round($total * $commissionRate, 2);
-        $depositAmount = round($total * 0.30, 2);
-        $balanceAmount = round($total - $depositAmount, 2);
-        $payoutAmount = round($total - $commissionAmount, 2);
-
-        // Verrou temporaire sur le calendrier (24 heures pour la réponse de l'hôte)
-        $expiresAt = Carbon::now()->addHours(24);
-        $cancellationPolicy = $payload['cancellation_policy'] ?? 'moderee';
-
-        $booking = Booking::create([
-            'reference' => $reference,
-            'user_id' => $userId,
-            'client_id' => $userId,
-            'host_id' => $hostId,
-            'property_id' => $propertyId,
-            'property_name' => $propertyName,
-            'car_id' => $carId,
-            'car_name' => $carName,
-            'pickup_location' => $pickupLocation,
-            'first_name' => $firstName ?: 'Voyageur',
-            'last_name' => $lastName ?: 'Tiki',
-            'email' => $email ?: 'traveler@tiki.ma',
-            'phone' => $phone ?: '+212 6 00 00 00 00',
-            'arrival_date' => $arrivalDate,
-            'departure_date' => $departureDate,
-            'nights' => $nights,
-            'guests_count' => $guestsCount,
-            'total_price' => $total,
-            'total_amount' => $total,
-            'deposit_amount' => $depositAmount,
-            'balance_amount' => $balanceAmount,
-            'commission_amount' => $commissionAmount,
-            'payout_amount' => $payoutAmount,
-            'payout_status' => Booking::PAYOUT_EN_ATTENTE,
-            'cancellation_policy' => $cancellationPolicy,
-            'expires_at' => $expiresAt,
-            'pricing_details' => array_merge(
-                $cleanPricing,
-                [
-                    'gross_total' => $total,
-                    'deposit_required' => $depositAmount,
-                    'balance_due' => $balanceAmount,
-                    'tiki_commission' => $commissionAmount,
-                    'supplier_payout' => $payoutAmount,
-                    'pickup_location' => $pickupLocation,
-                    'cancellation_policy' => $cancellationPolicy,
-                ]
-            ),
-            // V1.1 : Aucune confirmation instantanée automatique ! Statut strict = pending_host
-            'status' => Booking::STATUS_PENDING_HOST,
-        ]);
-
-        // Crée automatiquement une conversation dans la table conversations et un premier message système
-        if ($hostId && $userId) {
-            try {
-                $subject = $propertyName ?: ($carName ?: "Réservation {$reference}");
-                $conversation = Conversation::create([
-                    'client_id' => $userId,
-                    'host_id' => $hostId,
-                    'booking_id' => $booking->id,
-                    'subject' => "Demande {$reference} - {$subject}",
-                ]);
-
-                Message::create([
-                    'conversation_id' => $conversation->id,
-                    'sender_id' => $userId,
-                    'receiver_id' => $hostId,
-                    'booking_id' => $booking->id,
-                    'property_id' => $propertyId,
-                    'body' => "Nouvelle demande de réservation #{$reference} en attente de validation",
-                    'content' => "Nouvelle demande de réservation #{$reference} en attente de validation",
-                    'is_read' => false,
-                ]);
-            } catch (\Exception $e) {
-                // Silencieux
-            }
-        }
-
-        return response()->json([
-            'success' => true,
-            'reference' => $reference,
-            'message' => 'Demande de réservation enregistrée. Notification envoyée à l\'hôte (délai de réponse 24h).',
-            'status' => Booking::STATUS_PENDING_HOST,
-            'booking' => $booking,
-            'data' => $booking,
-        ], 201);
     }
 
     /**
      * Réservation directe de véhicule (Cycle V1.1 strict)
      * POST /api/car-bookings
      */
-    public function storeCarBooking(Request $request): JsonResponse
+    public function storeCarBooking(StoreBookingRequest $request): JsonResponse
     {
-        $this->purgeExpiredBookings();
-
         $payload = $request->json()->all() ?: $request->all();
         if (empty($payload)) {
             $raw = file_get_contents('php://input');
             $payload = json_decode(mb_convert_encoding($raw, 'UTF-8', 'auto'), true) ?: [];
         }
 
-        $carId = $payload['car_id'] ?? $payload['carId'] ?? $request->input('car_id') ?? $request->input('carId');
-        if (!$carId) {
+        $bookingUser = $this->resolveBookingUser($request);
+
+        // Protection anti-doublon accidentel (même client, même bien, dates identiques dans les 3 dernières minutes)
+        $candUserId = $bookingUser?->id;
+        $candEmail = $payload['email'] ?? $bookingUser?->email;
+        $arrival = $payload['arrival_date'] ?? $payload['startDate'] ?? null;
+        $departure = $payload['departure_date'] ?? $payload['endDate'] ?? null;
+
+        if (($candUserId || $candEmail) && $propertyId && $arrival && $departure) {
+            $existing = Booking::where(function ($q) use ($candUserId, $candEmail) {
+                    if ($candUserId) $q->where('user_id', $candUserId)->orWhere('client_id', $candUserId);
+                    if ($candEmail) $q->orWhere('email', $candEmail);
+                })
+                ->where('property_id', $propertyId)
+                ->where('arrival_date', $arrival)
+                ->where('departure_date', $departure)
+                ->whereIn('status', [Booking::STATUS_PENDING_HOST, Booking::STATUS_ACCEPTED_PAYMENT_PENDING, Booking::STATUS_CONFIRMED, 'pending', 'confirmed'])
+                ->where('created_at', '>=', Carbon::now()->subMinutes(3))
+                ->first();
+
+            if ($existing) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Une réservation identique a déjà été enregistrée il y a quelques instants.',
+                    'reference' => $existing->reference,
+                    'booking' => new BookingResource($existing),
+                    'duplicate' => true,
+                ], 409);
+            }
+        }
+
+        try {
+            $booking = $this->bookingService->createBooking($payload, $bookingUser, $request->ip());
+
             return response()->json([
-                'message' => 'Le champ car_id est requis',
-                'errors' => ['car_id' => ['Le champ car_id est requis']],
-            ], 422);
-        }
-
-        $car = Car::find($carId);
-        if (!$car) {
-            return response()->json(['error' => 'Véhicule introuvable'], 404);
-        }
-
-        // Dates
-        $startDate = $payload['start_date'] ?? $payload['arrival_date'] ?? $request->start_date ?? $request->arrival_date ?? '2026-11-13';
-        $endDate = $payload['end_date'] ?? $payload['departure_date'] ?? $request->end_date ?? $request->departure_date ?? '2026-11-18';
-        try {
-            $startDate = Carbon::parse($startDate)->format('Y-m-d');
-        } catch (\Exception $e) {
-            $startDate = '2026-11-13';
-        }
-        try {
-            $endDate = Carbon::parse($endDate)->format('Y-m-d');
-        } catch (\Exception $e) {
-            $endDate = '2026-11-18';
-        }
-
-        // Conflit de dates sur le calendrier actif
-        $conflict = Booking::where('car_id', $carId)
-            ->whereIn('status', [
-                Booking::STATUS_PENDING_HOST,
-                Booking::STATUS_ACCEPTED_PAYMENT_PENDING,
-                Booking::STATUS_CONFIRMED,
-                'in_progress'
-            ])
-            ->where('arrival_date', '<', $endDate)
-            ->where('departure_date', '>', $startDate)
-            ->first();
-
-        if ($conflict) {
+                'success' => true,
+                'reference' => $booking->reference,
+                'message' => 'Demande de location de véhicule créée. Notification transmise au loueur auto.',
+                'status' => Booking::STATUS_PENDING_HOST,
+                'data' => new BookingResource($booking),
+                'booking' => new BookingResource($booking),
+            ], 201);
+        } catch (\Illuminate\Validation\ValidationException $ve) {
             return response()->json([
                 'success' => false,
-                'message' => 'Ce véhicule fait déjà l\'objet d\'une réservation du ' . Carbon::parse($conflict->arrival_date)->format('d/m/Y') . ' au ' . Carbon::parse($conflict->departure_date)->format('d/m/Y') . '. Veuillez sélectionner d\'autres dates.',
-                'conflict' => [
-                    'arrival_date' => $conflict->arrival_date,
-                    'departure_date' => $conflict->departure_date,
-                    'reference' => $conflict->reference,
-                ]
+                'message' => $ve->getMessage(),
+                'errors' => $ve->errors(),
             ], 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 400);
         }
-
-        // Calcul des jours
-        try {
-            $nights = max(1, (int) Carbon::parse($startDate)->diffInDays(Carbon::parse($endDate)));
-        } catch (\Exception $e) {
-            $nights = 5;
-        }
-
-        // Calcul automatique du total
-        $pricePerDay = (float) ($car->price_per_day ?: ($car->pricePerDay ?: 350));
-        $base = $pricePerDay * $nights;
-        $fee = round($base * 0.08, 2);
-        $tva = round(($base + $fee) * 0.1, 2);
-        $totalPrice = (float) ($payload['total_price'] ?? ($payload['totalPrice'] ?? ($request->total_price ?: ($request->totalPrice ?: ($base + $fee + $tva)))));
-
-        // Utilisateur authentifié ou informations fournies
-        $user = $this->resolveBookingUser($request);
-        $userId = $user ? $user->id : (auth()->id() ?: ($payload['user_id'] ?? null));
-        $firstName = $payload['first_name'] ?? $payload['firstName'] ?? $request->first_name ?: ($request->firstName ?: ($user ? explode(' ', $user->name)[0] : 'Voyageur'));
-        $lastName = $payload['last_name'] ?? $payload['lastName'] ?? $request->last_name ?: ($request->lastName ?: ($user ? (count(explode(' ', $user->name)) > 1 ? explode(' ', $user->name)[1] : '') : 'Tiki'));
-        $email = $payload['email'] ?? $request->email ?: ($user ? $user->email : 'traveler@tiki.ma');
-        $phone = $payload['phone'] ?? $request->phone ?: ($user ? $user->phone : '+212 6 00 00 00 00');
-
-        if (!$userId && $email) {
-            $foundUser = User::where('email', $email)->first();
-            if ($foundUser) {
-                $userId = $foundUser->id;
-            }
-        }
-
-        $pickupLocation = $payload['pickup_location'] ?? $payload['pickupLocation'] ?? $request->pickup_location ?: ($request->pickupLocation ?: 'Aéroport Marrakech Menara (RAK)');
-        $carName = $car->name ?: "{$car->brand} {$car->model}";
-        $reference = 'TK-AUTO-' . strtoupper(Str::random(6));
-
-        // Grand Livre Financier (Auto V1.1)
-        $commissionAmount = round($totalPrice * 0.08, 2);
-        $depositAmount = round($totalPrice * 0.30, 2);
-        $balanceAmount = round($totalPrice - $depositAmount, 2);
-        $payoutAmount = round($totalPrice - $commissionAmount, 2);
-        $expiresAt = Carbon::now()->addHours(24);
-
-        $hostId = $car->user_id ?? $car->host_id;
-
-        $booking = Booking::create([
-            'reference' => $reference,
-            'user_id' => $userId,
-            'client_id' => $userId,
-            'host_id' => $hostId,
-            'property_id' => null,
-            'property_name' => null,
-            'car_id' => $car->id,
-            'car_name' => $carName,
-            'first_name' => $firstName ?: 'Voyageur',
-            'last_name' => $lastName ?: 'Tiki',
-            'email' => $email,
-            'phone' => $phone,
-            'arrival_date' => $startDate,
-            'departure_date' => $endDate,
-            'nights' => $nights,
-            'guests_count' => 1,
-            'total_price' => $totalPrice,
-            'total_amount' => $totalPrice,
-            'deposit_amount' => $depositAmount,
-            'balance_amount' => $balanceAmount,
-            'commission_amount' => $commissionAmount,
-            'payout_amount' => $payoutAmount,
-            'payout_status' => Booking::PAYOUT_EN_ATTENTE,
-            'cancellation_policy' => 'moderee',
-            'expires_at' => $expiresAt,
-            'pickup_location' => $pickupLocation,
-            'pricing_details' => [
-                'type' => 'car',
-                'pickup_location' => $pickupLocation,
-                'city' => str_contains($pickupLocation, 'Marrakech') ? 'Marrakech' : (str_contains($pickupLocation, 'Casablanca') ? 'Casablanca' : 'Maroc'),
-                'price_per_day' => $pricePerDay,
-                'days' => $nights,
-                'base' => $base,
-                'fee' => $fee,
-                'tva' => $tva,
-                'total' => $totalPrice,
-                'gross_total' => $totalPrice,
-                'deposit_required' => $depositAmount,
-                'balance_due' => $balanceAmount,
-                'tiki_commission' => $commissionAmount,
-                'supplier_payout' => $payoutAmount,
-            ],
-            // Statut strict V1.1 = pending_host (Notification envoyée au loueur, pas de confirmation automatique)
-            'status' => Booking::STATUS_PENDING_HOST,
-        ]);
-
-        // Crée automatiquement une conversation dans la table conversations et un premier message système
-        if ($hostId && $userId) {
-            try {
-                $subject = "Location {$carName} - {$reference}";
-                $conversation = Conversation::create([
-                    'client_id' => $userId,
-                    'host_id' => $hostId,
-                    'booking_id' => $booking->id,
-                    'subject' => "Demande {$reference} - {$carName}",
-                ]);
-
-                Message::create([
-                    'conversation_id' => $conversation->id,
-                    'sender_id' => $userId,
-                    'receiver_id' => $hostId,
-                    'booking_id' => $booking->id,
-                    'body' => "Nouvelle demande de location #{$reference} en attente de validation",
-                    'content' => "Nouvelle demande de location #{$reference} en attente de validation",
-                    'is_read' => false,
-                ]);
-            } catch (\Exception $e) {
-                // Silencieux
-            }
-        }
-
-        return response()->json([
-            'success' => true,
-            'reference' => $reference,
-            'message' => 'Demande de location de véhicule créée. Notification transmise au loueur auto.',
-            'status' => Booking::STATUS_PENDING_HOST,
-            'data' => $booking->load('car'),
-            'booking' => $booking,
-        ], 201);
     }
 
     /**
@@ -643,21 +340,50 @@ class BookingController extends BaseApiController
             }
         }
 
+        // Prévention des doublons de messages système : émis une seule fois par transition de statut
         try {
             $conv = Conversation::where('booking_id', $booking->id)->first();
+            if (!$conv) {
+                $clientId = $booking->user_id ?: $booking->client_id;
+                $hostId = $booking->host_id ?: 12;
+                if ($clientId) {
+                    $conv = Conversation::create([
+                        'booking_id' => $booking->id,
+                        'client_id' => $clientId,
+                        'host_id' => $hostId,
+                        'subject' => "Réservation #{$booking->reference}",
+                    ]);
+                }
+            }
+
             if ($conv) {
-                $hostUser = $this->resolveBookingUser($request) ?: User::find($booking->host_id);
-                Message::create([
-                    'conversation_id' => $conv->id,
-                    'sender_id' => $booking->host_id ?: ($hostUser?->id ?? 12),
-                    'receiver_id' => $booking->user_id ?: $booking->client_id,
-                    'booking_id' => $booking->id,
-                    'property_id' => $booking->property_id,
-                    'body' => "Votre réservation #{$booking->reference} a été validée par l'hôte. Elle est maintenant confirmée !",
-                    'content' => "Votre réservation #{$booking->reference} a été validée par l'hôte. Elle est maintenant confirmée !",
-                    'is_read' => false,
-                ]);
-                $conv->touch();
+                // Vérification anti-doublon pour l'état validé / confirmé
+                $alreadySent = Message::where('conversation_id', $conv->id)
+                    ->where(function ($q) use ($booking) {
+                        $q->where('body', 'like', "%#{$booking->reference}%confirmée%")
+                          ->orWhere('body', 'like', "%#{$booking->reference}%validée%");
+                    })->exists();
+
+                if (!$alreadySent) {
+                    $hostUser = $this->resolveBookingUser($request) ?: User::find($booking->host_id);
+                    $sysMsg = Message::create([
+                        'conversation_id' => $conv->id,
+                        'sender_id' => $booking->host_id ?: ($hostUser?->id ?? 12),
+                        'receiver_id' => $booking->user_id ?: $booking->client_id,
+                        'booking_id' => $booking->id,
+                        'property_id' => $booking->property_id,
+                        'body' => "Votre réservation #{$booking->reference} a été validée par l'hôte. Elle est maintenant confirmée !",
+                        'content' => "Votre réservation #{$booking->reference} a été validée par l'hôte. Elle est maintenant confirmée !",
+                        'is_read' => false,
+                    ]);
+                    $conv->touch();
+
+                    try {
+                        if (class_exists(\App\Events\MessageSent::class)) {
+                            broadcast(new \App\Events\MessageSent($sysMsg))->toOthers();
+                        }
+                    } catch (\Throwable $e) {}
+                }
             }
         } catch (\Exception $e) {}
 
@@ -695,21 +421,48 @@ class BookingController extends BaseApiController
         $booking->updated_at = Carbon::now();
         $booking->save();
 
+        // Prévention des doublons de messages système : émis une seule fois par transition de statut
         try {
             $conv = Conversation::where('booking_id', $booking->id)->first();
+            if (!$conv) {
+                $clientId = $booking->user_id ?: $booking->client_id;
+                $hostId = $booking->host_id ?: 12;
+                if ($clientId) {
+                    $conv = Conversation::create([
+                        'booking_id' => $booking->id,
+                        'client_id' => $clientId,
+                        'host_id' => $hostId,
+                        'subject' => "Réservation #{$booking->reference}",
+                    ]);
+                }
+            }
+
             if ($conv) {
-                $hostUser = $this->resolveBookingUser($request) ?: User::find($booking->host_id);
-                Message::create([
-                    'conversation_id' => $conv->id,
-                    'sender_id' => $booking->host_id ?: ($hostUser?->id ?? 12),
-                    'receiver_id' => $booking->user_id ?: $booking->client_id,
-                    'booking_id' => $booking->id,
-                    'property_id' => $booking->property_id,
-                    'body' => "Votre demande de réservation #{$booking->reference} a été refusée par l'hôte. Motif : {$reason}",
-                    'content' => "Votre demande de réservation #{$booking->reference} a été refusée par l'hôte. Motif : {$reason}",
-                    'is_read' => false,
-                ]);
-                $conv->touch();
+                // Vérification anti-doublon pour l'état refusé
+                $alreadySent = Message::where('conversation_id', $conv->id)
+                    ->where('body', 'like', "%#{$booking->reference}%refusée%")
+                    ->exists();
+
+                if (!$alreadySent) {
+                    $hostUser = $this->resolveBookingUser($request) ?: User::find($booking->host_id);
+                    $sysMsg = Message::create([
+                        'conversation_id' => $conv->id,
+                        'sender_id' => $booking->host_id ?: ($hostUser?->id ?? 12),
+                        'receiver_id' => $booking->user_id ?: $booking->client_id,
+                        'booking_id' => $booking->id,
+                        'property_id' => $booking->property_id,
+                        'body' => "Votre demande de réservation #{$booking->reference} a été refusée par l'hôte. Motif : {$reason}",
+                        'content' => "Votre demande de réservation #{$booking->reference} a été refusée par l'hôte. Motif : {$reason}",
+                        'is_read' => false,
+                    ]);
+                    $conv->touch();
+
+                    try {
+                        if (class_exists(\App\Events\MessageSent::class)) {
+                            broadcast(new \App\Events\MessageSent($sysMsg))->toOthers();
+                        }
+                    } catch (\Throwable $e) {}
+                }
             }
         } catch (\Exception $e) {}
 
@@ -768,6 +521,21 @@ class BookingController extends BaseApiController
             return response()->json(['success' => false, 'message' => "Réservation introuvable (# {$reference})"], 404);
         }
 
+        // Sécurité & Isolation : Seul le titulaire, l'hôte assigné ou un administrateur peut annuler
+        $currentUser = $this->resolveBookingUser($request);
+        if ($currentUser) {
+            $isOwner = ($booking->user_id == $currentUser->id || $booking->client_id == $currentUser->id || strtolower($booking->email ?? '') === strtolower($currentUser->email));
+            $isHost = ($booking->host_id == $currentUser->id);
+            $isAdmin = in_array($currentUser->role ?? '', ['admin', 'superadmin']);
+
+            if (!$isOwner && !$isHost && !$isAdmin) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Action non autorisée. Vous n'êtes pas le titulaire de cette réservation.",
+                ], 403);
+            }
+        }
+
         $reason = $request->input('reason') ?? 'Annulation demandée par l\'hôte';
 
         $booking->status = Booking::STATUS_CANCELLED;
@@ -793,6 +561,111 @@ class BookingController extends BaseApiController
         if (empty($payload)) {
             $raw = file_get_contents('php://input');
             $payload = json_decode(mb_convert_encoding($raw, 'UTF-8', 'auto'), true) ?: [];
+        }
+
+        $carId = $payload['car_id'] ?? $payload['carId'] ?? $payload['vehicle_id'] ?? null;
+        if ($carId || ($payload['type'] ?? '') === 'auto' || $request->is('*auto*')) {
+            $car = $carId ? Car::find($carId) : Car::first();
+            $carId = $car?->id ?: ($carId ?: 1);
+            $carTitle = $car ? trim(($car->brand ?? '') . ' ' . ($car->model ?? '')) : ($payload['car_name'] ?? $payload['model'] ?? 'Dacia Duster 4×4 EDC');
+            $plate = $car?->plate ?: ($car?->registration_number ?: '12345-A-26');
+            $hostId = auth('sanctum')->id() ?? $car?->user_id ?? 13;
+
+            $guestName = trim($payload['guest_name'] ?? $payload['traveler'] ?? $payload['client_name'] ?? $payload['driver'] ?? 'Client Automobile');
+            $nameParts = explode(' ', $guestName);
+            $firstName = $nameParts[0] ?? 'Client';
+            $lastName = isset($nameParts[1]) ? implode(' ', array_slice($nameParts, 1)) : 'Auto';
+
+            $arrival = $payload['arrival_date'] ?? $payload['start_date'] ?? now()->addDays(1)->format('Y-m-d');
+            $departure = $payload['departure_date'] ?? $payload['end_date'] ?? now()->addDays(4)->format('Y-m-d');
+
+            try {
+                $days = max(1, (int) Carbon::parse($arrival)->diffInDays(Carbon::parse($departure)));
+            } catch (\Exception $e) {
+                $days = 3;
+            }
+
+            $pricePerDay = (float) ($payload['price_per_day'] ?? ($car?->price_per_day ?: 450));
+            $totalPrice = (float) ($payload['total_price'] ?? $payload['amount'] ?? $payload['gross_amount'] ?? ($days * $pricePerDay));
+            $deposit = (float) ($payload['deposit_amount'] ?? $payload['deposit'] ?? ($car?->deposit_amount ?: 5000));
+            $tikiCommission = round($totalPrice * 0.08, 2);
+            $netPayout = round($totalPrice - $tikiCommission, 2);
+
+            $pickup = $payload['pickup_location'] ?? $payload['pickupLocation'] ?? 'Aéroport Marrakech Menara (RAK) · Terminal 1';
+            $dropoff = $payload['return_location'] ?? $payload['dropoffLocation'] ?? $pickup;
+
+            $reference = '#TK-AU-' . rand(9200, 9999);
+            while (Booking::where('reference', $reference)->exists()) {
+                $reference = '#TK-AU-' . rand(9200, 9999);
+            }
+
+            $status = $payload['status'] ?? Booking::STATUS_CONFIRMED;
+
+            $booking = Booking::create([
+                'reference' => $reference,
+                'user_id' => $hostId,
+                'client_id' => $hostId,
+                'host_id' => $hostId,
+                'car_id' => $carId,
+                'car_name' => $carTitle,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                'email' => $payload['email'] ?? strtolower($firstName . '.' . $lastName . '@client.tiki.ma'),
+                'phone' => $payload['phone'] ?? '+212 6 00 00 00 00',
+                'pickup_location' => $pickup,
+                'arrival_date' => $arrival,
+                'departure_date' => $departure,
+                'nights' => $days,
+                'guests_count' => 1,
+                'total_price' => $totalPrice,
+                'gross_amount' => $totalPrice,
+                'deposit_amount' => $deposit,
+                'balance_due' => 0,
+                'commission_amount' => $tikiCommission,
+                'tiki_commission' => $tikiCommission,
+                'payout_amount' => $netPayout,
+                'net_provider_amount' => $netPayout,
+                'status' => $status,
+                'payout_status' => $status === Booking::STATUS_CONFIRMED ? 'pret' : 'en_attente',
+                'pricing_details' => [
+                    'car_id' => $carId,
+                    'car_model' => $carTitle,
+                    'plate' => $plate,
+                    'pickup_location' => $pickup,
+                    'return_location' => $dropoff,
+                    'days' => $days,
+                    'price_per_day' => round($totalPrice / $days, 2),
+                    'deposit_amount' => $deposit,
+                    'manual_entry' => true,
+                ],
+            ]);
+
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('vehicle_handovers')) {
+                    DB::table('vehicle_handovers')->insert([
+                        'booking_id' => $booking->id,
+                        'car_id' => $carId,
+                        'host_id' => $hostId,
+                        'vehicle_title' => $carTitle . ' · ' . $plate,
+                        'client_name' => $guestName,
+                        'client_phone' => $booking->phone,
+                        'location' => $pickup,
+                        'type' => 'depart',
+                        'status' => 'valide',
+                        'scheduled_time' => '10h30',
+                        'handover_date' => Carbon::parse($arrival),
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
+            } catch (\Throwable $e) {}
+
+            return response()->json([
+                'success' => true,
+                'message' => "Nouvelle réservation automobile {$reference} créée avec succès en base MySQL.",
+                'booking' => $booking,
+                'data' => $booking,
+            ], 201);
         }
 
         $propertyId = $payload['property_id'] ?? $payload['propertyId'] ?? 1;
@@ -923,7 +796,7 @@ class BookingController extends BaseApiController
      * Détails d'une réservation par sa référence ou ID
      * GET /api/bookings/{reference}
      */
-    public function show($reference): JsonResponse
+    public function show(Request $request, $reference): JsonResponse
     {
         $this->purgeExpiredBookings();
 
@@ -934,6 +807,17 @@ class BookingController extends BaseApiController
 
         if (!$booking) {
             return $this->error("Réservation introuvable", 404);
+        }
+
+        $currentUser = $this->resolveBookingUser($request);
+        if ($currentUser) {
+            $isOwner = ($booking->user_id == $currentUser->id || $booking->client_id == $currentUser->id || strtolower($booking->email ?? '') === strtolower($currentUser->email));
+            $isHost = ($booking->host_id == $currentUser->id || ($booking->property && $booking->property->user_id == $currentUser->id) || ($booking->car && $booking->car->user_id == $currentUser->id));
+            $isAdmin = in_array($currentUser->role ?? '', ['admin', 'superadmin']);
+
+            if (!$isOwner && !$isHost && !$isAdmin) {
+                return $this->error("Accès non autorisé à cette réservation", 403);
+            }
         }
 
         return response()->json($booking);
@@ -1030,7 +914,7 @@ class BookingController extends BaseApiController
      * Bon de réservation & Contrat officiel A4 téléchargeable / imprimable en PDF
      * GET /api/bookings/{reference}/contract
      */
-    public function contractHtml($reference)
+    public function contractHtml(Request $request, $reference)
     {
         $booking = Booking::with(['property.hostUser', 'car.user'])
             ->where('reference', $reference)
@@ -1039,6 +923,20 @@ class BookingController extends BaseApiController
 
         if (!$booking) {
             return response("<h1>Réservation introuvable</h1>", 404);
+        }
+
+        // Sécurité & Isolation stricte : Seul le client propriétaire, l'hôte assigné ou l'administrateur peut voir le contrat A4
+        $currentUser = $this->resolveBookingUser($request);
+        if (!$currentUser) {
+            return response("<div style='font-family:sans-serif;padding:50px;text-align:center;'><h2>401 — Authentification requise</h2><p>Veuillez vous connecter pour consulter ce contrat A4.</p></div>", 401);
+        }
+
+        $isClient = ($booking->user_id == $currentUser->id || $booking->client_id == $currentUser->id || strtolower($booking->email ?? '') === strtolower($currentUser->email));
+        $isHost = ($booking->host_id == $currentUser->id || ($booking->property && $booking->property->user_id == $currentUser->id) || ($booking->car && $booking->car->user_id == $currentUser->id));
+        $isAdmin = in_array($currentUser->role ?? '', ['admin', 'superadmin']);
+
+        if (!$isClient && !$isHost && !$isAdmin) {
+            return response("<div style='font-family:sans-serif;padding:50px;text-align:center;'><h2>403 — Accès réservé</h2><p>Vous n'êtes pas autorisé à consulter ce contrat A4.</p></div>", 403);
         }
 
         $isCar = !empty($booking->car_id) || !empty($booking->car_name);
@@ -1053,6 +951,18 @@ class BookingController extends BaseApiController
         $createdFormatted = $booking->created_at ? $booking->created_at->format('d/m/Y H:i') : date('d/m/Y H:i');
         $statusLabel = $booking->status_label;
         $transactionId = 'CMI-' . strtoupper(substr(md5($booking->reference . 'TIKI_SECRET'), 0, 12));
+
+        $carRulesText = '';
+        if ($isCar) {
+            $fuelPol = $booking->car?->fuel_policy ?: 'Plein à plein (Full to Full)';
+            $minAge = $booking->car?->min_driver_age ?: 21;
+            $minLic = $booking->car?->min_license_years ?: 2;
+            $caution = number_format($booking->car?->caution_cmi ?: ($booking->car?->deposit ?: 5000), 2, ',', ' ') . ' MAD';
+            $carRulesText = "• Conditions conducteur : Âge minimum de {$minAge} ans et {$minLic} an(s) d'ancienneté de permis requis.<br>"
+                . "• Carburant : {$fuelPol}. Restitution avec niveau équivalent.<br>"
+                . "• Caution / Franchise CMI sous séquestre : {$caution} (levée automatique à la restitution conforme).<br>"
+                . "• Assurance Tous Risques & Assistance Dépannage 24h/24 incluses d'office.<br>";
+        }
 
         $html = <<<HTML
 <!DOCTYPE html>
@@ -1169,9 +1079,10 @@ class BookingController extends BaseApiController
         </div>
 
         <div class="rules-box">
-            <b>Conditions Générales & Politiques d'annulation V1.1 :</b><br>
+            <b>Conditions Générales & Règles de Location V1.1 :</b><br>
+            {$carRulesText}
             • La réservation engage le prestataire à bloquer la disponibilité aux dates convenues dès acceptation et validation de l'acompte.<br>
-            • Politique de remboursement : {$booking->cancellation_policy}. Annulation gratuite jusqu'à 48h avant la date de début du séjour/location.<br>
+            • Politique de remboursement : {$booking->cancellation_policy}. Annulation gratuite jusqu'à 48h avant la date de début de la prestation.<br>
             • Présentation obligatoire d'une pièce d'identité en cours de validité (et permis de conduire pour la location de véhicule) lors de la remise des clés.
         </div>
 

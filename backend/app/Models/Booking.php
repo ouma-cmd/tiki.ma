@@ -69,6 +69,16 @@ class Booking extends Model
         'rejection_reason',    // Motif en cas de refus
         'pricing_details',
         'status',              // Statut strict du workflow V1.1
+        'dispute_status',
+        'dispute_reason',
+        'dispute_resolution',
+        'dispute_refund_amount',
+        'dispute_payout_amount',
+        'disputed_at',
+        'resolved_at',
+        'resolved_by',
+        'cmi_transaction_id',
+        'escrow_status',
     ];
 
     protected $casts = [
@@ -204,6 +214,16 @@ class Booking extends Model
     public function car()
     {
         return $this->belongsTo(Car::class);
+    }
+
+    public function payments()
+    {
+        return $this->hasMany(Payment::class, 'booking_id');
+    }
+
+    public function resolvedBy()
+    {
+        return $this->belongsTo(User::class, 'resolved_by');
     }
 
     // Scopes utiles

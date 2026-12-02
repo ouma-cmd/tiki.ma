@@ -79,11 +79,20 @@ class PlatformSetting extends Model
             'mfaRequired' => $mfaRequired,
             'isMaintenance' => $isMaintenance,
 
+            // Alias officiels demandés par la spécification Super-Admin
+            'commission_hebergements' => $commImmo,
+            'commission_location_auto' => $commAuto,
+            'commission_services_vip' => $commServices,
+            'delai_mainlevee_caution_heures' => $depositReleaseHours,
+            'seuil_alerte_litige_mad' => $disputeAlertThreshold,
+            'passerelle_cmi_statut' => 'En production (Certifiée CMI)',
+            'duree_retention_audit' => "{$auditRetention} ans (Obligation légale CNDP)",
+            'double_facteur_2fa_obligatoire' => 'Obligatoire et non révocable (MFA Matériel / TOTP)',
+
             // Alias de compatibilité
             'tiki_commission_rate' => $commImmo,
             'escrow_holding_hours' => $depositReleaseHours,
             'currency' => 'MAD',
-            'maintenance_mode' => $isMaintenance,
             'cmi_gateway_active' => true,
             'tiki_guard_coverage_mad' => 500000,
         ];

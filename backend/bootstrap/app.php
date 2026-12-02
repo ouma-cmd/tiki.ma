@@ -12,9 +12,19 @@ if (class_exists('Illuminate\Foundation\Application')) {
             commands: __DIR__.'/../routes/console.php',
             health: '/up',
         )
+        ->withBroadcasting(
+            __DIR__.'/../routes/channels.php',
+            ['prefix' => 'api', 'middleware' => ['api', \App\Http\Middleware\AuthenticateBroadcast::class]]
+        )
         ->withMiddleware(function (Middleware $middleware) {
             $middleware->validateCsrfTokens(except: [
                 'api/*',
+                'broadcasting/*',
+            ]);
+            $middleware->alias([
+                'role' => \App\Http\Middleware\EnsureRole::class,
+                'admin.2fa' => \App\Http\Middleware\EnsureSuperAdminWithTwoFactor::class,
+                'super_admin' => \App\Http\Middleware\EnsureSuperAdminWithTwoFactor::class,
             ]);
         })
         ->withExceptions(function (Exceptions $exceptions) {

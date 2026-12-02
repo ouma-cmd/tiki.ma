@@ -757,7 +757,7 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
                 <span>{fmt(feeTotal)} MAD</span>
               </div>
               <div className="ln">
-                <span>TVA (10%)</span>
+                <span>TVA (10% sur frais de service)</span>
                 <span>{fmt(tvaTotal)} MAD</span>
               </div>
               <div className="ln t">
@@ -844,18 +844,19 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
                   if (hostId) {
                     try {
                       const initialMsg = `Bonjour ${hostName}, je suis intéressé(e) par votre logement "${prop.name || prop.title}". Est-il disponible ?`;
-                      await messagesApi.sendMessage({
-                        receiver_id: Number(hostId),
+                      await messagesApi.createConversation({
+                        recipient_id: Number(hostId),
                         property_id: prop.id,
+                        subject: prop.name || prop.title || 'Logement Tiki',
+                        initial_message: initialMsg,
                         message: initialMsg,
-                        content: initialMsg,
                       });
-                      showToast(`Message envoyé à ${hostName} !`);
+                      showToast(`Discussion ouverte avec ${hostName} !`, 'success');
                     } catch (err) {
                       console.warn('Contact host message error', err);
                     }
                   }
-                  navigate('/traveler');
+                  navigate('/dashboard/client?tab=messages');
                 }}
               >
                 Contacter

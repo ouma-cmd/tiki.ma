@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { fmt } from '../data/constants';
-import { carsApi, reviewsApi, bookingsApi, favoritesApi } from '../services';
+import { formatCarImageUrl, handleCarImageError, DEFAULT_CAR_FALLBACK } from '../utils/imageHelper';
+import { carsApi, reviewsApi, bookingsApi, favoritesApi, messagesApi } from '../services';
 import { DatePicker } from '../components/DatePicker';
 import { Icon } from '../components/Icons';
 import { AuthModal } from '../components/AuthModal';
@@ -273,7 +274,8 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
     } else if (car?.image) {
       list = [car.image];
     }
-    return list;
+    const formatted = list.map((u) => formatCarImageUrl(u, car?.category)).filter(Boolean);
+    return formatted.length > 0 ? formatted : [DEFAULT_CAR_FALLBACK];
   }, [car]);
 
   // Loading skeleton placeholder
@@ -351,7 +353,16 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
   const partnerAvatar = partnerObj.avatar || null;
   const partnerId = car.user_id || partnerObj.id || 13;
 
-  const basePrice = pricePerDay * days;
+  // Application de la dégressivité tarifaire configurée par le loueur
+  const discountPct = (() => {
+    if (days >= 14) return Number(car.discount_14_days ?? car.discount_14_plus_days ?? 20);
+    if (days >= 7) return Number(car.discount_7_days ?? car.discount_7_13_days ?? 10);
+    return 0;
+  })();
+
+  const discountedDailyRate = Math.round(pricePerDay * (1 - discountPct / 100));
+  const effectivePricePerDay = discountPct > 0 ? discountedDailyRate : pricePerDay;
+  const basePrice = effectivePricePerDay * days;
   const serviceFee = Math.round(basePrice * 0.08);
   const tva = Math.round((basePrice + serviceFee) * 0.1);
   const totalPrice = basePrice + serviceFee + tva;
@@ -403,17 +414,22 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
   const handleCarBooking = handleBookCar;
 
   // Ouverture de la discussion avec le partenaire
-  const handleContactPartner = () => {
-    showToast(`Discussion ouverte avec ${partnerName}`);
-    navigate('/traveler', {
-      state: {
-        tab: 'messages',
-        recipientId: partnerId,
-        recipientName: partnerName,
-        carId: car.id,
-        carName: carName,
-      },
-    });
+  const handleContactPartner = async () => {
+    try {
+      const autoHostId = car?.user_id || car?.host_id || partnerId || 13;
+      const initialMsg = `Bonjour ${partnerName}, je suis intéressé(e) par la location du véhicule "${carName}". Est-il disponible aux dates souhaitées ?`;
+      await messagesApi.createConversation({
+        recipient_id: Number(autoHostId),
+        car_id: car.id,
+        subject: carName || 'Location Véhicule',
+        initial_message: initialMsg,
+        message: initialMsg,
+      });
+      showToast(`Discussion ouverte avec ${partnerName} !`, 'success');
+    } catch (e) {
+      console.warn('Erreur contact loueur:', e);
+    }
+    navigate('/dashboard/client?tab=messages');
   };
 
   return (
@@ -472,6 +488,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
             alt={carName}
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             loading="eager"
+            onError={handleCarImageError}
           />
         </div>
       ) : carPhotosList.length === 2 ? (
@@ -497,6 +514,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                 alt={`${carName} - Photo ${idx + 1}`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 loading={idx === 0 ? 'eager' : 'lazy'}
+                onError={handleCarImageError}
               />
             </div>
           ))}
@@ -514,9 +532,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                 src={photoUrl}
                 alt={`${carName} - Photo ${idx + 1}`}
                 loading={idx === 0 ? 'eager' : 'lazy'}
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
+                onError={handleCarImageError}
               />
               {idx === Math.min(4, carPhotosList.length - 1) && carPhotosList.length > 5 && (
                 <button
@@ -608,7 +624,9 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
             ).map((item) => (
               <span key={item}>✓ {item}</span>
             ))}
-            <span>✓ Kilométrage illimité</span>
+            <span>✓ {car.mileage_included || 'Kilométrage illimité'}</span>
+            <span>✓ {car.fuel_policy || 'Plein à plein (Full to Full)'}</span>
+            <span>✓ Âge conducteur : min {car.min_driver_age || 21} ans ({car.min_license_years || 2} ans permis)</span>
             <span>✓ Assistance 24h/7j incluse</span>
           </div>
 
@@ -1081,9 +1099,18 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
             <div id="tot" style={{ margin: '14px 0' }}>
               <div className="ln">
                 <span>
-                  {fmt(pricePerDay)} × {days} jour{days > 1 ? 's' : ''}
+                  {fmt(effectivePricePerDay)} × {days} jour{days > 1 ? 's' : ''}
+                  {discountPct > 0 && (
+                    <span style={{ color: '#16a34a', fontWeight: 700, marginLeft: '6px', fontSize: '0.8rem' }}>
+                      (-{discountPct}%)
+                    </span>
+                  )}
                 </span>
                 <span>{fmt(basePrice)} MAD</span>
+              </div>
+              <div className="ln">
+                <span>Caution CMI (empreinte bancaire)</span>
+                <span>{fmt(Number(car.caution_cmi || car.deposit_amount || car.deposit || 5000))} MAD</span>
               </div>
               <div className="ln">
                 <span>Assurance tous risques Tiki</span>

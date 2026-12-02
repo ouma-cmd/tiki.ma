@@ -1179,41 +1179,7 @@ class DashboardController extends BaseApiController
      */
     public function getAutoSettings(Request $request): JsonResponse
     {
-        $user = $request->user() ?: User::where('role', 'auto')->orWhere('email', 'auto@tiki.ma')->first();
-
-        if (!$user) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Utilisateur introuvable',
-            ], 404);
-        }
-
-        return response()->json([
-            'success' => true,
-            'settings' => [
-                'companyName' => $user->company_name ?: 'Tiki Mobility & Chauffeurs SARL',
-                'company_name' => $user->company_name ?: 'Tiki Mobility & Chauffeurs SARL',
-                'licenseNumber' => $user->license_number ?: 'LIC-TR-2024-MA-0892',
-                'license_number' => $user->license_number ?: 'LIC-TR-2024-MA-0892',
-                'email' => $user->email,
-                'phone' => $user->phone ?: '+212 5 22 40 80 90',
-                'rib' => $user->rib ?: '022 780 0001928374650123 78',
-                'bank' => $user->bank_name ?: 'Banque Centrale Populaire (BCP)',
-                'bank_name' => $user->bank_name ?: 'Banque Centrale Populaire (BCP)',
-                'airportBadgeDelivery' => true,
-                'instantBooking' => true,
-            ],
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'company_name' => $user->company_name,
-                'license_number' => $user->license_number,
-                'rib' => $user->rib,
-                'bank_name' => $user->bank_name,
-            ],
-        ]);
+        return app(FleetSettingsController::class)->show($request);
     }
 
     /**
@@ -1222,87 +1188,7 @@ class DashboardController extends BaseApiController
      */
     public function updateAutoSettings(Request $request): JsonResponse
     {
-        $user = $request->user() ?: User::where('role', 'auto')->orWhere('email', 'auto@tiki.ma')->first();
-
-        if (!$user) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Utilisateur non authentifié',
-            ], 401);
-        }
-
-        $request->validate([
-            'company_name' => 'nullable|string|max:255',
-            'companyName' => 'nullable|string|max:255',
-            'license_number' => 'nullable|string|max:255',
-            'licenseNumber' => 'nullable|string|max:255',
-            'rib' => 'nullable|string|max:255',
-            'bank_name' => 'nullable|string|max:255',
-            'bank' => 'nullable|string|max:255',
-            'email' => 'nullable|email|max:255',
-            'phone' => 'nullable|string|max:255',
-        ]);
-
-        $companyName = $request->input('companyName') ?? $request->input('company_name');
-        if ($companyName !== null) {
-            $user->company_name = $companyName;
-        }
-
-        $licenseNumber = $request->input('licenseNumber') ?? $request->input('license_number');
-        if ($licenseNumber !== null) {
-            $user->license_number = $licenseNumber;
-        }
-
-        if ($request->has('rib') && $request->input('rib') !== null) {
-            $user->rib = $request->input('rib');
-        }
-
-        $bankName = $request->input('bank') ?? $request->input('bank_name');
-        if ($bankName !== null) {
-            $user->bank_name = $bankName;
-        }
-
-        if ($request->has('phone')) {
-            $user->phone = $request->input('phone');
-        }
-
-        if ($request->has('email') && $request->input('email')) {
-            $newEmail = strtolower(trim($request->input('email')));
-            $existing = User::where('email', $newEmail)->where('id', '!=', $user->id)->first();
-            if (!$existing) {
-                $user->email = $newEmail;
-            }
-        }
-
-        $user->save();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Paramètres de l’agence flotte enregistrés avec succès !',
-            'settings' => [
-                'companyName' => $user->company_name,
-                'company_name' => $user->company_name,
-                'licenseNumber' => $user->license_number,
-                'license_number' => $user->license_number,
-                'email' => $user->email,
-                'phone' => $user->phone,
-                'rib' => $user->rib,
-                'bank' => $user->bank_name,
-                'bank_name' => $user->bank_name,
-                'airportBadgeDelivery' => true,
-                'instantBooking' => true,
-            ],
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'company_name' => $user->company_name,
-                'license_number' => $user->license_number,
-                'rib' => $user->rib,
-                'bank_name' => $user->bank_name,
-            ],
-        ]);
+        return app(FleetSettingsController::class)->saveSettings($request);
     }
 
     /**

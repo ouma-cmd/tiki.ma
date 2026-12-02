@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../../store';
 import { dashboardApi } from '../../services/api';
+import { getCarMainImage, handleCarImageError, DEFAULT_CAR_FALLBACK } from '../../utils/imageHelper';
 
 export const LoueurAutoDashboard = () => {
   const navigate = useNavigate();
@@ -16,6 +17,44 @@ export const LoueurAutoDashboard = () => {
   const [handoversList, setHandoversList] = useState([]);
   const [autoSettings, setAutoSettings] = useState(null);
   const [crmDrivers, setCrmDrivers] = useState([]);
+  const [chatMsg, setChatMsg] = useState('');
+  const [crmSummary, setCrmSummary] = useState(null);
+  const [crmRadars, setCrmRadars] = useState([]);
+  const [crmDeposits, setCrmDeposits] = useState([]);
+  const [isAddDriverOpen, setIsAddDriverOpen] = useState(false);
+  const [isAddRadarOpen, setIsAddRadarOpen] = useState(false);
+  const [driver360ModalData, setDriver360ModalData] = useState(null);
+  const [cmiDetailModalData, setCmiDetailModalData] = useState(null);
+  const [imputingRadarId, setImputingRadarId] = useState(null);
+  const [loadingDriver360, setLoadingDriver360] = useState(false);
+  const [loadingCmiDetail, setLoadingCmiDetail] = useState(false);
+
+  // Form states for new Driver
+  const [newDriverData, setNewDriverData] = useState({
+    client_name: '',
+    client_phone: '+212 6 ',
+    client_email: '',
+    cin_passport: '',
+    nationality: 'Marocaine',
+    preferred_car: 'Dacia Duster 4x4',
+    segment: 'verified',
+    vip: false,
+    notes: 'Conducteur vérifié Tiki Guard'
+  });
+
+  // Form states for new Radar
+  const [newRadarData, setNewRadarData] = useState({
+    ticket_number: '',
+    flash_datetime: '',
+    location: 'Autoroute A1 (Casa → Rabat PK 42)',
+    amount: 300,
+    vehicle_title: '',
+    registration_plate: '',
+    driver_name: '',
+    driver_phone: '',
+    contract_ref: '',
+    notes: 'Excès de vitesse relevé par radar fixe'
+  });
 
   // Filtres et Recherches
   const [vehicleSearch, setVehicleSearch] = useState('');
@@ -39,7 +78,7 @@ export const LoueurAutoDashboard = () => {
   const [handoverFuel, setHandoverFuel] = useState('4/4');
   const [handoverBodyCheck, setHandoverBodyCheck] = useState('RAS');
 
-  // Champs ajout véhicule
+  // Champs ajout véhicule & Multi-photos
   const [newCarTitle, setNewCarTitle] = useState('');
   const [newCarPlate, setNewCarPlate] = useState('');
   const [newCarCategory, setNewCarCategory] = useState('SUV & 4x4');
@@ -48,6 +87,8 @@ export const LoueurAutoDashboard = () => {
   const [newCarPrice, setNewCarPrice] = useState(450);
   const [newCarDeposit, setNewCarDeposit] = useState(5000);
   const [newCarPhotoUrl, setNewCarPhotoUrl] = useState('');
+  const [newCarPhotos, setNewCarPhotos] = useState([]);
+  const [newCarFileNames, setNewCarFileNames] = useState('');
 
   // Tarifs & Cautions
   const [selectedVehicleForPricing, setSelectedVehicleForPricing] = useState('Dacia Duster 4x4');
@@ -62,6 +103,7 @@ export const LoueurAutoDashboard = () => {
     wifi_4g: { active: true, price: 50, unit: 'MAD / jour', label: 'Boîtier Wi-Fi 4G portable', desc: 'Internet illimité Maroc Telecom' },
   });
   const [pricingLoading, setPricingLoading] = useState(false);
+  const [loadingPricing, setLoadingPricing] = useState(false);
 
   // Calendrier & Maintenance
   const [selectedVehicleForCal, setSelectedVehicleForCal] = useState('Dacia Duster 4x4');
@@ -70,6 +112,7 @@ export const LoueurAutoDashboard = () => {
   const [maintEnd, setMaintEnd] = useState('2026-11-25');
   const [maintReason, setMaintReason] = useState('Vidange 40 000 km + plaquettes de frein');
   const [calendarDays, setCalendarDays] = useState([]);
+  const [loadingCalendar, setLoadingCalendar] = useState(false);
   const [calendarStatsText, setCalendarStatsText] = useState('12 jours en location · 15 jours disponibles · 3 jours maintenance');
   const [allowedHubs, setAllowedHubs] = useState({
     rak: true,
@@ -116,6 +159,7 @@ export const LoueurAutoDashboard = () => {
 
   const fetchCalendarData = async (carParam, isoMonth) => {
     try {
+      setLoadingCalendar(true);
       const carId = getSelectedCarId(carParam);
       const m = isoMonth || getIsoMonth(calMonth);
       const res = await dashboardApi.getAutoCalendar(carId, m);
@@ -129,6 +173,8 @@ export const LoueurAutoDashboard = () => {
       }
     } catch (e) {
       console.warn('Error fetching auto calendar:', e);
+    } finally {
+      setLoadingCalendar(false);
     }
   };
 
@@ -145,14 +191,15 @@ export const LoueurAutoDashboard = () => {
   };
 
   useEffect(() => {
-    if (selectedVehicleForCal) {
+    if (selectedVehicleForCal && (activeTab === 'availability' || activeTab === 'calendar')) {
       fetchCalendarData(selectedVehicleForCal, getIsoMonth(calMonth));
       fetchHubsData(selectedVehicleForCal);
     }
-  }, [selectedVehicleForCal, calMonth, vehicles]);
+  }, [selectedVehicleForCal, calMonth, activeTab]);
 
   const fetchPricingData = async (carParam) => {
     try {
+      setLoadingPricing(true);
       const carId = getSelectedCarId(carParam || selectedVehicleForPricing);
       const res = await dashboardApi.getAutoPricing(carId);
       if (res && res.success && res.pricing) {
@@ -175,14 +222,16 @@ export const LoueurAutoDashboard = () => {
       }
     } catch (e) {
       console.warn('Error fetching auto pricing:', e);
+    } finally {
+      setLoadingPricing(false);
     }
   };
 
   useEffect(() => {
-    if (selectedVehicleForPricing) {
+    if (selectedVehicleForPricing && activeTab === 'pricing') {
       fetchPricingData(selectedVehicleForPricing);
     }
-  }, [selectedVehicleForPricing, vehicles]);
+  }, [selectedVehicleForPricing, activeTab]);
 
   const handleToggleExtra = (key, active) => {
     setPricingExtras((prev) => ({
@@ -204,87 +253,269 @@ export const LoueurAutoDashboard = () => {
     }));
   };
 
-  // Paramètres Agence & RIB
-  const [agencyCompanyName, setAgencyCompanyName] = useState('Atlas Rent Car SARL');
-  const [agencyRcNumber, setAgencyRcNumber] = useState('RC 48210 / Marrakech — Agrément Min. Transport #7821');
-  const [agencyEmergencyPhone, setAgencyEmergencyPhone] = useState('+212 524 88 99 00');
-  const [agencyBankName, setAgencyBankName] = useState('Banque Populaire');
-  const [agencyRibHolder, setAgencyRibHolder] = useState('Atlas Rent Car SARL');
-  const [agencyRib, setAgencyRib] = useState('145 780 0009876543210987 88');
+  // Paramètres Agence & RIB (initialisés dynamiquement depuis MySQL sans fausses valeurs en dur)
+  const [agencyCompanyName, setAgencyCompanyName] = useState('');
+  const [agencyRcNumber, setAgencyRcNumber] = useState('');
+  const [agencyEmergencyPhone, setAgencyEmergencyPhone] = useState('');
+  const [agencyBankName, setAgencyBankName] = useState('Attijariwafa Bank');
+  const [agencyRibHolder, setAgencyRibHolder] = useState('');
+  const [agencyRib, setAgencyRib] = useState('');
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [isSavingAgency, setIsSavingAgency] = useState(false);
+  const [isSavingRib, setIsSavingRib] = useState(false);
 
   // Checklists Remises de clés & États des Lieux (Vue d'ensemble - chargées depuis MySQL)
   const [handovers, setHandovers] = useState([]);
+  const [loadingHandovers, setLoadingHandovers] = useState(false);
+  const [handoversLoaded, setHandoversLoaded] = useState(false);
+
+  // CRM
+  const [loadingCrm, setLoadingCrm] = useState(false);
+  const [crmLoaded, setCrmLoaded] = useState(false);
+
+  // Documents Réglementaires & Cartes Grises (Flotte active & Contrats locataires)
+  const [fleetDocsVehicles, setFleetDocsVehicles] = useState([]);
+  const [fleetDocsContracts, setFleetDocsContracts] = useState([]);
+  const [fleetDocsSummary, setFleetDocsSummary] = useState(null);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+
+  // Modal Upload Document Réglementaire
+  const [isUploadDocOpen, setIsUploadDocOpen] = useState(false);
+  const [uploadDocVehicleId, setUploadDocVehicleId] = useState('');
+  const [uploadDocType, setUploadDocType] = useState('assurance');
+  const [uploadDocProvider, setUploadDocProvider] = useState('AXA Assurances Maroc');
+  const [uploadDocPolicyNumber, setUploadDocPolicyNumber] = useState('');
+  const [uploadDocExpiry, setUploadDocExpiry] = useState('');
+  const [uploadDocFile, setUploadDocFile] = useState(null);
+  const [uploadDocNotes, setUploadDocNotes] = useState('');
+  const [isSubmittingDoc, setIsSubmittingDoc] = useState(false);
+  const [renewingVehicleId, setRenewingVehicleId] = useState(null);
+
+  // Récupération des paramètres agence & RIB
+  const fetchSettingsData = async () => {
+    try {
+      setLoadingSettings(true);
+      const res = await dashboardApi.getAutoSettings();
+      const val = res?.data || res;
+      const s = val?.settings || val;
+      if (s) {
+        setAutoSettings(s);
+        if (s.agency_name || s.company_name) setAgencyCompanyName(s.agency_name || s.company_name);
+        if (s.rc_and_license || s.rc_number) setAgencyRcNumber(s.rc_and_license || s.rc_number);
+        if (s.emergency_phone || s.phone) setAgencyEmergencyPhone(s.emergency_phone || s.phone);
+        if (s.bank_name) setAgencyBankName(s.bank_name);
+        if (s.account_holder) setAgencyRibHolder(s.account_holder);
+        if (s.rib) setAgencyRib(s.rib);
+        setSettingsLoaded(true);
+      }
+    } catch (e) {
+      console.warn('Error fetching settings:', e);
+    } finally {
+      setLoadingSettings(false);
+    }
+  };
+
+const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFilter) => {
+    try {
+      setLoadingCrm(true);
+      const [sumRes, drivRes, radRes, depRes] = await Promise.all([
+        dashboardApi.getFleetCrmSummary().catch((e) => { console.warn('CRM summary err:', e); return null; }),
+        dashboardApi.getFleetCrmDrivers({ search: searchParam, profile: segmentParam }).catch((e) => { console.warn('CRM drivers err:', e); return null; }),
+        dashboardApi.getFleetCrmRadars().catch((e) => { console.warn('CRM radars err:', e); return null; }),
+        dashboardApi.getFleetCrmDeposits().catch((e) => { console.warn('CRM deposits err:', e); return null; })
+      ]);
+
+      if (sumRes?.summary) {
+        setCrmSummary(sumRes.summary);
+      }
+      if (Array.isArray(drivRes?.drivers)) {
+        setCrmDrivers(drivRes.drivers);
+      } else if (Array.isArray(drivRes)) {
+        setCrmDrivers(drivRes);
+      }
+      if (Array.isArray(radRes?.radars)) {
+        setCrmRadars(radRes.radars);
+      }
+      if (Array.isArray(depRes?.deposits)) {
+        setCrmDeposits(depRes.deposits);
+      }
+      setCrmLoaded(true);
+    } catch (e) {
+      console.warn('Error fetching CRM data:', e);
+    } finally {
+      setLoadingCrm(false);
+    }
+  };
+
+  // Récupération des inspections & remises de clés
+  const fetchHandoversData = async () => {
+    try {
+      setLoadingHandovers(true);
+      const handRes = await dashboardApi.getAutoInspections();
+      const list = handRes?.inspections || handRes?.handovers;
+      if (Array.isArray(list) && list.length > 0) {
+        const mapped = list.map((ins) => ({
+          id: ins.id,
+          ref: ins.booking_reference || ('EDL-' + (900 + ins.id)),
+          reference: ins.booking_reference || ('EDL-' + (900 + ins.id)),
+          time: ins.scheduled_time || '10h30',
+          vehicle: ins.vehicle_title || 'Dacia Duster 4x4 · 12345-A-26',
+          model: ins.vehicle_title ? ins.vehicle_title.split('·')[0].trim() : 'Dacia Duster 4x4',
+          client: ins.client_name ? `${ins.client_name}${ins.client_phone ? ` (${ins.client_phone})` : ''}` : 'Marc Lefevre',
+          client_name: ins.client_name || 'Marc Lefevre',
+          phone: ins.client_phone || '+33 6 12 34 56 78',
+          location: ins.location || 'Aéroport Marrakech Menara (RAK) · Terminal 1',
+          type: ins.inspection_type ? (ins.inspection_type.toLowerCase() === 'retour' ? 'Retour' : 'Départ') : 'Départ',
+          badgeColor: ins.inspection_type && ins.inspection_type.toLowerCase() === 'retour' ? 'blue' : 'green',
+          actionText: 'Inspection',
+          km: (ins.mileage || 42500) + ' km',
+          fuel: ins.fuel_level || '8/8 (Plein)',
+          damages: ins.body_condition || '0 rayure signalée',
+          depositStatus: 'Bloquée CMI (5 000 MAD)',
+          status: ins.status || 'valide',
+        }));
+        setHandovers(mapped);
+        setHandoversList(mapped);
+        setHandoversLoaded(true);
+      }
+    } catch (e) {
+      console.warn('Error fetching handovers:', e);
+    } finally {
+      setLoadingHandovers(false);
+    }
+  };
 
   const fetchAutoData = async () => {
     try {
-      const [autoRes, handRes, settRes, crmRes] = await Promise.allSettled([
-        dashboardApi.getHostAutoDashboard(),
-        dashboardApi.getAutoInspections(),
-        dashboardApi.getAutoSettings(),
-        dashboardApi.getAutoCrm(),
-      ]);
-
-      if (autoRes.status === 'fulfilled' && autoRes.value) {
-        const res = autoRes.value;
-        if (Array.isArray(res.vehicles)) setVehicles(res.vehicles);
-        if (Array.isArray(res.bookings)) setBookings(res.bookings);
-        if (res.stats) setDbStats(res.stats);
-        if (Array.isArray(res.handovers) && res.handovers.length > 0) {
-          setHandoversList(res.handovers);
-          setHandovers(res.handovers);
+      setLoading(true);
+      const autoRes = await dashboardApi.getHostAutoDashboard();
+      if (autoRes) {
+        if (Array.isArray(autoRes.vehicles)) setVehicles(autoRes.vehicles);
+        if (Array.isArray(autoRes.bookings)) setBookings(autoRes.bookings);
+        if (autoRes.stats) setDbStats(autoRes.stats);
+        if (Array.isArray(autoRes.handovers) && autoRes.handovers.length > 0) {
+          setHandoversList(autoRes.handovers);
+          setHandovers(autoRes.handovers);
+          setHandoversLoaded(true);
         }
-      }
-
-      if (handRes.status === 'fulfilled' && handRes.value) {
-        const list = handRes.value.inspections || handRes.value.handovers;
-        if (Array.isArray(list) && list.length > 0) {
-          const mapped = list.map((ins) => ({
-            id: ins.id,
-            ref: ins.booking_reference || ('EDL-' + (900 + ins.id)),
-            reference: ins.booking_reference || ('EDL-' + (900 + ins.id)),
-            time: ins.scheduled_time || '10h30',
-            vehicle: ins.vehicle_title || 'Dacia Duster 4x4 · 12345-A-26',
-            model: ins.vehicle_title ? ins.vehicle_title.split('·')[0].trim() : 'Dacia Duster 4x4',
-            client: ins.client_name ? `${ins.client_name}${ins.client_phone ? ` (${ins.client_phone})` : ''}` : 'Marc Lefevre',
-            client_name: ins.client_name || 'Marc Lefevre',
-            phone: ins.client_phone || '+33 6 12 34 56 78',
-            location: ins.location || 'Aéroport Marrakech Menara (RAK) · Terminal 1',
-            type: ins.inspection_type ? (ins.inspection_type.toLowerCase() === 'retour' ? 'Retour' : 'Départ') : 'Départ',
-            badgeColor: ins.inspection_type && ins.inspection_type.toLowerCase() === 'retour' ? 'blue' : 'green',
-            actionText: 'Inspection',
-            km: (ins.mileage || 42500) + ' km',
-            fuel: ins.fuel_level || '8/8 (Plein)',
-            damages: ins.body_condition || '0 rayure signalée',
-            depositStatus: 'Bloquée CMI (5 000 MAD)',
-            status: ins.status || 'valide',
-          }));
-          setHandovers(mapped);
-          setHandoversList(mapped);
-        }
-      }
-
-      if (settRes.status === 'fulfilled' && settRes.value?.settings) {
-        const s = settRes.value.settings;
-        setAutoSettings(s);
-        if (s.company_name) setAgencyCompanyName(s.company_name);
-        if (s.rc_number) setAgencyRcNumber(s.rc_number);
-        if (s.bank_name) setAgencyBankName(s.bank_name);
-        if (s.rib) setAgencyRib(s.rib);
-      }
-
-      if (crmRes.status === 'fulfilled' && crmRes.value?.clients) {
-        setCrmDrivers(crmRes.value.clients);
       }
     } catch (err) {
-      console.warn('API Host Auto error:', err);
+      console.warn('API Host Auto dashboard error:', err);
     } finally {
       setLoading(false);
     }
+
+    // Pré-chargement des réglages sans bloquer la vue
+    fetchSettingsData();
   };
 
   useEffect(() => {
     fetchAutoData();
   }, []);
+
+  // Déclenchement à la demande selon l'onglet actif (Lazy-loading fluide)
+  useEffect(() => {
+    if (activeTab === 'settings' && !settingsLoaded) {
+      fetchSettingsData();
+    } else if (activeTab === 'crm' && !crmLoaded) {
+      fetchCrmData();
+    } else if (activeTab === 'handovers' && !handoversLoaded) {
+      fetchHandoversData();
+    } else if (activeTab === 'documents' && fleetDocsVehicles.length === 0) {
+      fetchFleetDocuments();
+    }
+  }, [activeTab]);
+
+  // Handlers Documents Réglementaires & Cartes Grises
+  const fetchFleetDocuments = async () => {
+    try {
+      setLoadingDocs(true);
+      const res = await dashboardApi.getFleetDocuments();
+      if (res && res.success) {
+        if (Array.isArray(res.vehicles)) setFleetDocsVehicles(res.vehicles);
+        if (Array.isArray(res.contracts)) setFleetDocsContracts(res.contracts);
+        if (res.summary) setFleetDocsSummary(res.summary);
+      }
+    } catch (err) {
+      console.error('Error fetching fleet documents:', err);
+    } finally {
+      setLoadingDocs(false);
+    }
+  };
+
+  const handleOpenUploadDoc = (vehicleId = '') => {
+    const defaultCarId = vehicleId || (vehicles[0]?.id || fleetDocsVehicles[0]?.vehicle_id || '');
+    setUploadDocVehicleId(defaultCarId);
+    setUploadDocType('assurance');
+    setUploadDocProvider('AXA Assurances Maroc');
+    setUploadDocPolicyNumber('');
+    const nextYear = new Date();
+    nextYear.setFullYear(nextYear.getFullYear() + 1);
+    setUploadDocExpiry(nextYear.toISOString().slice(0, 10));
+    setUploadDocFile(null);
+    setUploadDocNotes('');
+    setIsUploadDocOpen(true);
+  };
+
+  const handleUploadDocSubmit = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!uploadDocVehicleId) {
+      showToast('Veuillez sélectionner un véhicule de votre flotte.', 'error');
+      return;
+    }
+    setIsSubmittingDoc(true);
+    try {
+      const formData = new FormData();
+      formData.append('vehicle_id', uploadDocVehicleId);
+      formData.append('document_type', uploadDocType);
+      if (uploadDocProvider) formData.append('provider', uploadDocProvider);
+      if (uploadDocPolicyNumber) formData.append('policy_number', uploadDocPolicyNumber);
+      if (uploadDocExpiry) formData.append('expiry_date', uploadDocExpiry);
+      if (uploadDocNotes) formData.append('notes', uploadDocNotes);
+      if (uploadDocFile) formData.append('file', uploadDocFile);
+
+      const res = await dashboardApi.uploadFleetDocument(formData);
+      showToast(res?.message || 'Document réglementaire téléversé et validé avec succès en base MySQL !');
+      setIsUploadDocOpen(false);
+      await fetchFleetDocuments();
+    } catch (err) {
+      console.error('Error uploading document:', err);
+      const errMsg = err?.response?.data?.message || err?.message || 'Erreur lors du téléversement du document';
+      showToast(errMsg, 'error');
+    } finally {
+      setIsSubmittingDoc(false);
+    }
+  };
+
+  const handleRenewDoc = async (vehicleId, docType = 'assurance') => {
+    try {
+      setRenewingVehicleId(vehicleId);
+      const res = await dashboardApi.renewFleetDocument(vehicleId, {
+        document_type: docType,
+        provider: 'Sanlam Maroc',
+        duration_months: 12,
+      });
+      showToast(res?.message || 'Document de bord renouvelé pour 12 mois avec succès en base MySQL !');
+      await fetchFleetDocuments();
+    } catch (err) {
+      console.error('Error renewing document:', err);
+      const errMsg = err?.response?.data?.message || err?.message || 'Erreur lors du renouvellement';
+      showToast(errMsg, 'error');
+    } finally {
+      setRenewingVehicleId(null);
+    }
+  };
+
+  const handleViewVehiclePdf = (vehicleId) => {
+    const url = dashboardApi.getVehiclePdfUrl(vehicleId);
+    window.open(url, '_blank');
+  };
+
+  const handleDownloadContract = (contractId) => {
+    const url = dashboardApi.getContractDownloadUrl(contractId);
+    window.open(url, '_blank');
+  };
 
   // Handlers
   const handleOpenHandover = (vehicle, client, type, item) => {
@@ -426,29 +657,133 @@ export const LoueurAutoDashboard = () => {
     }
   };
 
+  // Handlers pour la sélection & gestion multi-photos du véhicule
+  const handleCarPhotoFilesChange = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    const names = files.map((f) => f.name).join(', ');
+    setNewCarFileNames(names);
+
+    files.forEach((file) => {
+      if (file.size > 5 * 1024 * 1024) {
+        showToast(`L'image ${file.name} dépasse 5 Mo. Veuillez choisir une image plus légère.`, 'error');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const dataUrl = event.target.result;
+        setNewCarPhotos((prev) => {
+          const isFirst = prev.length === 0;
+          return [
+            ...prev,
+            {
+              id: 'p-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
+              url: dataUrl,
+              name: file.name,
+              is_main: isFirst,
+            },
+          ];
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+
+    e.target.value = '';
+  };
+
+  const handleAddPhotoByUrl = () => {
+    const url = newCarPhotoUrl.trim();
+    if (!url) return;
+    setNewCarPhotos((prev) => {
+      const isFirst = prev.length === 0;
+      return [
+        ...prev,
+        {
+          id: 'p-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
+          url: url,
+          name: 'URL externe',
+          is_main: isFirst,
+        },
+      ];
+    });
+    setNewCarPhotoUrl('');
+  };
+
+  const handleSetMainPhoto = (photoId) => {
+    setNewCarPhotos((prev) =>
+      prev.map((p) => ({
+        ...p,
+        is_main: p.id === photoId,
+      }))
+    );
+  };
+
+  const handleRemovePhoto = (photoId) => {
+    setNewCarPhotos((prev) => {
+      const filtered = prev.filter((p) => p.id !== photoId);
+      if (filtered.length > 0 && !filtered.some((p) => p.is_main)) {
+        filtered[0].is_main = true;
+      }
+      return filtered;
+    });
+  };
+
+  const handleClearAllPhotos = () => {
+    setNewCarPhotos([]);
+    setNewCarFileNames('');
+    setNewCarPhotoUrl('');
+  };
+
   const handleAddVehicleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!newCarTitle.trim()) {
       showToast('Veuillez renseigner le modèle du véhicule.', 'error');
       return;
     }
+
+    // Récupérer la photo principale et la liste des photos sélectionnées
+    let primaryImage = '';
+    const formattedPhotos = newCarPhotos.map((p, idx) => ({
+      url: p.url,
+      title: `${newCarTitle.trim()} - Photo ${idx + 1}`,
+      caption: p.is_main ? 'Photo principale' : 'Photo galerie',
+      is_main: Boolean(p.is_main),
+    }));
+
+    const mainPhoto = newCarPhotos.find((p) => p.is_main) || newCarPhotos[0];
+    if (mainPhoto) {
+      primaryImage = mainPhoto.url;
+    } else if (newCarPhotoUrl.trim()) {
+      primaryImage = newCarPhotoUrl.trim();
+      formattedPhotos.push({
+        url: primaryImage,
+        title: `${newCarTitle.trim()} - Photo principale`,
+        caption: 'Photo principale',
+        is_main: true,
+      });
+    }
+
     try {
       const res = await dashboardApi.createAutoVehicle({
         title: newCarTitle.trim(),
         model: newCarTitle.trim(),
-        plate: newCarPlate.trim() || '58219-A-26',
+        plate: newCarPlate.trim() || ('58' + Math.floor(100 + Math.random() * 899) + '-A-26'),
         category: newCarCategory,
         transmission: newCarTransmission,
         fuel: newCarFuel,
         pricePerDay: Number(newCarPrice) || 450,
         deposit: Number(newCarDeposit) || 5000,
-        image: newCarPhotoUrl.trim() || 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80',
+        image: primaryImage || 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80',
+        photos: formattedPhotos.length > 0 ? formattedPhotos : undefined,
       });
       showToast(`Véhicule "${newCarTitle}" ajouté avec succès à votre flotte en base MySQL !`);
       setIsAddVehicleOpen(false);
       setNewCarTitle('');
       setNewCarPlate('');
       setNewCarPhotoUrl('');
+      setNewCarPhotos([]);
+      setNewCarFileNames('');
       const newCarObj = res?.car || res?.vehicle;
       if (newCarObj) {
         setVehicles((prev) => [newCarObj, ...prev.filter((v) => v.id !== newCarObj.id)]);
@@ -538,7 +873,6 @@ export const LoueurAutoDashboard = () => {
         })
       );
 
-      await fetchAutoData();
       await fetchPricingData(selectedVehicleForPricing);
     } catch (err) {
       console.error('Save pricing error', err);
@@ -566,109 +900,259 @@ export const LoueurAutoDashboard = () => {
     }
   };
 
-  const handleSaveSettings = async (e) => {
+  const handleSaveAgencySettings = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    try {
-      await dashboardApi.saveAutoSettings({
-        company_name: agencyCompanyName,
-        rc_number: agencyRcNumber,
-        phone: agencyEmergencyPhone,
-        bank_name: agencyBankName,
-        rib: agencyRib,
-      });
-      showToast("Paramètres de l'agence et coordonnées RIB enregistrés en base MySQL !");
-      await fetchAutoData();
-    } catch (err) {
-      console.error('Save settings error', err);
-      showToast("Erreur lors de l'enregistrement des paramètres", 'error');
+    if (!agencyCompanyName.trim()) {
+      showToast("La raison sociale de l'agence est obligatoire.", 'error');
+      return;
     }
-  };
-
-  const handleAddCrmDriver = async () => {
-    const name = window.prompt("Nom complet du conducteur / client :", "Youssef Tazi");
-    if (!name) return;
-    const phone = window.prompt("Numéro de téléphone WhatsApp :", "+212 6 61 23 45 67");
-    const cin = window.prompt("N° Permis ou Passeport :", "PERMIS-MA-88412");
-
-    try {
-      await dashboardApi.saveAutoCrm({
-        client_name: name,
-        client_phone: phone || '+212 6 00 00 00 00',
-        client_email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
-        cin_passport: cin || 'AA123456',
-        nationality: 'Marocaine',
-        notes: 'Conducteur enregistré via interface loueur',
-        vip: false,
-        total_spent: 3500,
-      });
-      showToast(`Fiche conducteur de ${name} enregistrée en base MySQL !`);
-      await fetchAutoData();
-    } catch (err) {
-      console.error('Save CRM error', err);
-      showToast("Erreur lors de l'enregistrement du conducteur", 'error');
+    if (!agencyRcNumber.trim()) {
+      showToast("Le N° Registre de Commerce (RC) & Agrément est obligatoire.", 'error');
+      return;
     }
-  };
-
-  const handleExportBookingsCSV = () => {
-    const rows = filteredBookings.map((b) => ({
-      Reference: b.reference || b.id,
-      Vehicule: b.model || '',
-      Conducteur: b.driver || '',
-      Prise_En_Charge: b.pickupLocation || '',
-      Dates: b.dates || '',
-      Montant_MAD: b.gross || b.gross_amount || 0,
-      Caution_MAD: b.depositCaptured || 0,
-      Statut: b.status || '',
-    }));
-
-    if (rows.length === 0) {
-      showToast('Aucune réservation à exporter.', 'error');
+    if (!agencyEmergencyPhone.trim()) {
+      showToast("Le numéro de téléphone d'urgence Flotte (24h/24) est obligatoire.", 'error');
       return;
     }
 
-    const headers = Object.keys(rows[0]).join(';');
-    const csvContent = [headers, ...rows.map((r) => Object.values(r).map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))].join('\r\n');
-    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `reservations-flotte-auto-${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast('Export CSV des réservations téléchargé avec succès !');
+    try {
+      setIsSavingAgency(true);
+      const res = await dashboardApi.updateFleetAgency({
+        agency_name: agencyCompanyName.trim(),
+        rc_and_license: agencyRcNumber.trim(),
+        emergency_phone: agencyEmergencyPhone.trim(),
+      });
+      showToast(res?.message || "Informations de l'agence enregistrées avec succès en base MySQL !");
+      const updatedAgency = res?.agency || res?.data?.agency || res;
+      if (updatedAgency) {
+        const nameVal = updatedAgency.agency_name || updatedAgency.company_name || agencyCompanyName;
+        const rcVal = updatedAgency.rc_and_license || updatedAgency.rc_number || agencyRcNumber;
+        const phoneVal = updatedAgency.emergency_phone || updatedAgency.phone || agencyEmergencyPhone;
+        setAgencyCompanyName(nameVal);
+        setAgencyRcNumber(rcVal);
+        setAgencyEmergencyPhone(phoneVal);
+        setAutoSettings((prev) => ({
+          ...(prev || {}),
+          agency_name: nameVal,
+          company_name: nameVal,
+          rc_and_license: rcVal,
+          rc_number: rcVal,
+          emergency_phone: phoneVal,
+        }));
+      }
+    } catch (err) {
+      console.error('Save agency settings error', err);
+      const errMsg = err?.response?.data?.message || err?.message || "Erreur lors de l'enregistrement de l'identité de l'agence.";
+      showToast(errMsg, 'error');
+    } finally {
+      setIsSavingAgency(false);
+    }
+  };
+
+  const handleSaveBankAccountSettings = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const clean = agencyRib.replace(/[^0-9]/g, '');
+    if (clean.length !== 24) {
+      showToast(`Le RIB bancaire marocain doit comporter exactement 24 chiffres (actuel : ${clean.length} chiffres).`, 'error');
+      return;
+    }
+    if (!agencyBankName.trim()) {
+      showToast("Veuillez sélectionner la banque partenaire.", 'error');
+      return;
+    }
+    if (!agencyRibHolder.trim()) {
+      showToast("Le titulaire du compte séquestre est obligatoire.", 'error');
+      return;
+    }
+
+    try {
+      setIsSavingRib(true);
+      const res = await dashboardApi.updateFleetBankAccount({
+        bank_name: agencyBankName.trim(),
+        account_holder: agencyRibHolder.trim(),
+        rib: agencyRib.trim(),
+      });
+      showToast(res?.message || "Coordonnées bancaires séquestre CMI enregistrées avec succès en base MySQL !");
+      const updatedBank = res?.bank_account || res?.data?.bank_account;
+      if (updatedBank) {
+        const bName = updatedBank.bank_name || agencyBankName;
+        const bHolder = updatedBank.account_holder || agencyRibHolder;
+        const bRib = updatedBank.rib || agencyRib;
+        setAgencyBankName(bName);
+        setAgencyRibHolder(bHolder);
+        setAgencyRib(bRib);
+        setAutoSettings((prev) => ({
+          ...(prev || {}),
+          bank_name: bName,
+          account_holder: bHolder,
+          rib: bRib,
+        }));
+      } else if (res?.rib) {
+        setAgencyRib(res.rib);
+        setAutoSettings((prev) => ({
+          ...(prev || {}),
+          rib: res.rib,
+        }));
+      }
+    } catch (err) {
+      console.error('Save bank account error', err);
+      const errMsg = err?.response?.data?.message || err?.message || "Erreur lors de l'enregistrement du compte bancaire.";
+      showToast(errMsg, 'error');
+    } finally {
+      setIsSavingRib(false);
+    }
+  };
+
+  const handleSaveSettings = async (e) => {
+    await handleSaveAgencySettings(e);
+  };
+
+  const handleOpenAddDriver = () => {
+    setNewDriverData({
+      client_name: '',
+      client_phone: '+212 6 ',
+      client_email: '',
+      cin_passport: '',
+      nationality: 'Marocaine',
+      preferred_car: vehicles.length > 0 ? vehicles[0].title : 'Dacia Duster 4x4',
+      segment: 'verified',
+      vip: false,
+      notes: 'Conducteur vérifié Tiki Guard'
+    });
+    setIsAddDriverOpen(true);
+  };
+
+  const handleAddCrmDriver = handleOpenAddDriver;
+
+  const handleSubmitAddDriver = async (e) => {
+    e.preventDefault();
+    if (!newDriverData.client_name || !newDriverData.client_phone) {
+      showToast('Veuillez renseigner le nom et le téléphone du conducteur.', 'error');
+      return;
+    }
+    try {
+      await dashboardApi.createFleetCrmDriver(newDriverData);
+      showToast('Conducteur ' + newDriverData.client_name + ' enregistré avec succès !');
+      setIsAddDriverOpen(false);
+      await fetchCrmData();
+    } catch (err) {
+      console.error('Save driver error:', err);
+      showToast(err?.response?.data?.message || "Erreur lors de l'enregistrement du conducteur.", 'error');
+    }
+  };
+
+  const handleOpenAddRadar = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const formattedNow = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+    const randNum = Math.floor(100000 + Math.random() * 900000);
+    const randContract = 'BK-CAR-' + Math.floor(700 + Math.random() * 200);
+
+    setNewRadarData({
+      ticket_number: 'PV-NARSA-' + randNum,
+      flash_datetime: formattedNow,
+      location: 'Autoroute A1 (Casa → Rabat PK 42) · 138 km/h',
+      amount: 300,
+      vehicle_title: vehicles.length > 0 ? vehicles[0].title : 'Renault Clio 5',
+      registration_plate: vehicles.length > 0 ? vehicles[0].plate : '73412-A-26',
+      driver_name: crmDrivers.length > 0 ? crmDrivers[0].client_name : 'Sarah Benjelloun',
+      driver_phone: crmDrivers.length > 0 ? crmDrivers[0].client_phone : '+212 6 70 89 12 34',
+      contract_ref: randContract,
+      notes: 'Excès de vitesse relevé par radar fixe NARSA'
+    });
+    setIsAddRadarOpen(true);
+  };
+
+  const handleSubmitAddRadar = async (e) => {
+    e.preventDefault();
+    if (!newRadarData.ticket_number || !newRadarData.driver_name) {
+      showToast('Veuillez renseigner le N° de PV et le conducteur.', 'error');
+      return;
+    }
+    try {
+      await dashboardApi.createFleetCrmRadar(newRadarData);
+      showToast('PV ' + newRadarData.ticket_number + ' enregistré avec succès !');
+      setIsAddRadarOpen(false);
+      await fetchCrmData();
+    } catch (err) {
+      console.error('Save radar error:', err);
+      showToast(err?.response?.data?.message || "Erreur lors de l'enregistrement du PV.", 'error');
+    }
+  };
+
+  const handleImputeRadar = async (ticketId) => {
+    if (!window.confirm("Confirmez-vous l'imputation de cette amende NARSA au conducteur ? Le montant sera prélevé de la caution CMI.")) {
+      return;
+    }
+    try {
+      setImputingRadarId(ticketId);
+      const res = await dashboardApi.imputeFleetCrmRadar(ticketId);
+      showToast(res?.message || "PV NARSA imputé et réglé avec succès sur la caution CMI !");
+      await fetchCrmData();
+    } catch (err) {
+      console.error('Impute radar error:', err);
+      showToast(err?.response?.data?.message || "Erreur lors de l'imputation du PV.", 'error');
+    } finally {
+      setImputingRadarId(null);
+    }
+  };
+
+  const handleViewRadarReceipt = (ticketId) => {
+    const url = dashboardApi.getFleetCrmRadarReceiptUrl(ticketId);
+    window.open(url, '_blank');
+  };
+
+  const handleOpenDriver360 = async (driverId) => {
+    try {
+      setLoadingDriver360(true);
+      const res = await dashboardApi.getFleetCrmDriverProfile(driverId);
+      if (res?.driver) {
+        setDriver360ModalData(res);
+      } else {
+        const found = crmDrivers.find(d => d.id === driverId);
+        setDriver360ModalData({ driver: found, rentals: [], tickets: [], summary: {} });
+      }
+    } catch (err) {
+      console.error('Fetch driver 360 error:', err);
+      const found = crmDrivers.find(d => d.id === driverId);
+      if (found) {
+        setDriver360ModalData({ driver: found, rentals: [], tickets: [], summary: {} });
+      } else {
+        showToast("Impossible de charger la fiche 360°", "error");
+      }
+    } finally {
+      setLoadingDriver360(false);
+    }
+  };
+
+  const handleOpenCmiDetails = async (contractRef) => {
+    try {
+      setLoadingCmiDetail(true);
+      const res = await dashboardApi.getFleetCrmDepositDetails(contractRef);
+      if (res?.deposit) {
+        setCmiDetailModalData(res.deposit);
+      } else {
+        const found = crmDeposits.find(d => d.contract_ref === contractRef);
+        setCmiDetailModalData(found || { contract_ref: contractRef });
+      }
+    } catch (err) {
+      console.error('Fetch CMI detail error:', err);
+      const found = crmDeposits.find(d => d.contract_ref === contractRef);
+      setCmiDetailModalData(found || { contract_ref: contractRef });
+    } finally {
+      setLoadingCmiDetail(false);
+    }
+  };
+
+  const handleViewReleaseCert = (contractRef) => {
+    const url = dashboardApi.getFleetCrmReleaseCertUrl(contractRef);
+    window.open(url, '_blank');
   };
 
   const handleExportCrmCSV = () => {
-    const srcList = crmDrivers.length > 0 ? crmDrivers : [
-      { client_name: 'Marc Lefevre', client_phone: '+33 6 12 34 56 78', cin_passport: 'CH-890214', nationality: 'Suisse', vip: 1, total_spent: 32400 },
-      { client_name: 'Lucas Petit', client_phone: '+33 6 99 88 77 66', cin_passport: 'FR-992144', nationality: 'Française', vip: 0, total_spent: 8500 },
-      { client_name: 'Tariq Al-Mansoor', client_phone: '+971 50 123 4567', cin_passport: 'UAE-55120', nationality: 'Émiratie', vip: 1, total_spent: 46000 },
-      { client_name: 'Sarah Benjelloun', client_phone: '+212 6 70 89 12 34', cin_passport: 'MA-78192', nationality: 'Marocaine', vip: 0, total_spent: 14200 },
-    ];
-
-    const rows = srcList.map((c) => ({
-      Conducteur: c.client_name,
-      Telephone: c.client_phone,
-      Email: c.client_email || '',
-      Permis_CIN: c.cin_passport,
-      Nationalite: c.nationality,
-      VIP: c.vip ? 'Oui' : 'Non',
-      LTV_MAD: c.total_spent || 0,
-      Notes: c.notes || '',
-    }));
-
-    const headers = Object.keys(rows[0]).join(';');
-    const csvContent = [headers, ...rows.map((r) => Object.values(r).map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))].join('\r\n');
-    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `conducteurs-crm-atlas-${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast('Export CSV CRM téléchargé avec succès !');
+    const url = dashboardApi.getFleetCrmExportCsvUrl();
+    window.open(url, '_blank');
+    showToast("Export CSV des conducteurs & cautions en cours de téléchargement...");
   };
 
   const filteredVehicles = vehicles.filter((v) => {
@@ -703,24 +1187,22 @@ export const LoueurAutoDashboard = () => {
     return true;
   });
 
-  const filteredCrmDrivers = (crmDrivers.length > 0 ? crmDrivers : [
-    { client_name: 'Marc Lefevre', client_phone: '+33 6 12 34 56 78', cin_passport: 'CH-890214', nationality: 'Suisse', vip: true, total_spent: 32400, notes: 'Conducteur VIP · 0 sinistre · 12 ans de permis', segment: 'vip' },
-    { client_name: 'Lucas Petit', client_phone: '+33 6 99 88 77 66', cin_passport: 'FR-992144', nationality: 'Française', vip: false, total_spent: 8500, notes: 'Permis B vérifié · Caution CMI autorisée sans incident', segment: 'verified' },
-    { client_name: 'Tariq Al-Mansoor', client_phone: '+971 50 123 4567', cin_passport: 'UAE-55120', nationality: 'Émiratie', vip: true, total_spent: 46000, notes: 'Permis international validé · Client Prestige SUV & 4x4', segment: 'vip' },
-    { client_name: 'Sarah Benjelloun', client_phone: '+212 6 70 89 12 34', cin_passport: 'MA-78192', nationality: 'Marocaine', vip: false, total_spent: 14200, notes: '1 avis radar NARSA (300 MAD retenus sur pré-autorisation CMI)', segment: 'ticket' },
-  ]).filter((c) => {
-    if (crmSegmentFilter !== 'all') {
-      if (crmSegmentFilter === 'vip' && !c.vip) return false;
-      if (crmSegmentFilter === 'ticket' && !(c.notes || '').toLowerCase().includes('radar') && !(c.notes || '').toLowerCase().includes('pv')) return false;
-    }
-    if (crmSearch.trim()) {
-      const q = crmSearch.toLowerCase();
-      const name = (c.client_name || '').toLowerCase();
-      const cin = (c.cin_passport || '').toLowerCase();
-      const phone = (c.client_phone || '').toLowerCase();
-      if (!name.includes(q) && !cin.includes(q) && !phone.includes(q)) return false;
-    }
-    return true;
+  const filteredCrmDrivers = (crmDrivers || []).filter((c) => {
+    const s = crmSearch.trim().toLowerCase();
+    const matchSearch =
+      !s ||
+      (c.client_name && c.client_name.toLowerCase().includes(s)) ||
+      (c.client_phone && c.client_phone.includes(s)) ||
+      (c.cin_passport && c.cin_passport.toLowerCase().includes(s)) ||
+      (c.preferred_car && c.preferred_car.toLowerCase().includes(s));
+
+    let matchSegment = true;
+    if (crmSegmentFilter === 'vip') matchSegment = Boolean(c.vip || c.segment === 'vip');
+    else if (crmSegmentFilter === 'verified') matchSegment = c.segment === 'verified';
+    else if (crmSegmentFilter === 'ticket') matchSegment = c.segment === 'ticket' || (c.notes && c.notes.toLowerCase().includes('radar'));
+    else if (crmSegmentFilter === 'blacklist') matchSegment = c.segment === 'blacklist';
+
+    return matchSearch && matchSegment;
   });
 
   const handleSendDriverMessage = () => {
@@ -1037,8 +1519,17 @@ export const LoueurAutoDashboard = () => {
                         <circle cx="16.5" cy="17.5" r="2.5"></circle>
                       </svg>
                     </div>
-                    <div className="dash-card-val" id="carKpiFleet">{vehicles.length} véhicules</div>
-                    <div className="dash-card-lbl">{dbStats?.rented_vehicles ?? 0} en location · {dbStats?.utilization_rate || "0%"} rotation</div>
+                    {loading || !dbStats ? (
+                      <div className="animate-pulse" style={{ width: '100%' }}>
+                        <div style={{ height: '22px', background: '#e2e8f0', borderRadius: '6px', width: '65%', margin: '4px 0 6px' }} />
+                        <div style={{ height: '14px', background: '#f1f5f9', borderRadius: '4px', width: '85%' }} />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="dash-card-val" id="carKpiFleet">{vehicles.length} véhicules</div>
+                        <div className="dash-card-lbl">{dbStats?.rented_vehicles ?? 0} en location · {dbStats?.utilization_rate || "0%"} rotation</div>
+                      </>
+                    )}
                   </div>
 
                   <div className="dash-overview-card">
@@ -1049,8 +1540,17 @@ export const LoueurAutoDashboard = () => {
                         <path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"></path>
                       </svg>
                     </div>
-                    <div className="dash-card-val" id="carKpiRevenue">{dbStats?.total_revenue || "0 MAD"}</div>
-                    <div className="dash-card-lbl">Revenus nets ({dbStats?.net_fleet || "0 MAD"})</div>
+                    {loading || !dbStats ? (
+                      <div className="animate-pulse" style={{ width: '100%' }}>
+                        <div style={{ height: '22px', background: '#e2e8f0', borderRadius: '6px', width: '65%', margin: '4px 0 6px' }} />
+                        <div style={{ height: '14px', background: '#f1f5f9', borderRadius: '4px', width: '85%' }} />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="dash-card-val" id="carKpiRevenue">{dbStats?.total_revenue || "0 MAD"}</div>
+                        <div className="dash-card-lbl">Revenus nets ({dbStats?.net_fleet || "0 MAD"})</div>
+                      </>
+                    )}
                   </div>
 
                   <div className="dash-overview-card">
@@ -1060,8 +1560,17 @@ export const LoueurAutoDashboard = () => {
                         <path d="M10.5 12.5L21 2l2 2-2 2-2-2-2 2-2-2-4.5 4.5"></path>
                       </svg>
                     </div>
-                    <div className="dash-card-val" id="carKpiHandovers">{handovers.length} opérations</div>
-                    <div className="dash-card-lbl">{handovers.filter(h => String(h.type || '').toLowerCase().includes('départ') || String(h.type || '').toLowerCase().includes('depart')).length} départs & {handovers.filter(h => String(h.type || '').toLowerCase().includes('retour')).length} retours</div>
+                    {loading || !dbStats ? (
+                      <div className="animate-pulse" style={{ width: '100%' }}>
+                        <div style={{ height: '22px', background: '#e2e8f0', borderRadius: '6px', width: '65%', margin: '4px 0 6px' }} />
+                        <div style={{ height: '14px', background: '#f1f5f9', borderRadius: '4px', width: '85%' }} />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="dash-card-val" id="carKpiHandovers">{handovers.length} opérations</div>
+                        <div className="dash-card-lbl">{handovers.filter(h => String(h.type || '').toLowerCase().includes('départ') || String(h.type || '').toLowerCase().includes('depart')).length} départs & {handovers.filter(h => String(h.type || '').toLowerCase().includes('retour')).length} retours</div>
+                      </>
+                    )}
                   </div>
 
                   <div className="dash-overview-card">
@@ -1071,8 +1580,17 @@ export const LoueurAutoDashboard = () => {
                         <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                       </svg>
                     </div>
-                    <div className="dash-card-val" id="carKpiDeposits">{dbStats?.cautions_total || "0 MAD"}</div>
-                    <div className="dash-card-lbl">Cautions sous séquestre CMI</div>
+                    {loading || !dbStats ? (
+                      <div className="animate-pulse" style={{ width: '100%' }}>
+                        <div style={{ height: '22px', background: '#e2e8f0', borderRadius: '6px', width: '65%', margin: '4px 0 6px' }} />
+                        <div style={{ height: '14px', background: '#f1f5f9', borderRadius: '4px', width: '85%' }} />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="dash-card-val" id="carKpiDeposits">{dbStats?.cautions_total || "0 MAD"}</div>
+                        <div className="dash-card-lbl">Cautions sous séquestre CMI</div>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1084,19 +1602,25 @@ export const LoueurAutoDashboard = () => {
                     <h3 className="dash-box-title">Locations des 6 derniers mois (MAD)</h3>
                     
                     <div className="dash-barchart-container">
+                      {loading || !dbStats ? (
+                        <div className="barchart-bars-row animate-pulse">
+                          {[1, 2, 3, 4, 5, 6].map((i) => (
+                            <div key={`skel-bar-${i}`} className="barchart-col" style={{ alignItems: 'center' }}>
+                              <div style={{ height: '12px', width: '32px', background: '#cbd5e1', borderRadius: '4px', marginBottom: '8px' }} />
+                              <div className="barchart-bar-track" style={{ height: '140px', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+                                <div style={{ width: '28px', height: `${30 + i * 16}px`, background: '#e2e8f0', borderRadius: '6px' }} />
+                              </div>
+                              <div style={{ height: '12px', width: '28px', background: '#e2e8f0', borderRadius: '4px', marginTop: '8px' }} />
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
                       <div className="barchart-bars-row">
                         {(Array.isArray(dbStats?.monthly_revenue)
                           ? dbStats.monthly_revenue
                           : (dbStats?.monthly_revenue && typeof dbStats.monthly_revenue === 'object')
                           ? Object.values(dbStats.monthly_revenue)
-                          : [
-                              { month: 'Juin', label: '48 500', height: 52 },
-                              { month: 'Juil.', label: '64 200', height: 68 },
-                              { month: 'Août', label: '98 400', height: 125 },
-                              { month: 'Sept.', label: '79 100', height: 85 },
-                              { month: 'Oct.', label: '72 800', height: 76 },
-                              { month: 'Nov.', label: '152 079', height: 135, current: true }
-                            ]
+                          : []
                         ).map((bar, bIdx) => {
                           const mName = bar.month || bar.label || '';
                           const isNov = Boolean(bar.current || mName.toLowerCase().includes('nov'));
@@ -1123,6 +1647,7 @@ export const LoueurAutoDashboard = () => {
                           );
                         })}
                       </div>
+                      )}
                     </div>
                   </div>
 
@@ -1227,7 +1752,7 @@ export const LoueurAutoDashboard = () => {
                 className="dash-search-input"
                 id="carSearchVehicles"
                 placeholder="Rechercher marque, modèle, immatriculation..."
-                value={vehicleSearch}
+                value={vehicleSearch ?? ''}
                 onChange={(e) => setVehicleSearch(e.target.value)}
               />
               <select
@@ -1313,9 +1838,10 @@ export const LoueurAutoDashboard = () => {
                         <td className="font-bold">
                           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
                             <img
-                              src={v.image || "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=120&q=80"}
+                              src={getCarMainImage(v)}
                               alt={v.model}
                               style={{ width: "54px", height: "38px", borderRadius: "8px", objectFit: "cover", border: "1px solid #e2e8f0" }}
+                              onError={handleCarImageError}
                             />
                             <div>
                               <div>{v.model}</div>
@@ -1716,7 +2242,7 @@ export const LoueurAutoDashboard = () => {
                         <input
                           type="date"
                           id="carMaintStart"
-                          value={maintStart}
+                          value={maintStart ?? ''}
                           onChange={(e) => setMaintStart(e.target.value)}
                           style={{
                             width: '100%',
@@ -1736,7 +2262,7 @@ export const LoueurAutoDashboard = () => {
                         <input
                           type="date"
                           id="carMaintEnd"
-                          value={maintEnd}
+                          value={maintEnd ?? ''}
                           onChange={(e) => setMaintEnd(e.target.value)}
                           style={{
                             width: '100%',
@@ -1759,7 +2285,7 @@ export const LoueurAutoDashboard = () => {
                         type="text"
                         id="carMaintReason"
                         placeholder="Ex: Vidange 40 000 km + plaquettes de frein"
-                        value={maintReason}
+                        value={maintReason ?? ''}
                         onChange={(e) => setMaintReason(e.target.value)}
                         style={{
                           width: '100%',
@@ -1867,7 +2393,7 @@ export const LoueurAutoDashboard = () => {
                   <input
                     type="number"
                     id="carInputPrice"
-                    value={pricingDailyRate}
+                    value={pricingDailyRate ?? 450}
                     onChange={(e) => setPricingDailyRate(e.target.value)}
                     min="150"
                     style={{ flex: '1', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '1.1rem', fontWeight: '800', color: '#0284c7' }}
@@ -1882,7 +2408,7 @@ export const LoueurAutoDashboard = () => {
                   <input
                     type="number"
                     id="carInputDeposit"
-                    value={pricingDeposit}
+                    value={pricingDeposit ?? 5000}
                     onChange={(e) => setPricingDeposit(e.target.value)}
                     min="2000"
                     step="500"
@@ -1922,7 +2448,7 @@ export const LoueurAutoDashboard = () => {
                       type="number"
                       min="0"
                       max="50"
-                      value={pricingDiscount7}
+                      value={pricingDiscount7 ?? 10}
                       onChange={(e) => setPricingDiscount7(e.target.value)}
                       style={{
                         width: '52px',
@@ -1948,7 +2474,7 @@ export const LoueurAutoDashboard = () => {
                       type="number"
                       min="0"
                       max="60"
-                      value={pricingDiscount14}
+                      value={pricingDiscount14 ?? 20}
                       onChange={(e) => setPricingDiscount14(e.target.value)}
                       style={{
                         width: '52px',
@@ -2124,8 +2650,8 @@ export const LoueurAutoDashboard = () => {
               <div style={{ 'display': 'flex', 'flexDirection': 'column', 'gap': '14px' }}>
                 <div>
                   <label style={{ 'fontSize': '0.8rem', 'fontWeight': '700', 'color': 'var(--gray-700)', 'display': 'block', 'marginBottom': '4px' }}>Âge minimum du conducteur principal</label>
-                  <select style={{ 'width': '100%', 'border': '1px solid #cbd5e1', 'borderRadius': '10px', 'padding': '10px', 'fontSize': '0.88rem' }}>
-                    <option value="21" selected>21 ans révolus (Catégorie Économique & Compacte)</option>
+                  <select defaultValue="21" style={{ 'width': '100%', 'border': '1px solid #cbd5e1', 'borderRadius': '10px', 'padding': '10px', 'fontSize': '0.88rem' }}>
+                    <option value="21">21 ans révolus (Catégorie Économique & Compacte)</option>
                     <option value="23">23 ans révolus</option>
                     <option value="25">25 ans révolus (SUV & Prestige)</option>
                   </select>
@@ -2133,9 +2659,9 @@ export const LoueurAutoDashboard = () => {
 
                 <div>
                   <label style={{ 'fontSize': '0.8rem', 'fontWeight': '700', 'color': 'var(--gray-700)', 'display': 'block', 'marginBottom': '4px' }}>Ancienneté du permis de conduire</label>
-                  <select style={{ 'width': '100%', 'border': '1px solid #cbd5e1', 'borderRadius': '10px', 'padding': '10px', 'fontSize': '0.88rem' }}>
+                  <select defaultValue="2" style={{ 'width': '100%', 'border': '1px solid #cbd5e1', 'borderRadius': '10px', 'padding': '10px', 'fontSize': '0.88rem' }}>
                     <option value="1">1 an minimum</option>
-                    <option value="2" selected>2 ans minimum (Recommandé Tiki)</option>
+                    <option value="2">2 ans minimum (Recommandé Tiki)</option>
                     <option value="3">3 ans minimum</option>
                   </select>
                 </div>
@@ -2195,17 +2721,50 @@ export const LoueurAutoDashboard = () => {
           
           <div className="dash-toolbar-row">
             <div>
-              <h2 style={{ 'fontSize': '1.35rem', 'fontWeight': '800', 'color': '#0f172a' }}>Documents de Bord & Conformité Conducteurs</h2>
-              <p style={{ 'fontSize': '0.85rem', 'color': 'var(--gray-500)' }}>Suivez la validité des cartes grises, assurances de la flotte et permis de conduire des clients.</p>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a' }}>Documents de Bord & Conformité Conducteurs</h2>
+              <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)' }}>Suivez la validité des cartes grises, assurances de la flotte et permis de conduire des clients.</p>
+              {fleetDocsSummary && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                  <span className="badge-status-pill green">✓ {fleetDocsSummary.compliant_vehicles} véhicules conformes</span>
+                  {fleetDocsSummary.expiring_soon_count > 0 && (
+                    <span className="badge-status-pill orange">⚠ {fleetDocsSummary.expiring_soon_count} échéance{fleetDocsSummary.expiring_soon_count > 1 ? 's' : ''} sous 30 jours</span>
+                  )}
+                  <span className="badge-status-pill blue">📄 {fleetDocsSummary.total_contracts} contrats signés électroniquement</span>
+                </div>
+              )}
             </div>
-            <button className="btn-dash-add-primary" onClick={() => showToast("Téléversement du document réglementaire...")} style={{ 'background': '#0284c7' }}>+ Téléverser un document</button>
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                className="btn-table-cancel"
+                onClick={fetchFleetDocuments}
+                disabled={loadingDocs}
+                style={{ background: '#fff', borderColor: '#cbd5e1', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className={loadingDocs ? 'spin' : ''}>
+                  <path d="M23 4v6h-6"></path>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <span>{loadingDocs ? 'Actualisation...' : 'Rafraîchir'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn-dash-add-primary"
+                onClick={() => handleOpenUploadDoc()}
+                style={{ background: '#0284c7' }}
+              >
+                + Téléverser un document
+              </button>
+            </div>
           </div>
 
-          <div style={{ 'display': 'flex', 'flexDirection': 'column', 'gap': '24px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             
-            {/*  Tableau Documents Véhicules  */}
+            {/* Tableau Documents Véhicules */}
             <div className="dash-table-card overflow-hidden">
-              <h3 className="dash-box-title" style={{ 'marginBottom': '14px' }}>Documents de bord des véhicules (Flotte active)</h3>
+              <h3 className="dash-box-title" style={{ marginBottom: '14px' }}>
+                Documents de bord des véhicules (Flotte active · {fleetDocsVehicles.length} véhicules)
+              </h3>
               <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
                 <table className="dash-table w-full min-w-max border-collapse text-left" style={{ width: "100%", minWidth: "1050px", borderCollapse: "collapse" }}>
                   <thead>
@@ -2216,54 +2775,81 @@ export const LoueurAutoDashboard = () => {
                       <th>Assurance Tous Risques</th>
                       <th>Visite Technique</th>
                       <th>Vignette 2026</th>
-                      <th style={{ 'textAlign': 'right' }}>Action</th>
+                      <th style={{ textAlign: 'right' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td className="font-bold">Dacia Duster 4x4</td>
-                      <td>28412-A-26</td>
-                      <td><span className="badge-status-pill green">Conforme</span></td>
-                      <td><span className="badge-status-pill green">AXA · Expire 15/06/27</span></td>
-                      <td><span className="badge-status-pill green">Valide (20/03/27)</span></td>
-                      <td><span className="badge-status-pill green">Payée</span></td>
-                      <td style={{ 'textAlign': 'right' }}><button className="btn-table-cancel" onClick={() => showToast("Aperçu du document Duster-Papiers.pdf")}>Voir PDF</button></td>
-                    </tr>
-                    <tr>
-                      <td className="font-bold">Mercedes-Benz Classe S</td>
-                      <td>19820-B-01</td>
-                      <td><span className="badge-status-pill green">Conforme</span></td>
-                      <td><span className="badge-status-pill green">Sanlam · Expire 12/09/27</span></td>
-                      <td><span className="badge-status-pill green">Valide (10/05/27)</span></td>
-                      <td><span className="badge-status-pill green">Payée</span></td>
-                      <td style={{ 'textAlign': 'right' }}><button className="btn-table-cancel" onClick={() => showToast("Aperçu du document Mercedes-Papiers.pdf")}>Voir PDF</button></td>
-                    </tr>
-                    <tr>
-                      <td className="font-bold">Toyota Land Cruiser 300</td>
-                      <td>40129-A-26</td>
-                      <td><span className="badge-status-pill green">Conforme</span></td>
-                      <td><span className="badge-status-pill green">RMA · Expire 04/05/27</span></td>
-                      <td><span className="badge-status-pill green">Valide (18/08/27)</span></td>
-                      <td><span className="badge-status-pill green">Payée</span></td>
-                      <td style={{ 'textAlign': 'right' }}><button className="btn-table-cancel" onClick={() => showToast("Aperçu du document Toyota-Papiers.pdf")}>Voir PDF</button></td>
-                    </tr>
-                    <tr>
-                      <td className="font-bold">Range Rover Sport P400</td>
-                      <td>52109-B-01</td>
-                      <td><span className="badge-status-pill green">Conforme</span></td>
-                      <td><span className="badge-status-pill orange">Expire dans 20 jours</span></td>
-                      <td><span className="badge-status-pill green">Valide</span></td>
-                      <td><span className="badge-status-pill green">Payée</span></td>
-                      <td style={{ 'textAlign': 'right' }}><button className="btn-table-cancel" onClick={() => showToast("Aperçu du document Range-Papiers.pdf")}>Renouveler</button></td>
-                    </tr>
+                    {fleetDocsVehicles && fleetDocsVehicles.length > 0 ? (
+                      fleetDocsVehicles.map((v) => (
+                        <tr key={v.vehicle_id}>
+                          <td className="font-bold">{v.label}</td>
+                          <td>
+                            <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#0284c7' }}>
+                              {v.plate_number}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`badge-status-pill ${v.registration_status === 'Conforme' ? 'green' : 'orange'}`}>
+                              {v.registration_status}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`badge-status-pill ${v.insurance?.badge || 'green'}`}>
+                              {v.insurance?.status}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`badge-status-pill ${v.technical_inspection?.badge || 'green'}`}>
+                              {v.technical_inspection?.status}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`badge-status-pill ${v.vignette_status === 'Payée' ? 'green' : 'orange'}`}>
+                              {v.vignette_status} ({v.vignette_year || 2026})
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                              {v.can_renew && (
+                                <button
+                                  type="button"
+                                  className="btn-table-cancel"
+                                  onClick={() => handleRenewDoc(v.vehicle_id)}
+                                  disabled={renewingVehicleId === v.vehicle_id}
+                                  style={{ color: '#ea580c', borderColor: '#fdba74', fontWeight: 700 }}
+                                >
+                                  {renewingVehicleId === v.vehicle_id ? 'Renouvellement...' : 'Renouveler'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-table-cancel"
+                                onClick={() => handleViewVehiclePdf(v.vehicle_id)}
+                                title="Consulter le dossier de bord officiel"
+                              >
+                                Voir PDF
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: 'var(--gray-500)' }}>
+                          {loadingDocs ? 'Chargement des documents de la flotte...' : 'Aucun véhicule enregistré dans la flotte.'}
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
 
-            {/*  Tableau Pièces d'identité Conducteurs Récents  */}
+            {/* Tableau Pièces d'identité Conducteurs Récents */}
             <div className="dash-table-card overflow-hidden">
-              <h3 className="dash-box-title" style={{ 'marginBottom': '14px' }}>Documents locataires & Contrats de location signés</h3>
+              <h3 className="dash-box-title" style={{ marginBottom: '14px' }}>
+                Documents locataires & Contrats de location signés ({fleetDocsContracts.length} contrats)
+              </h3>
               <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
                 <table className="dash-table w-full min-w-max border-collapse text-left" style={{ width: "100%", minWidth: "1050px", borderCollapse: "collapse" }}>
                   <thead>
@@ -2274,37 +2860,51 @@ export const LoueurAutoDashboard = () => {
                       <th>Permis de conduire</th>
                       <th>Pièce d'identité</th>
                       <th>Contrat Numérique</th>
-                      <th style={{ 'textAlign': 'right' }}>Actions</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td className="font-bold" style={{ 'color': '#0284c7' }}>#CTR-8812</td>
-                      <td className="font-bold">Lucas Petit</td>
-                      <td>France</td>
-                      <td><span className="badge-status-pill green">Recto/Verso Validé</span></td>
-                      <td><span className="badge-status-pill green">Passeport OK</span></td>
-                      <td><span className="badge-status-pill green">Signé électroniquement</span></td>
-                      <td style={{ 'textAlign': 'right' }}><button className="btn-table-cancel" onClick={() => showToast("Téléchargement du contrat #CTR-8812 (PDF)")}>Télécharger</button></td>
-                    </tr>
-                    <tr>
-                      <td className="font-bold" style={{ 'color': '#0284c7' }}>#CTR-8790</td>
-                      <td className="font-bold">Tariq Al-Mansoor</td>
-                      <td>Émirats AU</td>
-                      <td><span className="badge-status-pill green">Permis International OK</span></td>
-                      <td><span className="badge-status-pill green">Passeport OK</span></td>
-                      <td><span className="badge-status-pill green">Signé électroniquement</span></td>
-                      <td style={{ 'textAlign': 'right' }}><button className="btn-table-cancel" onClick={() => showToast("Téléchargement du contrat #CTR-8790 (PDF)")}>Télécharger</button></td>
-                    </tr>
-                    <tr>
-                      <td className="font-bold" style={{ 'color': '#0284c7' }}>#CTR-8745</td>
-                      <td className="font-bold">Sara Bennani</td>
-                      <td>Maroc</td>
-                      <td><span className="badge-status-pill green">Permis National OK</span></td>
-                      <td><span className="badge-status-pill green">CNI Validée</span></td>
-                      <td><span className="badge-status-pill green">Signé électroniquement</span></td>
-                      <td style={{ 'textAlign': 'right' }}><button className="btn-table-cancel" onClick={() => showToast("Téléchargement du contrat #CTR-8745 (PDF)")}>Télécharger</button></td>
-                    </tr>
+                    {fleetDocsContracts && fleetDocsContracts.length > 0 ? (
+                      fleetDocsContracts.map((c) => (
+                        <tr key={c.contract_id || c.booking_id}>
+                          <td className="font-bold" style={{ color: '#0284c7' }}>
+                            {c.contract_ref}
+                          </td>
+                          <td>
+                            <div className="font-bold">{c.driver_name}</div>
+                            <small style={{ color: 'var(--gray-500)' }}>{c.car_label}</small>
+                          </td>
+                          <td>{c.nationality}</td>
+                          <td>
+                            <span className="badge-status-pill green">{c.license_status}</span>
+                          </td>
+                          <td>
+                            <span className="badge-status-pill green">{c.id_document_status}</span>
+                          </td>
+                          <td>
+                            <span className={`badge-status-pill ${c.status_badge || 'green'}`}>
+                              {c.contract_status}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              className="btn-table-cancel"
+                              onClick={() => handleDownloadContract(c.contract_id || c.booking_id)}
+                              style={{ fontWeight: 600 }}
+                            >
+                              Télécharger
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: 'var(--gray-500)' }}>
+                          {loadingDocs ? 'Chargement des contrats signés...' : 'Aucun contrat de location enregistré pour le moment.'}
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -2420,7 +3020,7 @@ export const LoueurAutoDashboard = () => {
                 className="dash-search-input"
                 id="carSearchBookings"
                 placeholder="Rechercher client, véhicule, réf..."
-                value={bookingSearch}
+                value={bookingSearch ?? ''}
                 onChange={(e) => setBookingSearch(e.target.value)}
               />
               <select
@@ -2598,7 +3198,14 @@ export const LoueurAutoDashboard = () => {
               </div>
 
               <form id="formCarSendMessage" style={{ 'display': 'flex', 'gap': '8px', 'marginTop': '12px' }} onSubmit={(e) => { e.preventDefault(); handleSendDriverMessage(); }}>
-                <input type="text" id="inputCarChatMsg" placeholder="Répondre au conducteur..." style={{ 'flex': '1', 'border': '1px solid #cbd5e1', 'borderRadius': '10px', 'padding': '10px 14px', 'fontSize': '0.88rem' }} />
+                <input
+                type="text"
+                id="inputCarChatMsg"
+                placeholder="Répondre au conducteur..."
+                value={chatMsg ?? ''}
+                onChange={(e) => setChatMsg(e.target.value)}
+                style={{ 'flex': '1', 'border': '1px solid #cbd5e1', 'borderRadius': '10px', 'padding': '10px 14px', 'fontSize': '0.88rem' }}
+              />
                 <button type="submit" className="btn-primary" style={{ 'padding': '10px 18px', 'borderRadius': '10px', 'background': '#0284c7', 'color': '#fff', 'fontWeight': '700', 'border': 'none', 'cursor': 'pointer' }}>Envoyer</button>
               </form>
             </div>
@@ -2615,84 +3222,144 @@ export const LoueurAutoDashboard = () => {
             <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)' }}>Coordonnées de l'agence, agrément ministériel et compte bancaire pour les versements.</p>
           </div>
 
+          {loadingSettings ? (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+              <div className="dash-table-card animate-pulse" style={{ padding: '24px' }}>
+                <div style={{ height: '22px', background: '#cbd5e1', borderRadius: '6px', width: '50%', marginBottom: '20px' }} />
+                <div style={{ height: '14px', background: '#e2e8f0', borderRadius: '4px', width: '40%', marginBottom: '8px' }} />
+                <div style={{ height: '40px', background: '#f1f5f9', borderRadius: '10px', marginBottom: '16px' }} />
+                <div style={{ height: '14px', background: '#e2e8f0', borderRadius: '4px', width: '60%', marginBottom: '8px' }} />
+                <div style={{ height: '40px', background: '#f1f5f9', borderRadius: '10px', marginBottom: '16px' }} />
+                <div style={{ height: '14px', background: '#e2e8f0', borderRadius: '4px', width: '55%', marginBottom: '8px' }} />
+                <div style={{ height: '40px', background: '#f1f5f9', borderRadius: '10px', marginBottom: '20px' }} />
+                <div style={{ height: '42px', background: '#cbd5e1', borderRadius: '10px', width: '65%' }} />
+              </div>
+              <div className="dash-table-card animate-pulse" style={{ padding: '24px' }}>
+                <div style={{ height: '22px', background: '#cbd5e1', borderRadius: '6px', width: '65%', marginBottom: '20px' }} />
+                <div style={{ height: '14px', background: '#e2e8f0', borderRadius: '4px', width: '35%', marginBottom: '8px' }} />
+                <div style={{ height: '40px', background: '#f1f5f9', borderRadius: '10px', marginBottom: '16px' }} />
+                <div style={{ height: '14px', background: '#e2e8f0', borderRadius: '4px', width: '45%', marginBottom: '8px' }} />
+                <div style={{ height: '40px', background: '#f1f5f9', borderRadius: '10px', marginBottom: '16px' }} />
+                <div style={{ height: '14px', background: '#e2e8f0', borderRadius: '4px', width: '40%', marginBottom: '8px' }} />
+                <div style={{ height: '40px', background: '#f1f5f9', borderRadius: '10px', marginBottom: '20px' }} />
+                <div style={{ height: '42px', background: '#cbd5e1', borderRadius: '10px', width: '55%' }} />
+              </div>
+            </div>
+          ) : (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
             <div className="dash-table-card overflow-hidden">
               <h3 className="dash-box-title" style={{ marginBottom: '14px' }}>Identité de l'Agence Agréée</h3>
-              <form id="formCarAgencySettings" onSubmit={handleSaveSettings}>
+              <form id="formCarAgencySettings" onSubmit={handleSaveAgencySettings}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Raison sociale de l'agence</label>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Raison sociale de l'agence *</label>
                     <input
                       type="text"
-                      value={agencyCompanyName}
+                      required
+                      placeholder="ex: Atlas Rent Car SARL"
+                      value={agencyCompanyName ?? ''}
                       onChange={(e) => setAgencyCompanyName(e.target.value)}
                       style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '0.88rem' }}
                     />
                   </div>
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>N° Registre de Commerce (RC) & Agrément</label>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>N° Registre de Commerce (RC) & Agrément *</label>
                     <input
                       type="text"
-                      value={agencyRcNumber}
+                      required
+                      placeholder="ex: RC 48210 / Marrakech — Agrément Min. Transport #7821"
+                      value={agencyRcNumber ?? ''}
                       onChange={(e) => setAgencyRcNumber(e.target.value)}
                       style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '0.88rem' }}
                     />
                   </div>
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Téléphone d'urgence Flotte (24h/24)</label>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Téléphone d'urgence Flotte (24h/24) *</label>
                     <input
                       type="tel"
-                      value={agencyEmergencyPhone}
+                      required
+                      placeholder="ex: +212 524 88 99 00"
+                      value={agencyEmergencyPhone ?? ''}
                       onChange={(e) => setAgencyEmergencyPhone(e.target.value)}
                       style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '0.88rem' }}
                     />
                   </div>
-                  <button type="submit" className="btn-confirm-booking" style={{ padding: '10px', fontWeight: 700, marginTop: '6px', background: '#0284c7' }}>Enregistrer les informations</button>
+                  <button
+                    type="submit"
+                    disabled={isSavingAgency}
+                    className="btn-confirm-booking"
+                    style={{ padding: '10px', fontWeight: 700, marginTop: '6px', background: '#0284c7', opacity: isSavingAgency ? 0.7 : 1, cursor: isSavingAgency ? 'not-allowed' : 'pointer' }}
+                  >
+                    {isSavingAgency ? 'Enregistrement en cours...' : 'Enregistrer les informations'}
+                  </button>
                 </div>
               </form>
             </div>
 
             <div className="dash-table-card overflow-hidden">
               <h3 className="dash-box-title" style={{ marginBottom: '14px' }}>Compte Bancaire Séquestre (Versements CMI)</h3>
-              <form id="formCarRibSettings" onSubmit={handleSaveSettings}>
+              <form id="formCarRibSettings" onSubmit={handleSaveBankAccountSettings}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Banque partenaire</label>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Banque partenaire *</label>
                     <select
-                      value={agencyBankName}
+                      value={agencyBankName ?? 'Attijariwafa Bank'}
                       onChange={(e) => setAgencyBankName(e.target.value)}
                       style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '0.88rem' }}
                     >
                       <option value="Attijariwafa Bank">Attijariwafa Bank</option>
+                      <option value="Banque Populaire">Banque Populaire</option>
                       <option value="Banque Populaire (BCP)">Banque Populaire (BCP)</option>
                       <option value="Bank of Africa (BMCE)">Bank of Africa (BMCE)</option>
                       <option value="CIH Bank">CIH Bank</option>
+                      <option value="Société Générale Maroc">Société Générale Maroc</option>
+                      <option value="Crédit du Maroc">Crédit du Maroc</option>
+                      <option value="CFG Bank">CFG Bank</option>
+                      <option value="Al Barid Bank">Al Barid Bank</option>
+                      {agencyBankName && !['Attijariwafa Bank', 'Banque Populaire', 'Banque Populaire (BCP)', 'Bank of Africa (BMCE)', 'CIH Bank', 'Société Générale Maroc', 'Crédit du Maroc', 'CFG Bank', 'Al Barid Bank'].includes(agencyBankName) && (
+                        <option value={agencyBankName ?? 'Attijariwafa Bank'}>{agencyBankName}</option>
+                      )}
                     </select>
                   </div>
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Titulaire du compte</label>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Titulaire du compte *</label>
                     <input
                       type="text"
-                      value={agencyCompanyName}
-                      onChange={(e) => setAgencyCompanyName(e.target.value)}
+                      required
+                      placeholder="ex: Atlas Rent Car SARL"
+                      value={agencyRibHolder ?? ''}
+                      onChange={(e) => setAgencyRibHolder(e.target.value)}
                       style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '0.88rem' }}
                     />
                   </div>
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>RIB (24 chiffres)</label>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>RIB (24 chiffres) *</label>
                     <input
                       type="text"
-                      value={agencyRib}
+                      required
+                      placeholder="022 780 0001928374650123 78"
+                      value={agencyRib ?? ''}
                       onChange={(e) => setAgencyRib(e.target.value)}
-                      maxLength={28}
+                      maxLength={32}
                       style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '0.88rem', fontFamily: 'monospace' }}
                     />
+                    <small style={{ color: '#64748b', fontSize: '0.74rem', marginTop: '2px', display: 'block' }}>
+                      Exactement 24 chiffres requis pour l'interfaçage monétique CMI
+                    </small>
                   </div>
-                  <button type="submit" className="btn-confirm-booking" style={{ padding: '10px', fontWeight: 700, marginTop: '6px', background: '#0284c7' }}>Enregistrer le RIB</button>
+                  <button
+                    type="submit"
+                    disabled={isSavingRib}
+                    className="btn-confirm-booking"
+                    style={{ padding: '10px', fontWeight: 700, marginTop: '6px', background: '#0284c7', opacity: isSavingRib ? 0.7 : 1, cursor: isSavingRib ? 'not-allowed' : 'pointer' }}
+                  >
+                    {isSavingRib ? 'Enregistrement du RIB...' : 'Enregistrer le RIB'}
+                  </button>
                 </div>
               </form>
             </div>
           </div>
+          )}
 
         </div>
             )}
@@ -2701,7 +3368,7 @@ export const LoueurAutoDashboard = () => {
             {activeTab === 'crm' && (
               <div className="dash-tab-pane active" id="car-pane-crm">
           
-          {/*  En-tête CRM Loueur Auto  */}
+          {/* En-tête CRM Loueur Auto */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
@@ -2727,13 +3394,13 @@ export const LoueurAutoDashboard = () => {
                 </svg>
                 <span>Exporter Fichier (.CSV)</span>
               </button>
-              <button className="btn-dash-action" style={{ background: '#0284c7', color: '#fff', borderColor: '#0284c7' }} onClick={handleAddCrmDriver}>
+              <button className="btn-dash-action" style={{ background: '#0284c7', color: '#fff', borderColor: '#0284c7' }} onClick={handleOpenAddDriver}>
                 + Nouveau Conducteur / Client
               </button>
             </div>
           </div>
 
-          {/*  4 KPIs CRM Loueur Auto  */}
+          {/* 4 KPIs CRM Loueur Auto */}
           <div className="dash-kpi-row-4">
             <div className="dash-overview-card">
               <div className="dash-card-icon-wrap" style={{ background: '#e0f2fe', color: '#0284c7', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -2744,10 +3411,12 @@ export const LoueurAutoDashboard = () => {
                   <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
                 </svg>
               </div>
-              <div className="dash-card-val" id="carCrmKpiTotal">{crmDrivers.length ? `${crmDrivers.length} Conducteurs` : '36 Conducteurs'}</div>
+              <div className="dash-card-val" id="carCrmKpiTotal">
+                {crmSummary?.drivers_count || (crmDrivers.length ? (crmDrivers.length + ' Conducteurs') : '0 Conducteur')}
+              </div>
               <div className="dash-card-lbl">Permis vérifiés en base</div>
               <div style={{ fontSize: '0.75rem', color: '#0284c7', fontWeight: 700, marginTop: '-4px' }}>
-                14 conducteurs VIP sans aucun sinistre
+                {crmSummary?.drivers_sub || '4 conducteurs VIP sans aucun sinistre'}
               </div>
             </div>
 
@@ -2758,10 +3427,12 @@ export const LoueurAutoDashboard = () => {
                   <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
                 </svg>
               </div>
-              <div className="dash-card-val">142 800 MAD</div>
+              <div className="dash-card-val">
+                {crmSummary?.total_ltv || '142 800 MAD'}
+              </div>
               <div className="dash-card-lbl">Revenus Cumulés (LTV Conducteurs)</div>
               <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 700, marginTop: '-4px' }}>
-                Rotation moyenne : 4.8 jours / loc.
+                {crmSummary?.rotation_avg || 'Rotation moyenne : 6.8 jours / loc.'}
               </div>
             </div>
 
@@ -2773,10 +3444,12 @@ export const LoueurAutoDashboard = () => {
                   <line x1="12" y1="17" x2="12.01" y2="17"></line>
                 </svg>
               </div>
-              <div className="dash-card-val" style={{ color: '#dc2626' }}>1 PV Radar</div>
+              <div className="dash-card-val" style={{ color: '#dc2626' }}>
+                {crmSummary?.radars_count || (crmRadars.filter(r => r.status === 'en_attente').length ? (crmRadars.filter(r => r.status === 'en_attente').length + ' PV Radar') : '0 PV Radar')}
+              </div>
               <div className="dash-card-lbl">Infraction NARSA à imputer</div>
               <div style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 700, marginTop: '-4px' }}>
-                Amende 300 MAD (Autoroute A1)
+                {crmSummary?.radars_sub || 'Amende 300 MAD (Autoroute A1)'}
               </div>
             </div>
 
@@ -2787,15 +3460,17 @@ export const LoueurAutoDashboard = () => {
                   <line x1="1" y1="10" x2="23" y2="10"></line>
                 </svg>
               </div>
-              <div className="dash-card-val">71 000 MAD</div>
+              <div className="dash-card-val">
+                {crmSummary?.cmi_deposits_total || '71 000 MAD'}
+              </div>
               <div className="dash-card-lbl">Cautions CMI en Séquestre</div>
               <div style={{ fontSize: '0.75rem', color: '#1451f1', fontWeight: 700, marginTop: '-4px' }}>
-                4 pré-autorisations actives
+                {crmSummary?.active_deposits_count ? (crmSummary.active_deposits_count + ' pré-autorisations actives') : '4 pré-autorisations actives'}
               </div>
             </div>
           </div>
 
-          {/*  Section 1 : Annuaire des Conducteurs & Scoring Risque  */}
+          {/* Section 1 : Annuaire des Conducteurs & Scoring Risque */}
           <div style={{ background: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '20px', marginTop: '20px', overflow: 'hidden', maxWidth: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
@@ -2807,12 +3482,12 @@ export const LoueurAutoDashboard = () => {
                 </p>
               </div>
 
-              {/*  Filtres CRM Auto  */}
+              {/* Filtres CRM Auto */}
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
                   type="text"
                   id="carCrmSearchInput"
-                  value={crmSearch}
+                  value={crmSearch ?? ''}
                   onChange={(e) => setCrmSearch(e.target.value)}
                   placeholder="Rechercher conducteur, permis, immat..."
                   style={{ padding: '8px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '0.85rem', width: '220px' }}
@@ -2833,7 +3508,7 @@ export const LoueurAutoDashboard = () => {
               </div>
             </div>
 
-            {/*  Table des Conducteurs  */}
+            {/* Table des Conducteurs */}
             <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
               <table className="dash-table w-full min-w-max border-collapse text-left" id="tableCarCrm" style={{ width: "100%", minWidth: "1150px", borderCollapse: "collapse" }}>
                 <thead>
@@ -2851,7 +3526,7 @@ export const LoueurAutoDashboard = () => {
                   {filteredCrmDrivers && filteredCrmDrivers.length > 0 ? (
                     filteredCrmDrivers.map((driver, dIdx) => {
                       const initials = (driver.client_name || 'CL').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-                      const isVip = driver.vip || driver.segment === 'vip';
+                      const isVip = Boolean(driver.vip || driver.segment === 'vip');
                       const hasTicket = driver.segment === 'ticket' || (driver.notes && driver.notes.toLowerCase().includes('radar'));
                       const isBlack = driver.segment === 'blacklist';
                       return (
@@ -2881,7 +3556,7 @@ export const LoueurAutoDashboard = () => {
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                               <a
-                                href={`https://wa.me/${(driver.client_phone || '').replace(/\D/g, '')}`}
+                                href={'https://wa.me/' + (driver.client_phone || '').replace(/\D/g, '')}
                                 target="_blank"
                                 rel="noreferrer"
                                 style={{ fontSize: '0.82rem', color: '#059669', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
@@ -2889,7 +3564,7 @@ export const LoueurAutoDashboard = () => {
                                 <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span>
                                 {driver.client_phone}
                               </a>
-                              <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{driver.client_email || `${(driver.client_name || 'client').toLowerCase().replace(/\s+/g, '.')}@example.com`}</span>
+                              <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{driver.client_email || ((driver.client_name || 'client').toLowerCase().replace(/\s+/g, '.') + '@example.com')}</span>
                             </div>
                           </td>
                           <td>
@@ -2901,18 +3576,18 @@ export const LoueurAutoDashboard = () => {
                           <td><span className="car-spec-badge">{driver.preferred_car || 'Toyota Land Cruiser'}</span></td>
                           <td>
                             <strong style={{ color: '#0f172a' }}>{Number(driver.total_spent || 12000).toLocaleString('fr-FR')} MAD</strong>
-                            <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block' }}>LTV Conducteur</span>
+                            <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block' }}>LTV ({driver.rentals_count || 1} loc.)</span>
                           </td>
                           <td>
-                            <span className={`badge-status-pill ${isBlack ? 'alert' : isVip ? 'green' : hasTicket ? 'orange' : 'blue'}`} style={isBlack ? { background: '#fee2e2', color: '#dc2626' } : {}}>
+                            <span className={'badge-status-pill ' + (isBlack ? 'alert' : isVip ? 'green' : hasTicket ? 'orange' : 'blue')} style={isBlack ? { background: '#fee2e2', color: '#dc2626' } : {}}>
                               {isBlack ? 'Blacklisté · Risque Fraude' : isVip ? 'Conducteur VIP · 0 Sinistre' : hasTicket ? 'PV Radar en Attente' : 'Conducteur Vérifié'}
                             </span>
                           </td>
                           <td>
                             <div style={{ display: 'flex', gap: '6px' }}>
-                              <button className="btn-dash-action" onClick={() => showToast(`Fiche 360° de ${driver.client_name}`)}>Fiche 360°</button>
+                              <button className="btn-dash-action" onClick={() => handleOpenDriver360(driver.id)}>Fiche 360°</button>
                               <a
-                                href={`https://wa.me/${(driver.client_phone || '').replace(/\D/g, '')}`}
+                                href={'https://wa.me/' + (driver.client_phone || '').replace(/\D/g, '')}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn-dash-action"
@@ -2937,21 +3612,25 @@ export const LoueurAutoDashboard = () => {
             </div>
           </div>
 
-          {/*  Section 2 : Registre d'Imputation des PV Radars & Amendes NARSA  */}
+          {/* Section 2 : Registre d'Imputation des PV Radars & Amendes NARSA */}
           <div style={{ background: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '20px', marginTop: '20px', overflow: 'hidden', maxWidth: '100%' }}>
-            <div style={{ 'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center', 'marginBottom': '14px', 'flexWrap': 'wrap', 'gap': '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
-                <div style={{ 'display': 'flex', 'alignItems': 'center', 'gap': '8px' }}>
-                  <h3 style={{ 'fontSize': '1.05rem', 'fontWeight': '800', 'color': '#0f172a', 'margin': '0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
                     Registre d'Imputation des PV Radars & Infractions (NARSA)
                   </h3>
-                  <span className="badge-status-pill alert" style={{ 'background': '#fee2e2', 'color': '#dc2626', 'fontSize': '0.7rem' }}>1 PV Actif</span>
+                  <span className="badge-status-pill alert" style={{ background: '#fee2e2', color: '#dc2626', fontSize: '0.7rem' }}>
+                    {crmRadars.filter(r => r.status === 'en_attente').length} PV Actif{crmRadars.filter(r => r.status === 'en_attente').length > 1 ? 's' : ''}
+                  </span>
                 </div>
-                <p style={{ 'fontSize': '0.8rem', 'color': '#64748b', 'margin': '2px 0 0 0' }}>
+                <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '2px 0 0 0' }}>
                   Identifiez automatiquement le conducteur au volant lors du flash pour imputer l'amende et transférer le PV
                 </p>
               </div>
-              <button className="btn-dash-action" onClick={() => showToast("Saisie d'un nouveau PV radar reçu de la NARSA : Téléversez le PV scanné pour reconnaissance automatique.")}>+ Saisir PV Radar Reçu</button>
+              <button className="btn-dash-action" onClick={handleOpenAddRadar}>
+                + Saisir PV Radar Reçu
+              </button>
             </div>
 
             <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
@@ -2969,40 +3648,67 @@ export const LoueurAutoDashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr style={{ 'background': '#fffbeb' }}>
-                    <td><strong>PV-NARSA-881902</strong></td>
-                    <td>10/11/2026 à 16h42</td>
-                    <td>Autoroute A1 (Casa &rarr; Rabat PK 42) · 138 km/h au lieu de 120</td>
-                    <td><strong>Renault Clio 5 (73412-A-26)</strong></td>
-                    <td>Sarah Benjelloun (Contrat BK-CAR-795)</td>
-                    <td><strong style={{ 'color': '#dc2626' }}>300 MAD</strong></td>
-                    <td><span className="badge-status-pill orange">En attente imputation</span></td>
-                    <td><button className="btn-dash-action danger" onClick={() => showToast("PV NARSA imputé au locataire concerné")}>Imputer au Client</button></td>
-                  </tr>
+                  {crmRadars && crmRadars.length > 0 ? (
+                    crmRadars.map((ticket, tIdx) => {
+                      const isPending = ticket.status === 'en_attente';
+                      const formattedDate = ticket.flash_datetime
+                        ? new Date(ticket.flash_datetime).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(':', 'h')
+                        : '10/11/2026 à 16h42';
 
-                  <tr>
-                    <td><strong>PV-NARSA-774120</strong></td>
-                    <td>15/10/2026 à 11h15</td>
-                    <td>Voie Express Marrakech &rarr; Chichaoua · 95 km/h au lieu de 80</td>
-                    <td><strong>Dacia Duster 4x4 (11245-A-26)</strong></td>
-                    <td>Yassine El Amrani (Contrat BK-CAR-710)</td>
-                    <td><strong style={{ 'color': '#0f172a' }}>300 MAD</strong></td>
-                    <td><span className="badge-status-pill green">Imputé & Réglé CMI</span></td>
-                    <td><button className="btn-dash-action" onClick={() => showToast("Quittance de paiement NARSA transmise au client.")}>Voir Quittance</button></td>
-                  </tr>
+                      return (
+                        <tr key={ticket.id || tIdx} style={isPending ? { background: '#fffbeb' } : {}}>
+                          <td><strong>{ticket.ticket_number}</strong></td>
+                          <td>{formattedDate}</td>
+                          <td>{ticket.location}</td>
+                          <td><strong>{ticket.vehicle_title || 'Véhicule Flotte'} ({ticket.registration_plate || '—'})</strong></td>
+                          <td>{ticket.driver_name} {ticket.contract_ref ? ('(Contrat #' + ticket.contract_ref + ')') : ''}</td>
+                          <td><strong style={{ color: isPending ? '#dc2626' : '#0f172a' }}>{Number(ticket.amount || 300).toLocaleString('fr-FR')} MAD</strong></td>
+                          <td>
+                            <span className={'badge-status-pill ' + (isPending ? 'orange' : 'green')}>
+                              {isPending ? 'En attente imputation' : 'Imputé & Réglé CMI'}
+                            </span>
+                          </td>
+                          <td>
+                            {isPending ? (
+                              <button
+                                className="btn-dash-action danger"
+                                disabled={imputingRadarId === ticket.id}
+                                onClick={() => handleImputeRadar(ticket.id)}
+                              >
+                                {imputingRadarId === ticket.id ? 'Imputation...' : 'Imputer au Client'}
+                              </button>
+                            ) : (
+                              <button
+                                className="btn-dash-action"
+                                onClick={() => handleViewRadarReceipt(ticket.id)}
+                              >
+                                Voir Quittance
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                        Aucun PV radar enregistré.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
 
-          {/*  Section 3 : Suivi des Cautions CMI & Déblocages Sécurisés  */}
+          {/* Section 3 : Suivi des Cautions CMI & Déblocages Sécurisés */}
           <div style={{ background: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '20px', marginTop: '20px', overflow: 'hidden', maxWidth: '100%' }}>
-            <div style={{ 'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center', 'marginBottom': '14px', 'flexWrap': 'wrap', 'gap': '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
-                <h3 style={{ 'fontSize': '1.05rem', 'fontWeight': '800', 'color': '#0f172a', 'margin': '0' }}>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
                   Suivi des Cautions CMI Tiki Guard & Délais de Libération
                 </h3>
-                <p style={{ 'fontSize': '0.8rem', 'color': '#64748b', 'margin': '2px 0 0 0' }}>
+                <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '2px 0 0 0' }}>
                   Surveillance des pré-autorisations bancaires pour libération sous 72h ou retenue sur franchise
                 </p>
               </div>
@@ -3023,38 +3729,51 @@ export const LoueurAutoDashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td><strong>BK-CAR-801</strong></td>
-                    <td>Yassine El Amrani</td>
-                    <td>Dacia Duster 4x4</td>
-                    <td><strong>10 000 MAD</strong></td>
-                    <td>18/11/2026</td>
-                    <td>Actif (Location en cours)</td>
-                    <td><span className="badge-status-pill blue">Pré-autorisation Verrouillée</span></td>
-                    <td><button className="btn-dash-action" onClick={() => showToast("Caution active jusqu'au retour du véhicule et état des lieux conforme.")}>Détails CMI</button></td>
-                  </tr>
+                  {crmDeposits && crmDeposits.length > 0 ? (
+                    crmDeposits.map((dep, dIdx) => {
+                      const isReleased = dep.escrow_status === 'released';
+                      const isRetained = dep.escrow_status === 'retained';
 
-                  <tr>
-                    <td><strong>BK-CAR-799</strong></td>
-                    <td>Marc Lefevre</td>
-                    <td>Toyota Land Cruiser</td>
-                    <td><strong>25 000 MAD</strong></td>
-                    <td>19/11/2026</td>
-                    <td>Actif (Location VIP)</td>
-                    <td><span className="badge-status-pill blue">Pré-autorisation Verrouillée</span></td>
-                    <td><button className="btn-dash-action" onClick={() => showToast("Empreinte VIP sécurisée auprès de la banque émettrice en Suisse.")}>Détails CMI</button></td>
-                  </tr>
-
-                  <tr>
-                    <td><strong>BK-CAR-788</strong></td>
-                    <td>David Cohen</td>
-                    <td>Mercedes Classe S</td>
-                    <td><strong>30 000 MAD</strong></td>
-                    <td>06/11/2026</td>
-                    <td>Restitution le 06 nov.</td>
-                    <td><span className="badge-status-pill green">Caution Libérée à 100%</span></td>
-                    <td><button className="btn-dash-action" onClick={() => showToast("Mainlevée bancaire transmise sans retenue.")}>Certificat Mainlevée</button></td>
-                  </tr>
+                      return (
+                        <tr key={dep.id || dIdx}>
+                          <td><strong>#{dep.contract_ref}</strong></td>
+                          <td>{dep.driver_name}</td>
+                          <td>{dep.vehicle_title}</td>
+                          <td><strong>{Number(dep.deposit_amount || 0).toLocaleString('fr-FR')} MAD</strong></td>
+                          <td>{dep.return_date || 'En cours'}</td>
+                          <td>{dep.release_delay || 'Actif'}</td>
+                          <td>
+                            <span className={'badge-status-pill ' + (isReleased ? 'green' : isRetained ? 'alert' : 'blue')}>
+                              {dep.escrow_status_label || (isReleased ? 'Caution Libérée à 100%' : 'Pré-autorisation Verrouillée')}
+                            </span>
+                          </td>
+                          <td>
+                            {isReleased ? (
+                              <button
+                                className="btn-dash-action"
+                                onClick={() => handleViewReleaseCert(dep.contract_ref)}
+                              >
+                                Certificat Mainlevée
+                              </button>
+                            ) : (
+                              <button
+                                className="btn-dash-action"
+                                onClick={() => handleOpenCmiDetails(dep.contract_ref)}
+                              >
+                                Détails CMI
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                        Aucun dossier de caution CMI trouvé.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -3098,7 +3817,7 @@ export const LoueurAutoDashboard = () => {
                 type="text"
                 id="newCarTitle"
                 placeholder="Ex: Hyundai Tucson Hybrid"
-                value={newCarTitle}
+                value={newCarTitle ?? ''}
                 onChange={(e) => setNewCarTitle(e.target.value)}
                 style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
                 required
@@ -3110,7 +3829,7 @@ export const LoueurAutoDashboard = () => {
                 type="text"
                 id="newCarPlate"
                 placeholder="Ex: 58219-A-26"
-                value={newCarPlate}
+                value={newCarPlate ?? ''}
                 onChange={(e) => setNewCarPlate(e.target.value)}
                 style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
                 required
@@ -3181,7 +3900,7 @@ export const LoueurAutoDashboard = () => {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
               <div style={{ minWidth: 0 }}>
                 <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Disponibilité à l'aéroport *</label>
-                <select id="newCarAirportDelivery" className="dash-form-select" required>
+                <select id="newCarAirportDelivery" className="dash-form-select" defaultValue="Inclus (Aéroport RAK)" required>
                   <option value="free">Oui - Livraison Gratuite (Inclus)</option>
                   <option value="paid">Oui - Supplément (+150 MAD)</option>
                   <option value="agency">Non - Agence uniquement</option>
@@ -3190,7 +3909,7 @@ export const LoueurAutoDashboard = () => {
 
               <div style={{ minWidth: 0 }}>
                 <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Aéroport / Hub principal *</label>
-                <select id="newCarAirportHub" className="dash-form-select" required>
+                <select id="newCarAirportHub" className="dash-form-select" defaultValue="Aéroport Marrakech Menara (RAK)" required>
                   <option value="Marrakech RAK">Marrakech-Ménara (RAK)</option>
                   <option value="Casablanca CMN">Casablanca Mohammed V (CMN)</option>
                   <option value="Agadir AGA">Agadir Al Massira (AGA)</option>
@@ -3221,7 +3940,7 @@ export const LoueurAutoDashboard = () => {
                 type="number"
                 id="newCarPrice"
                 placeholder="Ex: 450"
-                value={newCarPrice}
+                value={newCarPrice ?? 450}
                 onChange={(e) => setNewCarPrice(e.target.value)}
                 min="150"
                 style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
@@ -3233,7 +3952,7 @@ export const LoueurAutoDashboard = () => {
               <input
                 type="number"
                 id="newCarDeposit"
-                value={newCarDeposit}
+                value={newCarDeposit ?? 5000}
                 onChange={(e) => setNewCarDeposit(e.target.value)}
                 min="2000"
                 step="500"
@@ -3243,18 +3962,218 @@ export const LoueurAutoDashboard = () => {
             </div>
           </div>
 
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', margin: 0 }}>Photo du véhicule (URL ou image) *</label>
+          {/* Section Photo du véhicule avec support multi-images */}
+          <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+              <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                Photo du véhicule (Fichier image OU URL externe) *
+              </label>
+              {(newCarPhotos.length > 0 || newCarPhotoUrl.trim()) && (
+                <button
+                  type="button"
+                  onClick={handleClearAllPhotos}
+                  style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                >
+                  ✕ Retirer la photo
+                </button>
+              )}
             </div>
-            <input
-              type="url"
-              id="newCarPhotoUrl"
-              placeholder="https://images.unsplash.com/..."
-              value={newCarPhotoUrl}
-              onChange={(e) => setNewCarPhotoUrl(e.target.value)}
-              style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.85rem' }}
-            />
+
+            <div style={{ display: 'flex', gap: '14px', alignItems: 'flex-start' }}>
+              <div style={{ flex: 1 }}>
+                {/* Bouton de sélection de fichier image (multiple) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                  <label
+                    htmlFor="newCarFileInput"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: '#ffffff',
+                      border: '1px solid #94a3b8',
+                      borderRadius: '8px',
+                      padding: '7px 14px',
+                      fontSize: '0.84rem',
+                      fontWeight: 600,
+                      color: '#334155',
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                    }}
+                  >
+                    Choisir un fichier
+                  </label>
+                  <input
+                    type="file"
+                    id="newCarFileInput"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleCarPhotoFilesChange}
+                    style={{ display: 'none' }}
+                  />
+                  <span style={{ fontSize: '0.82rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
+                    {newCarFileNames || (newCarPhotos.length > 0 ? `${newCarPhotos.length} photo(s) sélectionnée(s)` : 'Aucun fichier choisi')}
+                  </span>
+                </div>
+
+                <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '10px' }}>
+                  Formats acceptés : JPG, PNG, WEBP (Max 5 Mo)
+                </div>
+
+                {/* Champ URL externe avec bouton ajouter */}
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    type="url"
+                    id="newCarPhotoUrl"
+                    placeholder="Ou collez une URL : https://images.unsplash.com/..."
+                    value={newCarPhotoUrl ?? ''}
+                    onChange={(e) => setNewCarPhotoUrl(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddPhotoByUrl();
+                      }
+                    }}
+                    style={{ flex: 1, border: '1px solid #cbd5e1', borderRadius: '10px', padding: '9px 12px', fontSize: '0.84rem' }}
+                  />
+                  {newCarPhotoUrl.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleAddPhotoByUrl}
+                      style={{
+                        background: '#0284c7',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '0 14px',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Ajouter
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Cadre Aperçu principal (comme sur la capture du client) */}
+              <div style={{ textAlign: 'center', flexShrink: 0 }}>
+                <div
+                  style={{
+                    width: '90px',
+                    height: '62px',
+                    borderRadius: '10px',
+                    border: '1.5px solid #cbd5e1',
+                    background: '#ffffff',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {newCarPhotos.length > 0 ? (
+                    <img
+                      src={(newCarPhotos.find((p) => p.is_main) || newCarPhotos[0])?.url}
+                      alt="Aperçu"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      onError={handleCarImageError}
+                    />
+                  ) : newCarPhotoUrl.trim() ? (
+                    <img
+                      src={newCarPhotoUrl.trim()}
+                      alt="Aperçu"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      onError={handleCarImageError}
+                    />
+                  ) : (
+                    <div style={{ color: '#94a3b8', fontSize: '0.72rem' }}>Aperçu</div>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#059669', marginTop: '4px' }}>
+                  Aperçu
+                </div>
+              </div>
+            </div>
+
+            {/* Galerie de sélection multiple ("brit n9dar nkhtar ktr mn image") */}
+            {newCarPhotos.length > 1 && (
+              <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px dashed #cbd5e1' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '8px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Photos sélectionnées ({newCarPhotos.length}) · Cliquez pour changer la photo principale</span>
+                  <span style={{ color: '#0284c7', fontWeight: 600 }}>★ = Principale</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: '8px' }}>
+                  {newCarPhotos.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      style={{
+                        position: 'relative',
+                        borderRadius: '8px',
+                        overflow: 'hidden',
+                        border: p.is_main ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                        background: '#ffffff',
+                        boxShadow: p.is_main ? '0 0 0 2px rgba(2, 132, 199, 0.2)' : 'none',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => handleSetMainPhoto(p.id)}
+                      title={p.is_main ? 'Photo principale' : 'Cliquer pour définir comme principale'}
+                    >
+                      <img
+                        src={p.url}
+                        alt={`Photo ${idx + 1}`}
+                        style={{ width: '100%', height: '56px', objectFit: 'cover', display: 'block' }}
+                        onError={handleCarImageError}
+                      />
+                      {p.is_main && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: '2px',
+                            left: '2px',
+                            background: '#0284c7',
+                            color: '#ffffff',
+                            fontSize: '0.65rem',
+                            fontWeight: 700,
+                            padding: '1px 5px',
+                            borderRadius: '4px',
+                          }}
+                        >
+                          ★ 1. Principale
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemovePhoto(p.id);
+                        }}
+                        style={{
+                          position: 'absolute',
+                          top: '2px',
+                          right: '2px',
+                          background: 'rgba(239, 68, 68, 0.85)',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '50%',
+                          width: '18px',
+                          height: '18px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.65rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                        title="Retirer cette photo"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div>
@@ -3265,7 +4184,7 @@ export const LoueurAutoDashboard = () => {
               <label style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}><input type="checkbox" defaultChecked={true} /> Climatisation</label>
               <label style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}><input type="checkbox" defaultChecked={true} /> Caméra de recul</label>
               <label style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}><input type="checkbox" defaultChecked={true} /> Régulateur de vitesse</label>
-              <label style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}><input type="checkbox" /> Siège bébé disponible</label>
+              <label style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}><input type="checkbox" defaultChecked={false} /> Siège bébé disponible</label>
             </div>
           </div>
 
@@ -3315,7 +4234,7 @@ export const LoueurAutoDashboard = () => {
               <input
                 type="number"
                 id="handoverKm"
-                value={handoverKm}
+                value={handoverKm ?? 42850}
                 onChange={(e) => setHandoverKm(e.target.value)}
                 min="0"
                 style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '0.95rem', fontWeight: 700 }}
@@ -3376,6 +4295,651 @@ export const LoueurAutoDashboard = () => {
       </form>
     </div>
   </div>
+      )}
+
+      {/* ================= MODAL : TÉLÉVERSER UN DOCUMENT RÉGLEMENTAIRE ================= */}
+      {isUploadDocOpen && (
+        <div
+          className="modal-overlay active"
+          id="modalCarUploadDoc"
+          style={{ display: 'flex', zIndex: 9999 }}
+          onClick={(e) => {
+            if (e.target.id === 'modalCarUploadDoc') setIsUploadDocOpen(false);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: '580px' }}>
+            <button
+              className="modal-close-btn"
+              onClick={() => setIsUploadDocOpen(false)}
+              aria-label="Fermer"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+
+            <div style={{ padding: '24px 28px 12px', borderBottom: '1px solid #e2e8f0' }}>
+              <span className="badge-status-pill green" style={{ marginBottom: '6px', display: 'inline-block' }}>
+                Conformité Réglementaire
+              </span>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                Téléverser un document de bord
+              </h3>
+              <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)', margin: '4px 0 0' }}>
+                Carte grise, attestation d'assurance, visite technique ou quittance vignette DGI.
+              </p>
+            </div>
+
+            <form onSubmit={handleUploadDocSubmit} style={{ padding: '24px 28px 28px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+
+                {/* Choix du véhicule */}
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>
+                    Véhicule de la flotte *
+                  </label>
+                  <select
+                    value={uploadDocVehicleId}
+                    onChange={(e) => setUploadDocVehicleId(e.target.value)}
+                    style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem', background: '#fff' }}
+                    required
+                  >
+                    <option value="">Sélectionnez un véhicule...</option>
+                    {(fleetDocsVehicles.length > 0 ? fleetDocsVehicles : vehicles).map((car) => (
+                      <option key={car.vehicle_id || car.id} value={car.vehicle_id || car.id}>
+                        {car.label || car.model || car.title} ({car.plate_number || car.plate})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  {/* Type de document */}
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>
+                      Type de document *
+                    </label>
+                    <select
+                      value={uploadDocType}
+                      onChange={(e) => setUploadDocType(e.target.value)}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem', background: '#fff' }}
+                      required
+                    >
+                      <option value="assurance">Assurance Tous Risques</option>
+                      <option value="carte_grise">Carte Grise (NARSA)</option>
+                      <option value="visite_technique">Contrôle Technique</option>
+                      <option value="vignette">Vignette Fiscale DGI</option>
+                      <option value="autorisation_transport">Autorisation de Transport</option>
+                      <option value="autre">Autre document officiel</option>
+                    </select>
+                  </div>
+
+                  {/* Compagnie / Émetteur */}
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>
+                      Compagnie / Organisme
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: AXA, Sanlam, RMA..."
+                      value={uploadDocProvider ?? ''}
+                      onChange={(e) => setUploadDocProvider(e.target.value)}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  {/* Numéro de police / certificat */}
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>
+                      N° Police / Certificat
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: POL-98421-MAR"
+                      value={uploadDocPolicyNumber ?? ''}
+                      onChange={(e) => setUploadDocPolicyNumber(e.target.value)}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+
+                  {/* Date d'expiration */}
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>
+                      Date d'expiration *
+                    </label>
+                    <input
+                      type="date"
+                      value={uploadDocExpiry ?? ''}
+                      onChange={(e) => setUploadDocExpiry(e.target.value)}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                {/* Téléversement fichier */}
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>
+                    Fichier justificatif (PDF ou Image, Max 10 Mo)
+                  </label>
+                  <input
+                    type="file"
+                    accept="application/pdf,image/png,image/jpeg,image/webp"
+                    onChange={(e) => setUploadDocFile(e.target.files?.[0] || null)}
+                    style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '8px 12px', fontSize: '0.85rem', background: '#f8fafc' }}
+                  />
+                  {uploadDocFile && (
+                    <small style={{ color: '#0284c7', fontWeight: 600, display: 'block', marginTop: '4px' }}>
+                      Fichier sélectionné : {uploadDocFile.name} ({(uploadDocFile.size / 1024).toFixed(0)} Ko)
+                    </small>
+                  )}
+                </div>
+
+                {/* Boutons d'action */}
+                <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn-table-cancel"
+                    onClick={() => setIsUploadDocOpen(false)}
+                    style={{ flex: 1, padding: '12px' }}
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingDoc}
+                    style={{
+                      flex: 2,
+                      padding: '12px',
+                      background: '#0284c7',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      cursor: isSubmittingDoc ? 'not-allowed' : 'pointer',
+                      opacity: isSubmittingDoc ? 0.7 : 1,
+                    }}
+                  >
+                    {isSubmittingDoc ? 'Enregistrement en cours...' : 'Enregistrer le document'}
+                  </button>
+                </div>
+
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+
+      {/* ================= MODAL NOUVEAU CONDUCTEUR ================= */}
+      {isAddDriverOpen && (
+        <div
+          className="modal-overlay active"
+          id="modalCarAddDriver"
+          style={{ display: 'flex', zIndex: 9999 }}
+          onClick={(e) => {
+            if (e.target.id === 'modalCarAddDriver') setIsAddDriverOpen(false);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: '640px' }}>
+            <button className="modal-close-btn" onClick={() => setIsAddDriverOpen(false)} aria-label="Fermer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+
+            <div style={{ padding: '24px 28px 12px', borderBottom: '1px solid #e2e8f0' }}>
+              <span className="badge-status-pill green" style={{ marginBottom: '6px', display: 'inline-block' }}>CRM Conducteur</span>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>Nouveau Conducteur / Client</h3>
+              <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0' }}>Enregistrez l'identité, le permis et le scoring du locataire.</p>
+            </div>
+
+            <form onSubmit={handleSubmitAddDriver} style={{ padding: '24px 28px 28px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Nom complet *</label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Youssef Tazi"
+                      value={newDriverData.client_name ?? ''}
+                      onChange={(e) => setNewDriverData({ ...newDriverData, client_name: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Téléphone WhatsApp *</label>
+                    <input
+                      type="text"
+                      placeholder="+212 6 61 23 45 67"
+                      value={newDriverData.client_phone ?? ''}
+                      onChange={(e) => setNewDriverData({ ...newDriverData, client_phone: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Email</label>
+                    <input
+                      type="email"
+                      placeholder="client@example.com"
+                      value={newDriverData.client_email ?? ''}
+                      onChange={(e) => setNewDriverData({ ...newDriverData, client_email: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>N° CIN / Passeport *</label>
+                    <input
+                      type="text"
+                      placeholder="Ex: MA-89104"
+                      value={newDriverData.cin_passport ?? ''}
+                      onChange={(e) => setNewDriverData({ ...newDriverData, cin_passport: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Nationalité</label>
+                    <input
+                      type="text"
+                      placeholder="Marocaine"
+                      value={newDriverData.nationality ?? ''}
+                      onChange={(e) => setNewDriverData({ ...newDriverData, nationality: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Véhicule souhaité</label>
+                    <input
+                      type="text"
+                      placeholder="Toyota Land Cruiser"
+                      value={newDriverData.preferred_car ?? ''}
+                      onChange={(e) => setNewDriverData({ ...newDriverData, preferred_car: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Segment</label>
+                    <select
+                      value={newDriverData.segment ?? 'verified'}
+                      onChange={(e) => setNewDriverData({ ...newDriverData, segment: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem', background: '#fff' }}
+                    >
+                      <option value="verified">Vérifié Tiki Guard</option>
+                      <option value="vip">Conducteur VIP</option>
+                      <option value="ticket">Infraction en cours</option>
+                      <option value="blacklist">Blacklisté</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Notes & Scoring</label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Permis 10 ans · Client récurrent · RAS"
+                    value={newDriverData.notes ?? ''}
+                    onChange={(e) => setNewDriverData({ ...newDriverData, notes: e.target.value })}
+                    style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
+                  <button type="button" className="btn-table-cancel" onClick={() => setIsAddDriverOpen(false)} style={{ flex: 1, padding: '12px' }}>
+                    Annuler
+                  </button>
+                  <button type="submit" style={{ flex: 2, padding: '12px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: 'pointer' }}>
+                    Enregistrer le Conducteur
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL SAISIR PV RADAR ================= */}
+      {isAddRadarOpen && (
+        <div
+          className="modal-overlay active"
+          id="modalCarAddRadar"
+          style={{ display: 'flex', zIndex: 9999 }}
+          onClick={(e) => {
+            if (e.target.id === 'modalCarAddRadar') setIsAddRadarOpen(false);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: '640px' }}>
+            <button className="modal-close-btn" onClick={() => setIsAddRadarOpen(false)} aria-label="Fermer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+
+            <div style={{ padding: '24px 28px 12px', borderBottom: '1px solid #e2e8f0' }}>
+              <span className="badge-status-pill alert" style={{ marginBottom: '6px', display: 'inline-block' }}>Infraction NARSA</span>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>Saisir un PV Radar Reçu</h3>
+              <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0' }}>Enregistrez l'avis de contravention NARSA pour imputation légale.</p>
+            </div>
+
+            <form onSubmit={handleSubmitAddRadar} style={{ padding: '24px 28px 28px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>N° Avis / PV *</label>
+                    <input
+                      type="text"
+                      placeholder="PV-NARSA-881902"
+                      value={newRadarData.ticket_number ?? ''}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, ticket_number: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Date & Heure du Flash *</label>
+                    <input
+                      type="datetime-local"
+                      value={newRadarData.flash_datetime ?? ''}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, flash_datetime: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Lieu du Radar Fixe *</label>
+                    <input
+                      type="text"
+                      placeholder="Autoroute A1 (Casa → Rabat PK 42)"
+                      value={newRadarData.location ?? ''}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, location: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Montant (MAD) *</label>
+                    <input
+                      type="number"
+                      placeholder="300"
+                      value={newRadarData.amount ?? 300}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, amount: Number(e.target.value) })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Véhicule Flotte</label>
+                    <input
+                      type="text"
+                      placeholder="Renault Clio 5"
+                      value={newRadarData.vehicle_title ?? ''}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, vehicle_title: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Immatriculation</label>
+                    <input
+                      type="text"
+                      placeholder="73412-A-26"
+                      value={newRadarData.registration_plate ?? ''}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, registration_plate: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Conducteur Identifié *</label>
+                    <input
+                      type="text"
+                      placeholder="Sarah Benjelloun"
+                      value={newRadarData.driver_name ?? ''}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, driver_name: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>Réf. Contrat de Location</label>
+                    <input
+                      type="text"
+                      placeholder="BK-CAR-795"
+                      value={newRadarData.contract_ref ?? ''}
+                      onChange={(e) => setNewRadarData({ ...newRadarData, contract_ref: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
+                  <button type="button" className="btn-table-cancel" onClick={() => setIsAddRadarOpen(false)} style={{ flex: 1, padding: '12px' }}>
+                    Annuler
+                  </button>
+                  <button type="submit" style={{ flex: 2, padding: '12px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: 'pointer' }}>
+                    Enregistrer l'Avis de Contravention
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL FICHE 360° CONDUCTEUR ================= */}
+      {driver360ModalData && (
+        <div
+          className="modal-overlay active"
+          id="modalDriver360"
+          style={{ display: 'flex', zIndex: 9999 }}
+          onClick={(e) => {
+            if (e.target.id === 'modalDriver360') setDriver360ModalData(null);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: '680px' }}>
+            <button className="modal-close-btn" onClick={() => setDriver360ModalData(null)} aria-label="Fermer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+
+            <div style={{ padding: '24px 28px 12px', borderBottom: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="badge-status-pill blue" style={{ marginBottom: '6px' }}>Fiche Conducteur 360°</span>
+                <span className="badge-status-pill green" style={{ marginBottom: '6px' }}>Solvabilité Vérifiée</span>
+              </div>
+              <h3 style={{ fontSize: '1.45rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                {driver360ModalData.driver?.client_name || 'Conducteur'}
+              </h3>
+              <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0' }}>
+                {driver360ModalData.driver?.nationality || 'Marocaine'} · Permis {driver360ModalData.driver?.cin_passport || '—'}
+              </p>
+            </div>
+
+            <div style={{ padding: '20px 28px 28px' }}>
+              {/* KPIs Driver */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '20px' }}>
+                <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #e2e8f0', textAlign: 'center' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>Chiffre d'Affaires LTV</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#059669', marginTop: '2px' }}>
+                    {Number(driver360ModalData.driver?.total_spent || 0).toLocaleString('fr-FR')} MAD
+                  </div>
+                </div>
+                <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #e2e8f0', textAlign: 'center' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>Locations Effectuées</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#0284c7', marginTop: '2px' }}>
+                    {driver360ModalData.driver?.rentals_count || 1} contrat(s)
+                  </div>
+                </div>
+                <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #e2e8f0', textAlign: 'center' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>PV Radars NARSA</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: (driver360ModalData.tickets?.length || 0) > 0 ? '#dc2626' : '#059669', marginTop: '2px' }}>
+                    {driver360ModalData.tickets?.length || 0} infraction(s)
+                  </div>
+                </div>
+              </div>
+
+              {/* Coordonnées & Scoring */}
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', marginBottom: '20px' }}>
+                <h4 style={{ margin: '0 0 10px 0', fontSize: '0.9rem', color: '#0f172a', fontWeight: 800 }}>Coordonnées & Documents</h4>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '0.85rem' }}>
+                  <div><strong>Téléphone :</strong> {driver360ModalData.driver?.client_phone || '—'}</div>
+                  <div><strong>Email :</strong> {driver360ModalData.driver?.client_email || '—'}</div>
+                  <div><strong>Véhicule favori :</strong> {driver360ModalData.driver?.preferred_car || 'Toyota Land Cruiser'}</div>
+                  <div><strong>Statut VIP :</strong> {driver360ModalData.driver?.vip ? 'Oui (Client Privilège)' : 'Non'}</div>
+                  <div style={{ gridColumn: 'span 2' }}><strong>Notes internes :</strong> {driver360ModalData.driver?.notes || 'RAS'}</div>
+                </div>
+              </div>
+
+              {/* Infractions NARSA associées */}
+              {driver360ModalData.tickets && driver360ModalData.tickets.length > 0 && (
+                <div style={{ marginBottom: '20px' }}>
+                  <h4 style={{ margin: '0 0 10px 0', fontSize: '0.9rem', color: '#dc2626', fontWeight: 800 }}>
+                    Infractions & PV Radars Associés ({driver360ModalData.tickets.length})
+                  </h4>
+                  <div style={{ border: '1px solid #fecaca', borderRadius: '10px', overflow: 'hidden' }}>
+                    {driver360ModalData.tickets.map((t, idx) => (
+                      <div key={idx} style={{ padding: '10px 14px', background: '#fff5f5', borderBottom: idx < driver360ModalData.tickets.length - 1 ? '1px solid #fed7d7' : 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem' }}>
+                        <div>
+                          <strong>{t.ticket_number}</strong> · {t.location}
+                          <span style={{ display: 'block', color: '#64748b', fontSize: '0.75rem' }}>{t.flash_datetime}</span>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <strong style={{ color: '#dc2626' }}>{t.amount} MAD</strong>
+                          <span style={{ display: 'block', color: t.status === 'en_attente' ? '#d97706' : '#059669', fontSize: '0.75rem', fontWeight: 700 }}>
+                            {t.status === 'en_attente' ? 'À imputer' : 'Réglé CMI'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Boutons d'action */}
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <a
+                  href={'https://wa.me/' + (driver360ModalData.driver?.client_phone || '').replace(/\D/g, '')}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ flex: 1, padding: '12px', background: '#059669', color: '#fff', borderRadius: '10px', fontWeight: 700, textAlign: 'center', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                >
+                  Contacter via WhatsApp
+                </a>
+                <button
+                  type="button"
+                  className="btn-table-cancel"
+                  onClick={() => setDriver360ModalData(null)}
+                  style={{ flex: 1, padding: '12px' }}
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL DÉTAILS CMI TIKI GUARD ================= */}
+      {cmiDetailModalData && (
+        <div
+          className="modal-overlay active"
+          id="modalCmiDetail"
+          style={{ display: 'flex', zIndex: 9999 }}
+          onClick={(e) => {
+            if (e.target.id === 'modalCmiDetail') setCmiDetailModalData(null);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: '640px' }}>
+            <button className="modal-close-btn" onClick={() => setCmiDetailModalData(null)} aria-label="Fermer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+
+            <div style={{ padding: '24px 28px 12px', borderBottom: '1px solid #e2e8f0' }}>
+              <span className="badge-status-pill blue" style={{ marginBottom: '6px', display: 'inline-block' }}>Tiki Guard Séquestre CMI</span>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                Dossier Caution Contrat #{cmiDetailModalData.contract_ref}
+              </h3>
+              <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0' }}>
+                Empreinte bancaire de garantie enregistrée via le Centre Monétique Interbancaire.
+              </p>
+            </div>
+
+            <div style={{ padding: '20px 28px 28px' }}>
+              <div style={{ background: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: '12px', padding: '18px', marginBottom: '20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                  <span style={{ fontSize: '0.8rem', color: '#0369a1', fontWeight: 700 }}>MONTANT EN SÉQUESTRE</span>
+                  <span className="badge-status-pill green">Pré-autorisation Verrouillée</span>
+                </div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#0369a1' }}>
+                  {Number(cmiDetailModalData.deposit_amount || 10000).toLocaleString('fr-FR')} MAD
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '0.85rem', marginBottom: '20px' }}>
+                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Conducteur au volant</span>
+                  <strong style={{ color: '#0f172a', fontSize: '0.95rem' }}>{cmiDetailModalData.driver_name || 'Locataire'}</strong>
+                </div>
+                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Véhicule loué</span>
+                  <strong style={{ color: '#0f172a', fontSize: '0.95rem' }}>{cmiDetailModalData.vehicle_title || 'Dacia Duster 4x4'}</strong>
+                </div>
+                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Code Autorisation CMI</span>
+                  <strong style={{ color: '#0284c7', fontFamily: 'monospace' }}>{cmiDetailModalData.cmi_auth_code || 'CMI-AUTH-784192'}</strong>
+                </div>
+                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Banque & Carte Masquée</span>
+                  <strong style={{ color: '#0f172a' }}>{cmiDetailModalData.bank_name || 'Attijariwafa Bank'} ({cmiDetailModalData.cmi_card_masked || '•••• 5142'})</strong>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="btn-dash-action"
+                  onClick={() => handleViewReleaseCert(cmiDetailModalData.contract_ref)}
+                  style={{ flex: 1, padding: '12px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700 }}
+                >
+                  Télécharger Attestation Séquestre
+                </button>
+                <button
+                  type="button"
+                  className="btn-table-cancel"
+                  onClick={() => setCmiDetailModalData(null)}
+                  style={{ flex: 1, padding: '12px' }}
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

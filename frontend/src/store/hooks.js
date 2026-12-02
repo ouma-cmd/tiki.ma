@@ -1,5 +1,30 @@
+import { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { authApi } from '../services';
+import {
+  selectCars,
+  selectCarsLoading,
+  selectCarsRevalidating,
+  selectCarsError,
+  selectCarsLastFetchedAt,
+  fetchCarsThunk,
+  setCarsList,
+  addCarToList,
+  updateCarInList,
+  removeCar,
+} from './slices/carsSlice';
+import {
+  selectProperties,
+  selectPropertiesLoading,
+  selectPropertiesRevalidating,
+  selectPropertiesError,
+  selectPropertiesLastFetchedAt,
+  fetchPropertiesThunk,
+  setPropertiesList,
+  addPropertyToList,
+  updatePropertyInList,
+  removeProperty,
+} from './slices/propertiesSlice';
 import {
   selectAuth,
   selectCurrentUser,
@@ -167,3 +192,65 @@ export const useBooking = () => {
 };
 
 export const useReservation = useBooking;
+
+// 6. Hook useCars() connecté au Store Redux (Cache Stale-While-Revalidate)
+export const useCars = () => {
+  const dispatch = useDispatch();
+  const cars = useSelector(selectCars);
+  const isLoading = useSelector(selectCarsLoading);
+  const isRevalidating = useSelector(selectCarsRevalidating);
+  const error = useSelector(selectCarsError);
+  const lastFetchedAt = useSelector(selectCarsLastFetchedAt);
+
+  const loadCars = useCallback(
+    (params = {}, force = false) => {
+      // Si les données sont déjà en cache et qu'on ne force pas, pas besoin d'écraser
+      return dispatch(fetchCarsThunk(params));
+    },
+    [dispatch]
+  );
+
+  return {
+    cars,
+    isLoading,
+    isRevalidating,
+    error,
+    lastFetchedAt,
+    loadCars,
+    setCars: (list) => dispatch(setCarsList(list)),
+    addCar: (car) => dispatch(addCarToList(car)),
+    updateCar: (car) => dispatch(updateCarInList(car)),
+    deleteCar: (id) => dispatch(removeCar(id)),
+  };
+};
+
+// 7. Hook useProperties() connecté au Store Redux (Cache Stale-While-Revalidate)
+export const useProperties = () => {
+  const dispatch = useDispatch();
+  const properties = useSelector(selectProperties);
+  const isLoading = useSelector(selectPropertiesLoading);
+  const isRevalidating = useSelector(selectPropertiesRevalidating);
+  const error = useSelector(selectPropertiesError);
+  const lastFetchedAt = useSelector(selectPropertiesLastFetchedAt);
+
+  const loadProperties = useCallback(
+    (filters = {}) => {
+      return dispatch(fetchPropertiesThunk(filters));
+    },
+    [dispatch]
+  );
+
+  return {
+    properties,
+    isLoading,
+    isRevalidating,
+    error,
+    lastFetchedAt,
+    loadProperties,
+    setProperties: (list) => dispatch(setPropertiesList(list)),
+    addProperty: (property) => dispatch(addPropertyToList(property)),
+    updateProperty: (property) => dispatch(updatePropertyInList(property)),
+    deleteProperty: (id) => dispatch(removeProperty(id)),
+  };
+};
+

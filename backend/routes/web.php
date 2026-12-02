@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\SocialAuthController;
 
 Route::get('/', function () {
     return response()->json([
@@ -10,3 +11,8 @@ Route::get('/', function () {
         'endpoints' => '/api',
     ]);
 });
+
+// Routes OAuth directes (Google & Facebook)
+Route::get('/auth/{provider}/redirect', [SocialAuthController::class, 'redirect']);
+Route::get('/auth/{provider}/callback', [SocialAuthController::class, 'callback']);
+

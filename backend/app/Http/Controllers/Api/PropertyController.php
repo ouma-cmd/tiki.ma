@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Review;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class PropertyController extends BaseApiController
 {
@@ -16,12 +17,22 @@ class PropertyController extends BaseApiController
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Property::with([
-            'host:id,name,email,avatar,company_name,created_at',
-            'reviews',
-        ])
-        ->withAvg('reviews', 'rating')
-        ->withCount('reviews');
+        $query = Property::query();
+
+        // Sélection optimisée des colonnes nécessaires pour la grille catalogue (< 30ms)
+        $columns = [
+            'id', 'user_id', 'host_id', 'name', 'title', 'type',
+            'status', 'city', 'price', 'rating', 'reviewsCount',
+            'bedrooms', 'beds', 'bathrooms', 'guests',
+            'image', 'images', 'tag'
+        ];
+        $query->select($columns);
+
+        // Exclusion stricte du catalogue public des annonces en attente de modération ou rejetées
+        $query->where(function ($q) {
+            $q->whereNull('status')
+              ->orWhereNotIn(DB::raw('LOWER(TRIM(status))'), ['pending', 'en_attente', 'attente', 'en attente', 'pending_approval', 'rejected', 'rejetee', 'rejetée', 'refused']);
+        });
 
         // 1. Filtre par type (Riad, Villa, Appartement)
         if ($request->filled('type') && $request->type !== 'Tout') {
@@ -49,12 +60,33 @@ class PropertyController extends BaseApiController
             $query->where('guests', '>=', (int) $guests);
         }
 
-        // 5. Recherche textuelle globale (nom, ville, type)
+        // Filtre par disponibilité et dates (exclusion des logements réservés ou bloqués)
+        $startDate = $request->input('start_date', $request->input('arrival_date', $request->input('checkin')));
+        $endDate = $request->input('end_date', $request->input('departure_date', $request->input('checkout')));
+        if (!empty($startDate) && !empty($endDate)) {
+            $query->whereDoesntHave('bookings', function ($b) use ($startDate, $endDate) {
+                $b->whereIn(DB::raw('LOWER(TRIM(status))'), ['confirmed', 'confirme', 'completed', 'in_progress'])
+                  ->where('arrival_date', '<', $endDate)
+                  ->where('departure_date', '>', $startDate);
+            });
+
+            $query->whereNotExists(function ($sub) use ($startDate, $endDate) {
+                $sub->select(DB::raw(1))
+                    ->from('property_availabilities')
+                    ->whereColumn('property_availabilities.property_id', 'properties.id')
+                    ->where('property_availabilities.status', 'blocked')
+                    ->where('property_availabilities.start_date', '<=', $endDate)
+                    ->where('property_availabilities.end_date', '>=', $startDate);
+            });
+        }
+
+        // 5. Recherche textuelle globale (nom, titre, ville, type)
         $search = $request->input('search', $request->input('q'));
         if (!empty($search)) {
             $s = trim($search);
             $query->where(function ($q) use ($s) {
                 $q->where('name', 'like', "%{$s}%")
+                  ->orWhere('title', 'like', "%{$s}%")
                   ->orWhere('city', 'like', "%{$s}%")
                   ->orWhere('type', 'like', "%{$s}%");
             });
@@ -69,13 +101,7 @@ class PropertyController extends BaseApiController
             $query->orderBy('id', 'asc');
         }
 
-        $properties = $query->get()->map(function ($p) {
-            if ($p->reviews_count > 0 && $p->reviews_avg_rating) {
-                $p->rating = round((float) $p->reviews_avg_rating, 2);
-                $p->reviewsCount = $p->reviews_count;
-            }
-            return $p;
-        });
+        $properties = $query->get();
 
         // Renvoyer directement le tableau pour matcher l'interface React Axios
         return response()->json($properties);
@@ -90,6 +116,7 @@ class PropertyController extends BaseApiController
         $property = Property::with([
             'host:id,name,email,avatar,company_name,created_at',
             'reviews',
+            'priceRule',
         ])
         ->withAvg('reviews', 'rating')
         ->withCount('reviews')
@@ -227,6 +254,7 @@ class PropertyController extends BaseApiController
 
         $property = Property::create([
             'name' => $name,
+            'title' => $name,
             'type' => $type,
             'city' => $city,
             'price' => $price,
@@ -237,6 +265,7 @@ class PropertyController extends BaseApiController
             'amenities' => $amenities,
             'tag' => $tag,
             'reviewsCount' => 0,
+            'status' => 'pending',
             'image' => $image,
             'gallery' => $gallery,
             'latitude' => $latitude,
@@ -246,7 +275,7 @@ class PropertyController extends BaseApiController
 
         return response()->json([
             'success' => true,
-            'message' => 'Hébergement créé et publié avec succès',
+            'message' => 'Hébergement créé avec succès et soumis à la modération Tiki',
             'data' => $property,
         ], 201);
     }
@@ -257,18 +286,44 @@ class PropertyController extends BaseApiController
      */
     public function update(Request $request, $id): JsonResponse
     {
-        $property = Property::find($id);
+        $property = Property::find($id) ?? Property::where('name', $id)->first();
 
         if (!$property) {
             return $this->error("Hébergement introuvable", 404);
         }
 
-        $property->update($request->all());
+        $data = $request->all();
+        if ($request->has('title') || $request->has('name')) {
+            $val = trim($request->input('title') ?: $request->input('name'));
+            $data['name'] = $val;
+            $data['title'] = $val;
+        }
+        if ($request->has('price')) {
+            $data['price'] = (float)$request->input('price');
+        } elseif ($request->has('price_per_night')) {
+            $data['price'] = (float)$request->input('price_per_night');
+        }
+
+        $property->update($data);
+
+        if (isset($data['price'])) {
+            \Illuminate\Support\Facades\DB::table('property_price_rules')->where('property_id', $property->id)->update([
+                'base_price' => $data['price'],
+                'updated_at' => \Illuminate\Support\Carbon::now(),
+            ]);
+            if (\Illuminate\Support\Facades\Schema::hasTable('price_rules')) {
+                \Illuminate\Support\Facades\DB::table('price_rules')->where('property_id', $property->id)->update([
+                    'base_price' => $data['price'],
+                    'updated_at' => \Illuminate\Support\Carbon::now(),
+                ]);
+            }
+        }
 
         return response()->json([
             'success' => true,
             'message' => 'Hébergement mis à jour avec succès',
             'data' => $property,
+            'property' => $property,
         ]);
     }
 

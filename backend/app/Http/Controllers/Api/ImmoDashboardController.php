@@ -26,19 +26,23 @@ class ImmoDashboardController extends BaseApiController
         $hostId = $user ? $user->id : 12;
 
         // 1. Liste réelle des propriétés de l'hôte
-        $properties = Property::where('host_id', $hostId)
+        $properties = Property::where(function ($q) use ($hostId) {
+            $q->where('host_id', $hostId)->orWhere('user_id', $hostId);
+        })
             ->with(['reviews'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
             ->orderBy('id', 'desc')
             ->get();
 
-        $propIds = $properties->pluck('id')->toArray();
-
-        // 2. Réservations réelles liées à ses biens
-        $bookings = Booking::whereIn('property_id', $propIds)
-            ->with(['property', 'user'])
-            ->orderBy('created_at', 'desc')
+        // 2. Réservations réelles liées à ses biens (double condition sécurisée)
+        $bookings = Booking::with(['user', 'property'])
+            ->whereNotNull('property_id')
+            ->where(function ($q) use ($hostId) {
+                $q->where('host_id', $hostId)
+                  ->orWhereHas('property', fn($pq) => $pq->where('user_id', $hostId));
+            })
+            ->orderByDesc('created_at')
             ->get();
 
         // 3. Calculs réels de finances
@@ -219,10 +223,17 @@ class ImmoDashboardController extends BaseApiController
      */
     public function recentBookings(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?? $request->user() ?? User::where('role', 'host')->first();
+        $hostId = $user ? $user->id : 12;
+
         $bookings = Booking::with(['property', 'user'])
             ->whereNotNull('property_id')
-            ->orderBy('id', 'desc')
-            ->limit(5)
+            ->where(function ($q) use ($hostId) {
+                $q->where('host_id', $hostId)
+                  ->orWhereHas('property', fn($pq) => $pq->where('user_id', $hostId));
+            })
+            ->orderByDesc('created_at')
+            ->limit(10)
             ->get();
 
         $statusFrMap = [

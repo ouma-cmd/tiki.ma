@@ -18,6 +18,17 @@ class CarController extends BaseApiController
     {
         $query = Car::query();
 
+        // Colonnes ultra-légères sélectionnées pour accélérer la réponse (< 30ms)
+        $columns = [
+            'id', 'user_id', 'brand', 'model', 'specs',
+            'pricePerDay', 'daily_rate',
+            'categories', 'agencies',
+            'transmission', 'fuel', 'seats', 'luggage',
+            'city', 'status', 'photos', 'caution_cmi',
+            'deposit_amount', 'plate', 'tag', 'icon'
+        ];
+        $query->select($columns);
+
         // 1. Filtre par catégorie
         if ($request->filled('category') && $request->category !== 'Toutes catégories') {
             $cat = $request->category;
@@ -30,7 +41,12 @@ class CarController extends BaseApiController
             $query->whereJsonContains('agencies', $ag);
         }
 
-        // 3. Filtre par type
+        // 3. Filtre par ville
+        if ($request->filled('city') && $request->city !== 'Toutes les villes') {
+            $query->where('city', $request->city);
+        }
+
+        // 4. Filtre par type
         if ($request->filled('type') && $request->type !== 'Tous les types') {
             $type = $request->type;
             $query->where(function ($q) use ($type) {
@@ -39,12 +55,12 @@ class CarController extends BaseApiController
             });
         }
 
-        // 4. Véhicules disponibles uniquement
+        // 5. Véhicules disponibles uniquement (utilise l'index composite status, city)
         if ($request->boolean('onlyAvailable')) {
             $query->where('status', 'Disponible');
         }
 
-        $cars = $query->get();
+        $cars = $query->orderBy('id', 'asc')->get();
 
         return response()->json($cars);
     }

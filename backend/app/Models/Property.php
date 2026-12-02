@@ -37,10 +37,14 @@ class Property extends Model
         'longitude',
         'host_id',
         'user_id',
-        'status',            // 'published', 'pending_approval', 'rejected'
+        'status',            // 'actif', 'pause', 'attente', 'rejetee'
+        'moderation_status', // 'pending', 'approved', 'rejected'
+        'is_online',         // boolean
+        'rejection_reason',
     ];
 
     protected $casts = [
+        'is_online' => 'boolean',
         'amenities' => 'array',
         'gallery' => 'array',
         'images' => 'array',
@@ -66,6 +70,8 @@ class Property extends Model
         'description',
         'images',
         'host',
+        'photos_count',
+        'photosCount',
     ];
 
     public function getTitleAttribute()
@@ -157,8 +163,39 @@ class Property extends Model
         return $this->hasMany(Booking::class);
     }
 
+    public function availabilities()
+    {
+        return $this->hasMany(PropertyAvailability::class, 'property_id');
+    }
+
+    public function priceRule()
+    {
+        return $this->hasOne(PropertyPriceRule::class, 'property_id');
+    }
+
+    public function getPhotosCountAttribute()
+    {
+        if ($this->relationLoaded('photos')) {
+            return $this->photos->count();
+        }
+        $count = $this->photos()->count();
+        if ($count > 0) {
+            return $count;
+        }
+        $gallery = $this->gallery;
+        if (is_array($gallery) && count($gallery) > 0) {
+            return count($gallery);
+        }
+        return $this->image ? 1 : 0;
+    }
+
     public function reviews()
     {
         return $this->hasMany(Review::class);
+    }
+
+    public function photos()
+    {
+        return $this->hasMany(PropertyPhoto::class, 'property_id')->orderBy('is_cover', 'desc')->orderBy('sort_order', 'asc')->orderBy('id', 'asc');
     }
 }

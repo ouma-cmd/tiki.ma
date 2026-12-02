@@ -1,10 +1,12 @@
 import React, { useRef, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { propertiesApi, carsApi, publicApi } from "../services";
+import { publicApi } from "../services";
 import { PropertyCard } from "../components/PropertyCard";
 import { PropertyCardSkeleton } from "../components/PropertyCardSkeleton";
+import { CarCardSkeleton } from "../components/CarCardSkeleton";
 import { CarCard } from "../components/CarCard";
 import { Icon } from "../components/Icons";
+import { useCars, useProperties } from "../store";
 
 // Composant réutilisable pour une rangée de logements avec défilement
 const PropertyRow = ({ title, link, properties, onSelectProperty, onOpenLightbox, onNavigate, loading }) => {
@@ -35,7 +37,7 @@ const PropertyRow = ({ title, link, properties, onSelectProperty, onOpenLightbox
       </div>
       <div className={loading ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6" : "row"} ref={rowRef}>
         {loading
-          ? Array.from({ length: 4 }).map((_, index) => <PropertyCardSkeleton key={index} />)
+          ? Array.from({ length: 4 }).map((_, index) => <PropertyCardSkeleton key={`home-prop-skel-${index}`} />)
           : properties.map((property) => (
               <PropertyCard
                 key={property.id}
@@ -59,10 +61,12 @@ export const HomePage = ({
   const navigate = propNavigate || routerNavigate;
   const carsRef = useRef(null);
 
-  // Données des logements et véhicules (depuis MySQL / Laravel API)
-  const [properties, setProperties] = useState([]);
-  const [cars, setCars] = useState(() => carsApi.getInitial?.() || []);
-  const [loading, setLoading] = useState(true);
+  // Données des logements et véhicules depuis Redux Toolkit (Cache instantané Stale-While-Revalidate)
+  const { properties, isLoading: isPropsLoading, loadProperties, deleteProperty } = useProperties();
+  const { cars, isLoading: isCarsLoading, loadCars, deleteCar } = useCars();
+
+  const isPropertiesInitialLoading = isPropsLoading && properties.length === 0;
+  const isCarsInitialLoading = isCarsLoading && cars.length === 0;
 
   // Statistiques réelles globales de la plateforme (100% dynamiques depuis MySQL tiki_ma)
   const [stats, setStats] = useState({ properties: 0, cars: 0, cities: 0, rating: '4,9' });
@@ -94,69 +98,50 @@ export const HomePage = ({
     };
   }, []);
 
-  // Chargement des données au démarrage et écoute des mises à jour en direct
+  // Chargement des données au démarrage et écoute des mises à jour en direct via Redux
   useEffect(() => {
     let isMounted = true;
 
-    const loadData = () => {
-      setLoading(true);
-      Promise.all([propertiesApi.getAll(), carsApi.getAll()])
-        .then(([propsData, carsData]) => {
-          if (isMounted) {
-            if (Array.isArray(propsData)) setProperties(propsData);
-            if (Array.isArray(carsData)) setCars(carsData);
-          }
-        })
-        .catch((err) => console.error("[Axios HomePage error]", err))
-        .finally(() => {
-          if (isMounted) setLoading(false);
-        });
-    };
-
-    loadData();
+    // Déclenchement de la réactualisation Stale-While-Revalidate
+    loadProperties();
+    loadCars();
 
     // Réactivité en direct : si un logement est ajouté, supprimé ou modifié
     const handlePropertiesUpdated = (event) => {
       if (!isMounted) return;
-      if (event?.detail?.action === 'create' && event?.detail?.property) {
-        setProperties((prev) => {
-          const exists = prev.some((p) => String(p.id) === String(event.detail.property.id));
-          return exists ? prev : [event.detail.property, ...prev];
-        });
+      if (event?.detail?.action === 'delete' && event?.detail?.id) {
+        deleteProperty(event.detail.id);
       }
-      propertiesApi.getAll().then((updatedList) => {
-        if (isMounted && Array.isArray(updatedList)) {
-          setProperties(updatedList);
-        }
-      });
+      loadProperties();
     };
 
     // Réactivité en direct : si un véhicule est supprimé, modifié ou ajouté
     const handleCarsUpdated = (event) => {
       if (!isMounted) return;
       if (event?.detail?.action === 'delete' && event?.detail?.id) {
-        setCars((prev) => prev.filter((c) => String(c.id) !== String(event.detail.id)));
+        deleteCar(event.detail.id);
       }
-      carsApi.getAll().then((updatedList) => {
-        if (isMounted && Array.isArray(updatedList)) {
-          setCars(updatedList);
-        }
-      });
+      loadCars();
+    };
+
+    const handleStorage = () => {
+      loadProperties();
+      loadCars();
     };
 
     window.addEventListener('tiki:properties-updated', handlePropertiesUpdated);
     window.addEventListener('tiki:cars-updated', handleCarsUpdated);
-    window.addEventListener('storage', loadData);
-    window.addEventListener('focus', loadData);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleStorage);
 
     return () => {
       isMounted = false;
       window.removeEventListener('tiki:properties-updated', handlePropertiesUpdated);
       window.removeEventListener('tiki:cars-updated', handleCarsUpdated);
-      window.removeEventListener('storage', loadData);
-      window.removeEventListener('focus', loadData);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleStorage);
     };
-  }, []);
+  }, [loadProperties, loadCars, deleteProperty, deleteCar]);
 
   // Faire défiler la rangée des véhicules
   const scrollCars = (direction) => {
@@ -191,7 +176,7 @@ export const HomePage = ({
             title={section.title}
             link={section.link}
             properties={section.items}
-            loading={loading}
+            loading={isPropertiesInitialLoading}
             onSelectProperty={onSelectProperty}
             onOpenLightbox={onOpenLightbox}
             onNavigate={navigate}
@@ -206,7 +191,7 @@ export const HomePage = ({
               <button className="all" onClick={() => navigate("/cars")}>
                 Voir tout
               </button>
-              {!loading && (
+              {!isCarsInitialLoading && (
                 <>
                   <button aria-label="Précédent" onClick={() => scrollCars(-1)}>‹</button>
                   <button aria-label="Suivant" onClick={() => scrollCars(1)}>›</button>
@@ -214,9 +199,9 @@ export const HomePage = ({
               )}
             </div>
           </div>
-          <div className={loading ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6" : "row"} ref={carsRef}>
-            {loading
-              ? Array.from({ length: 4 }).map((_, index) => <PropertyCardSkeleton key={index} />)
+          <div className={isCarsInitialLoading ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6" : "row"} ref={carsRef}>
+            {isCarsInitialLoading
+              ? Array.from({ length: 4 }).map((_, index) => <CarCardSkeleton key={`home-car-skel-${index}`} />)
               : cars.map((car) => (
                   <CarCard
                     key={`home-car-${car.id}`}

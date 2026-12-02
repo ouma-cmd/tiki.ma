@@ -11,6 +11,7 @@ import {
   OwnerPage,
   AuthPage,
   Login,
+  OAuthCallback,
   ContactPage,
   HostGatewayPage,
   ServicesPage,
@@ -95,6 +96,7 @@ export const AppRoutes = ({
       {/* Authentification & Connexion */}
       <Route path="/login" element={<Login initialMode="login" />} />
       <Route path="/auth" element={<AuthPage />} />
+      <Route path="/auth/callback" element={<OAuthCallback />} />
       <Route path="/reg" element={<Navigate to="/auth?mode=signup" replace />} />
 
       {/* ========================================================= */}

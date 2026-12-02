@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../store';
 import { apiClient } from '../services/api';
+import { useRealtimeChat } from '../hooks/useRealtimeChat';
 
 const DEFAULT_SUPPORT_THREAD = {
   support: {
@@ -44,13 +45,18 @@ export const FloatingChatWidget = () => {
 
   const messagesEndRef = useRef(null);
   const moreMenuRef = useRef(null);
+  const isFetchingConvsRef = useRef(false);
 
   // Synchronisation avec les vraies conversations isolées Laravel 11 / MySQL (GET /api/messages/conversations)
+  // Optimisé : déduplication des appels, dépendance sur user?.id (primitif) et polling ciblé
   useEffect(() => {
-    if (!isAuthenticated || !user) return;
+    if (!isAuthenticated || !user?.id) return;
 
     let isMounted = true;
     const syncConversations = async () => {
+      if (isFetchingConvsRef.current) return;
+      isFetchingConvsRef.current = true;
+
       try {
         const res = await apiClient.get('/messages/conversations');
         const list = Array.isArray(res) ? res : (res?.conversations || res?.data || []);
@@ -78,7 +84,7 @@ export const FloatingChatWidget = () => {
                 avatar: (c.avatar && c.avatar.length <= 3) ? c.avatar : (c.name ? c.name.slice(0, 2).toUpperCase() : 'TK'),
                 color: c.is_support ? 'linear-gradient(135deg, #059669, #10b981)' : 'linear-gradient(135deg, #1451f1, #0284c7)',
                 time: c.last_message?.time || existing.time || 'Aujourd’hui',
-                unread: typeof c.unread_count === 'number' ? c.unread_count : (existing.unread || 0),
+                unread: typeof c.unread_count === 'number' ? c.unread_count : 0,
                 online: true,
                 is_support: Boolean(c.is_support),
                 messages: existing.messages && existing.messages.length > 0
@@ -90,17 +96,23 @@ export const FloatingChatWidget = () => {
           });
         }
       } catch (err) {
-        // En cas d'indisponibilité
+        // En cas d'indisponibilité silencieuse
+      } finally {
+        isFetchingConvsRef.current = false;
       }
     };
 
     syncConversations();
-    const interval = setInterval(syncConversations, 5000);
+
+    // Polling actif uniquement lorsque le panneau est déplié ou à intervalle espacé (20s) pour préserver les requêtes
+    const pollInterval = isDockExpanded ? 8000 : 25000;
+    const interval = setInterval(syncConversations, pollInterval);
+
     return () => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, user?.id, isDockExpanded]);
 
   // Polling temps réel des messages du fil actif (GET /api/messages/conversations/:id)
   useEffect(() => {
@@ -251,6 +263,57 @@ export const FloatingChatWidget = () => {
   });
 
   const activeThread = activeThreadId ? threads[activeThreadId] : null;
+  const currentConversationId = activeThread?.conversation_id || (!isNaN(activeThreadId) ? Number(activeThreadId) : null);
+
+  // Synchronisation temps réel WebSockets via Laravel Reverb
+  useRealtimeChat({
+    activeConversationId: currentConversationId,
+    userId: user?.id,
+    onMessageReceived: (incoming) => {
+      if (user?.id && Number(incoming.sender_id) === Number(user.id)) return;
+
+      const bodyText = incoming.body || incoming.content || incoming.message || '';
+      const timeStr = incoming.time || 'À l’instant';
+      const msgId = incoming.id || Date.now();
+
+      setThreads((prev) => {
+        const targetKey =
+          Object.keys(prev).find(
+            (k) =>
+              Number(prev[k]?.conversation_id) === Number(incoming.conversation_id) ||
+              Number(k) === Number(incoming.conversation_id)
+          ) || activeThreadId || 'support';
+
+        const current = prev[targetKey];
+        if (!current) return prev;
+
+        const alreadyExists = (current.messages || []).some((m) => m.id === msgId);
+        if (alreadyExists) return prev;
+
+        const newIncoming = {
+          id: msgId,
+          text: bodyText,
+          message: bodyText,
+          content: bodyText,
+          sent: false,
+          is_me: false,
+          time: timeStr,
+        };
+
+        const isCurrentOpen = activeThreadId === targetKey && !isPopupMinimized;
+
+        return {
+          ...prev,
+          [targetKey]: {
+            ...current,
+            time: timeStr,
+            unread: isCurrentOpen ? 0 : (current.unread || 0) + 1,
+            messages: [...(current.messages || []), newIncoming],
+          },
+        };
+      });
+    },
+  });
 
   const handleOpenThread = (id) => {
     setActiveThreadId(id);

@@ -22,3 +22,4 @@ export * from './FloatingChatWidget';
 export * from './FloatingViewMode';
 export * from './DashboardSidebar';
 export * from './DashboardTopBar';
+export * from './dashboards';

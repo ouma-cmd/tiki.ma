@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { carsApi } from '../services';
 import { CarCard } from '../components/CarCard';
+import { CarCardSkeleton } from '../components/CarCardSkeleton';
 import { DatePicker } from '../components/DatePicker';
 import { Icon } from '../components/Icons';
-import { useToast } from '../store';
+import { useToast, useCars } from '../store';
 import { CAR_AGENCIES } from '../components/search/CarSearchBar';
 
 export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }) => {
@@ -12,7 +13,7 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
   const navigate = propNavigate || routerNavigate;
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
-  const [carsList, setCarsList] = useState(() => carsApi.getInitial?.() || []);
+  const { cars: carsList, isLoading: isCarsLoading, loadCars, deleteCar, setCars: setCarsStore } = useCars();
   const [categories, setCategories] = useState(() => [
     'Toutes catégories',
     'Économique',
@@ -24,7 +25,6 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
     'Avec chauffeur',
   ]);
   const [selectedCategory, setSelectedCategory] = useState('Toutes catégories');
-  const [loading, setLoading] = useState(false);
 
   // Statistiques dynamiques du bandeau véhicules
   const [carStats, setCarStats] = useState({
@@ -42,47 +42,30 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
   const carVehicleType = searchParams.get('type') || 'Tous les types';
   const [onlyAvailable, setOnlyAvailable] = useState(false);
 
-  // Chargement et synchronisation en direct des véhicules
+  // Chargement et synchronisation Stale-While-Revalidate des véhicules
   useEffect(() => {
-    const controller = new AbortController();
     let isMounted = true;
-    setLoading(true);
 
-    const fetchCars = (signal) => {
-      Promise.all([
-        carsApi.getAll(null, signal ? { signal } : {}),
-        carsApi.getCategories(signal ? { signal } : {}),
-      ])
-        .then(([carsData, catsData]) => {
-          if (isMounted) {
-            if (Array.isArray(carsData)) setCarsList(carsData);
-            if (Array.isArray(catsData) && catsData.length > 0) {
-              setCategories(catsData);
-            }
-          }
-        })
-        .catch((err) => {
-          if (!signal?.aborted) {
-            console.error('[Axios CarsPage error]', err);
-          }
-        })
-        .finally(() => {
-          if (isMounted) setLoading(false);
-        });
-    };
+    // Charger les véhicules via le store Redux (SWR instantané)
+    loadCars();
 
-    fetchCars(controller.signal);
+    // Charger les catégories depuis le serveur
+    carsApi.getCategories()
+      .then((catsData) => {
+        if (isMounted && Array.isArray(catsData) && catsData.length > 0) {
+          setCategories(catsData);
+        }
+      })
+      .catch((err) => {
+        console.warn('[CarsPage getCategories error]', err);
+      });
 
     const handleCarsUpdated = (event) => {
       if (!isMounted) return;
       if (event?.detail?.action === 'delete' && event?.detail?.id) {
-        setCarsList((prev) => prev.filter((c) => String(c.id) !== String(event.detail.id)));
+        deleteCar(event.detail.id);
       }
-      carsApi.getAll().then((updatedList) => {
-        if (isMounted && Array.isArray(updatedList)) {
-          setCarsList(updatedList);
-        }
-      });
+      loadCars();
     };
 
     window.addEventListener('tiki:cars-updated', handleCarsUpdated);
@@ -91,12 +74,11 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
 
     return () => {
       isMounted = false;
-      controller.abort();
       window.removeEventListener('tiki:cars-updated', handleCarsUpdated);
       window.removeEventListener('storage', handleCarsUpdated);
       window.removeEventListener('focus', handleCarsUpdated);
     };
-  }, []);
+  }, [loadCars, deleteCar]);
 
   // Chargement dynamique des statistiques réelles de la flotte depuis MySQL
   useEffect(() => {
@@ -289,7 +271,11 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
 
       {/* 2. Grille des Véhicules DIRECTEMENT SOUS LES FILTRES */}
       <div className="gr" id="cars" style={{ marginBottom: '48px' }}>
-        {filteredCars.length > 0 ? (
+        {isCarsLoading && carsList.length === 0 ? (
+          Array.from({ length: 6 }).map((_, index) => (
+            <CarCardSkeleton key={`car-skel-${index}`} />
+          ))
+        ) : filteredCars.length > 0 ? (
           filteredCars.map((car) => (
             <CarCard
               key={`car-card-${car.id}`}
@@ -300,7 +286,7 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
               onOpenLightbox={onOpenLightbox}
             />
           ))
-        ) : (
+        ) : !isCarsLoading && filteredCars.length === 0 ? (
           <div style={{ gridColumn: '1 / -1', padding: '40px 0', textAlign: 'center' }}>
             <p style={{ fontSize: '18px', color: 'var(--m)' }}>
               Aucun véhicule disponible pour ces critères de recherche.
@@ -313,7 +299,7 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
               Réinitialiser les filtres
             </button>
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* 3. Bandeau des statistiques — Descendu en bas de page */}

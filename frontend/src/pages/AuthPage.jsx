@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useAuth, useToast, DEMO_ACCOUNTS } from "../store";
-import { authApi } from "../services";
+import { authApi, getSocialAuthRedirectUrl } from "../services";
 
 export const AuthPage = ({
   initialMode = "signup",
@@ -42,6 +42,12 @@ export const AuthPage = ({
 
   // Sync mode and role with URL / prop changes
   useEffect(() => {
+    const errorParam = searchParams.get("error");
+    const msgParam = searchParams.get("message");
+    if (msgParam || errorParam) {
+      showToast(msgParam || "Erreur ou annulation lors de la connexion externe.");
+    }
+
     const currentMode =
       urlMode ||
       (typeof initialMode === "object" ? initialMode.mode : initialMode) ||
@@ -54,7 +60,7 @@ export const AuthPage = ({
     } else {
       setSegActive(0);
     }
-  }, [urlMode, urlRole, initialMode, initialRole]);
+  }, [urlMode, urlRole, initialMode, initialRole, searchParams, showToast]);
 
   const s = mode === "signup";
 
@@ -231,9 +237,21 @@ export const AuthPage = ({
   };
 
   const handleSocialLogin = async (provider) => {
-    showToast(
-      `La connexion par ${provider} requiert un compte synchronisé dans la base MySQL.`,
-    );
+    // Rôle choisi à l'écran : 0 = "Je voyage" -> "traveler", 1 = "Je loue mon bien" -> "host"
+    const selectedRole = segActive === 1 ? "host" : "traveler";
+    const roleLabel = selectedRole === "host" ? "Je loue mon bien" : "Je voyage";
+    const providerKey = String(provider).toLowerCase();
+
+    showToast(`Connexion via ${provider} (${roleLabel})...`);
+
+    try {
+      const redirectUrl = getSocialAuthRedirectUrl(providerKey, selectedRole);
+      // Redirection transparente vers le backend Laravel Socialite
+      window.location.href = redirectUrl;
+    } catch (err) {
+      console.error("[OAuth] Erreur redirection:", err);
+      showToast(`Impossible d'initialiser la connexion avec ${provider}.`);
+    }
   };
 
   const handleQuickDemo = async (roleKey) => {

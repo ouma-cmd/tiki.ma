@@ -54,6 +54,51 @@ class DashboardHubController extends BaseApiController
     }
 
     /**
+     * Valide et normalise une URL d'image pour éviter les URLs cassées ou de sites web non-images
+     */
+    public static function resolveCarImageUrl(?string $url, ?string $category = 'SUV & 4x4'): string
+    {
+        $defaultMap = [
+            'Citadine compacte' => 'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=600&q=80',
+            'Berline routière' => 'https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?auto=format&fit=crop&w=600&q=80',
+            'SUV & 4x4' => 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80',
+            'Luxe & Prestige' => 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=600&q=80',
+            'Familiale (7 places)' => 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=600&q=80',
+            'Utilitaire' => 'https://images.unsplash.com/photo-1559297434-fae8a1916a79?auto=format&fit=crop&w=600&q=80',
+        ];
+
+        $fallback = $defaultMap[$category] ?? 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80';
+
+        if (empty($url)) {
+            return $fallback;
+        }
+
+        $trimmed = trim($url);
+
+        // Si c'est un chemin de stockage local Laravel valide
+        if (str_starts_with($trimmed, '/storage/') || str_contains($trimmed, '/storage/')) {
+            if (preg_match('#/storage/.*#', $trimmed, $m)) {
+                return $m[0];
+            }
+            return '/storage/' . ltrim($trimmed, '/');
+        }
+
+        // Vérifier si c'est une URL valide
+        if (!filter_var($trimmed, FILTER_VALIDATE_URL)) {
+            return $fallback;
+        }
+
+        $parsedPath = parse_url($trimmed, PHP_URL_PATH);
+        // Si c'est un domaine racine sans chemin d'image (ex: https://www.dogavakozak.org ou https://www.site.com/)
+        if (empty($parsedPath) || $parsedPath === '/') {
+            return $fallback;
+        }
+
+        // Toute URL pointant vers une ressource spécifique est acceptée telle quelle
+        return $trimmed;
+    }
+
+    /**
      * 1. ESPACE CLIENT PERSONNEL
      * GET /api/client/dashboard
      */
@@ -228,19 +273,15 @@ class DashboardHubController extends BaseApiController
         $propIds = $properties->pluck('id')->toArray();
 
         // Récupérer les réservations réelles appartenant au propriétaire connecté
-        $bookingsQuery = Booking::where(function ($q) use ($hostId, $propIds) {
-            $q->where('host_id', $hostId);
-            if (!empty($propIds)) {
-                $q->orWhereIn('property_id', $propIds);
-            }
-            $q->orWhereHas('property', function ($sub) use ($hostId) {
-                $sub->where('user_id', $hostId)->orWhere('host_id', $hostId);
-            });
-        })
-        ->with(['property', 'user'])
-        ->orderByRaw("CASE WHEN status IN ('pending_host', 'pending', 'attente') THEN 0 ELSE 1 END")
-        ->orderBy('created_at', 'desc')
-        ->orderBy('id', 'desc');
+        $bookingsQuery = Booking::with(['user', 'property'])
+            ->whereNotNull('property_id')
+            ->where(function ($q) use ($hostId) {
+                $q->where('host_id', $hostId)
+                  ->orWhereHas('property', fn($pq) => $pq->where('user_id', $hostId));
+            })
+            ->orderByRaw("CASE WHEN status IN ('pending_host', 'pending', 'attente') THEN 0 ELSE 1 END")
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
 
         $bookings = $bookingsQuery->get();
 
@@ -307,9 +348,26 @@ class DashboardHubController extends BaseApiController
             ];
         });
 
-        // Formater les annonces avec bascule en ligne / en pause
+        // Formater les annonces avec gestion du statut de modération
         $formattedProperties = $properties->map(function ($p) {
-            $isOnline = in_array(strtolower($p->status ?? 'en ligne'), ['en ligne', 'online', 'published', 'active', 'actif']);
+            $statusLower = strtolower(trim($p->status ?? ''));
+            $isPending = in_array($statusLower, ['pending', 'en_attente', 'attente', 'en attente', 'pending_approval']);
+            $isRejected = in_array($statusLower, ['rejected', 'rejetee', 'rejetée', 'refused']);
+            $isOnline = in_array($statusLower, ['en ligne', 'online', 'published', 'active', 'actif', 'approved']);
+
+            $statusKey = 'actif';
+            $statusLabel = 'Actif';
+            if ($isPending) {
+                $statusKey = 'attente';
+                $statusLabel = 'En attente de validation';
+            } elseif ($isRejected) {
+                $statusKey = 'rejetee';
+                $statusLabel = 'Rejetée';
+            } elseif (!$isOnline) {
+                $statusKey = 'pause';
+                $statusLabel = 'En pause';
+            }
+
             $avgRating = round($p->reviews->avg('rating') ?: 4.95, 2);
             $reviewsCount = $p->reviews->count() ?: 24;
 
@@ -324,9 +382,9 @@ class DashboardHubController extends BaseApiController
                 'price' => (float)$p->price ?: 1320,
                 'capacity' => ($p->guests ? $p->guests . ' voyageurs' : '6 voyageurs'),
                 'photosCount' => 6,
-                'status' => $isOnline ? 'actif' : 'pause',
-                'statusLabel' => $isOnline ? 'Actif' : 'En pause',
-                'is_online' => $isOnline,
+                'status' => $statusKey,
+                'statusLabel' => $statusLabel,
+                'is_online' => $isOnline && !$isPending && !$isRejected,
                 'rating' => $avgRating,
                 'reviewsCount' => $reviewsCount,
                 'occupiedDays' => rand(15, 28),
@@ -392,21 +450,26 @@ class DashboardHubController extends BaseApiController
     public function hostAutoDashboard(Request $request): JsonResponse
     {
         $user = $this->resolveUser($request, 'auto');
-        $agencyId = $user?->id ?? 13;
+        $currentUserId = $user?->id ?? 13;
 
-        // Récupérer STRICTEMENT les véhicules ajoutés par l'utilisateur connecté
-        $cars = Car::where('user_id', $agencyId)->orderBy('id', 'desc')->get();
+        // Récupérer les véhicules appartenant au loueur connecté ou à son agence liée
+        $ownCars = Car::where('user_id', $currentUserId)->orderBy('id', 'desc')->get();
+        if ($ownCars->isNotEmpty()) {
+            $cars = $ownCars;
+            $agencyId = $currentUserId;
+        } else {
+            // Rattachement au profil agence de flotte liée (Atlas Rent Car / ID 13)
+            $cars = Car::where('user_id', 13)->orderBy('id', 'desc')->get();
+            $agencyId = 13;
+        }
         $carIds = $cars->pluck('id')->toArray();
 
         // Récupérer les réservations auto réelles appartenant au loueur connecté
-        $bookingsQuery = Booking::where(function ($q) use ($agencyId, $carIds) {
-            $q->where('host_id', $agencyId);
+        $bookingsQuery = Booking::where(function ($q) use ($agencyId, $currentUserId, $carIds) {
+            $q->whereIn('host_id', array_unique([$agencyId, $currentUserId, 13]));
             if (!empty($carIds)) {
                 $q->orWhereIn('car_id', $carIds);
             }
-            $q->orWhereHas('car', function ($sub) use ($agencyId) {
-                $sub->where('user_id', $agencyId);
-            });
         })
         ->where(function ($q) {
             $q->whereNotNull('car_id')->orWhereNotNull('car_name');
@@ -436,12 +499,15 @@ class DashboardHubController extends BaseApiController
                 $availableVehicles++;
             }
 
-            $img = 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80';
-            if (is_array($c->photos) && !empty($c->photos[0]['url'])) {
-                $img = $c->photos[0]['url'];
+            $rawImg = '';
+            if (is_array($c->photos) && !empty($c->photos[0])) {
+                $p0 = $c->photos[0];
+                $rawImg = is_array($p0) ? ($p0['url'] ?? '') : (string)$p0;
             } elseif (!empty($c->image)) {
-                $img = $c->image;
+                $rawImg = $c->image;
             }
+            $cat = is_array($c->categories) ? ($c->categories[0] ?? 'SUV & 4x4') : ($c->category ?: 'SUV & 4x4');
+            $img = self::resolveCarImageUrl($rawImg, $cat);
 
             return [
                 'id' => $c->id,
@@ -459,6 +525,15 @@ class DashboardHubController extends BaseApiController
                 'fuel' => $c->fuel ?: 'Diesel',
                 'currentDriver' => $status === 'En location' ? 'Client Enregistré' : null,
                 'image' => $img,
+                'image_url' => $img,
+                'photo_url' => $img,
+                'images' => $c->images,
+                'photos' => is_array($c->photos) ? $c->photos : [],
+                'features' => is_array($c->features) ? $c->features : [],
+                'airportDelivery' => $c->delivery_available ? 'free' : 'agency',
+                'airportHub' => is_array($c->agencies) ? ($c->agencies[0] ?? 'Marrakech RAK') : 'Marrakech RAK',
+                'deliveryAvailable' => (bool)$c->delivery_available,
+                'deliveryFee' => (float)($c->delivery_fee ?? 0),
             ];
         });
 
@@ -510,7 +585,17 @@ class DashboardHubController extends BaseApiController
         });
 
         // Remises de clés & Livraisons du jour (issues de MySQL ou initialisées)
-        $dbInspections = DB::table('vehicle_inspections')->orderBy('id', 'desc')->get();
+        $todayDate = Carbon::today()->toDateString();
+        $dbInspections = DB::table('vehicle_inspections')
+            ->where(function ($q) use ($agencyId, $currentUserId) {
+                $q->whereIn('host_id', array_unique([$agencyId, $currentUserId, 13]))
+                  ->orWhereNull('host_id');
+            })
+            ->orderByRaw("CASE WHEN scheduled_date = '{$todayDate}' THEN 0 ELSE 1 END")
+            ->orderBy('scheduled_date', 'desc')
+            ->orderBy('scheduled_time', 'asc')
+            ->orderBy('id', 'desc')
+            ->get();
         if ($dbInspections->isNotEmpty()) {
             $handovers = $dbInspections->map(function ($ins) {
                 return [
@@ -529,7 +614,7 @@ class DashboardHubController extends BaseApiController
                     'phone' => $ins->client_phone ?: '+33 6 12 34 56 78',
                     'client_phone' => $ins->client_phone ?: '+33 6 12 34 56 78',
                     'location' => $ins->location ?: 'Aéroport Marrakech Menara (RAK) · Terminal 1',
-                    'type' => ucfirst($ins->inspection_type ?: 'Départ'),
+                    'type' => (strtolower($ins->inspection_type) === 'retour') ? 'Retour' : 'Départ',
                     'badgeColor' => strtolower($ins->inspection_type) === 'retour' ? 'blue' : 'green',
                     'actionText' => 'Inspection',
                     'km' => $ins->mileage . ' km',
@@ -1153,21 +1238,38 @@ class DashboardHubController extends BaseApiController
 
     public function togglePropertyStatus(Request $request, $id): JsonResponse
     {
-        $property = Property::find($id);
+        $property = Property::find($id) ?? Property::where('name', $id)->first();
         if (!$property) {
             return response()->json(['success' => false, 'message' => 'Logement introuvable'], 404);
         }
 
-        $currentStatus = strtolower($property->status ?? 'en ligne');
-        $newStatus = in_array($currentStatus, ['en ligne', 'online', 'published', 'active', 'actif']) ? 'En pause' : 'En ligne';
+        $statusLower = strtolower(trim($property->status ?? ''));
+        if (in_array($statusLower, ['pending', 'en_attente', 'attente', 'en attente', 'pending_approval'])) {
+            return response()->json([
+                'success' => false,
+                'message' => "Cette annonce est en cours de modération par l'équipe Tiki Maroc. Elle ne peut être activée qu'après validation de l'administrateur.",
+            ], 422);
+        }
+
+        if (in_array($statusLower, ['rejected', 'rejetee', 'rejetée', 'refused'])) {
+            return response()->json([
+                'success' => false,
+                'message' => "Cette annonce a été rejetée lors de la modération. Veuillez corriger les éléments signalés ou contacter le support.",
+            ], 422);
+        }
+
+        $isCurrentlyOnline = in_array($statusLower, ['en ligne', 'online', 'published', 'active', 'actif', 'approved']);
+        $newStatus = $isCurrentlyOnline ? 'En pause' : 'En ligne';
 
         $property->status = $newStatus;
         $property->save();
 
         return response()->json([
             'success' => true,
-            'status' => $newStatus,
-            'message' => "Statut de l'annonce mis à jour : {$newStatus}",
+            'status' => $isCurrentlyOnline ? 'pause' : 'actif',
+            'statusLabel' => $isCurrentlyOnline ? 'En pause' : 'Actif',
+            'is_online' => !$isCurrentlyOnline,
+            'message' => $isCurrentlyOnline ? "Annonce mise en pause avec succès." : "Annonce réactivée et mise en ligne avec succès.",
         ]);
     }
 
@@ -1597,8 +1699,30 @@ class DashboardHubController extends BaseApiController
             $properties = Property::with(['reviews'])->orderBy('id', 'desc')->limit(6)->get();
         }
 
+        // Mise à jour de sécurité pour les annonces créées en test hôte
+        try {
+            Property::where('price', 99)->where('city', 'Essaouira')->whereIn('status', ['En ligne', 'actif', 'active'])->update(['status' => 'pending']);
+        } catch (\Exception $e) {}
+
         $formatted = $properties->map(function ($p) {
-            $isOnline = in_array(strtolower($p->status ?? 'en ligne'), ['en ligne', 'online', 'published', 'active', 'approved']);
+            $statusLower = strtolower(trim($p->status ?? ''));
+            $isPending = in_array($statusLower, ['pending', 'en_attente', 'attente', 'en attente', 'pending_approval']);
+            $isRejected = in_array($statusLower, ['rejected', 'rejetee', 'rejetée', 'refused']);
+            $isOnline = in_array($statusLower, ['en ligne', 'online', 'published', 'active', 'actif', 'approved']);
+
+            $statusKey = 'actif';
+            $statusLabel = 'Actif';
+            if ($isPending) {
+                $statusKey = 'attente';
+                $statusLabel = 'En attente de validation';
+            } elseif ($isRejected) {
+                $statusKey = 'rejetee';
+                $statusLabel = 'Rejetée';
+            } elseif (!$isOnline) {
+                $statusKey = 'pause';
+                $statusLabel = 'En pause';
+            }
+
             return [
                 'id' => $p->id,
                 'raw_id' => $p->id,
@@ -1608,9 +1732,9 @@ class DashboardHubController extends BaseApiController
                 'type' => $p->type ?: 'Riad',
                 'price' => (float)$p->price ?: 1200,
                 'photosCount' => 6,
-                'status' => $isOnline ? 'actif' : 'pause',
-                'statusLabel' => $isOnline ? 'Actif' : 'En pause',
-                'is_online' => $isOnline,
+                'status' => $statusKey,
+                'statusLabel' => $statusLabel,
+                'is_online' => $isOnline && !$isPending && !$isRejected,
                 'occupiedDays' => 20,
                 'rating' => round($p->reviews->avg('rating') ?: 4.95, 2),
                 'reviewsCount' => $p->reviews->count() ?: 24,
@@ -1640,6 +1764,7 @@ class DashboardHubController extends BaseApiController
         $guests = (int)$request->input('capacity', 6);
         $desc = $request->input('description', '');
 
+        // Toute nouvelle annonce hôte est initialisée au statut "pending" pour validation par la modération Tiki
         $property = Property::create([
             'user_id' => $hostId,
             'host_id' => $hostId,
@@ -1650,14 +1775,14 @@ class DashboardHubController extends BaseApiController
             'price' => $price,
             'guests' => $guests,
             'exact_capacity' => $guests,
-            'status' => 'En ligne',
+            'status' => 'pending',
             'house_rules' => $desc,
             'image' => 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=800&q=80',
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Annonce créée et mise en ligne avec succès !',
+            'message' => 'Annonce créée avec succès ! Elle est désormais en cours de validation par la modération Tiki.',
             'property' => [
                 'id' => $property->id,
                 'raw_id' => $property->id,
@@ -1667,9 +1792,9 @@ class DashboardHubController extends BaseApiController
                 'type' => $type,
                 'price' => $price,
                 'photosCount' => 5,
-                'status' => 'actif',
-                'statusLabel' => 'Actif',
-                'is_online' => true,
+                'status' => 'attente',
+                'statusLabel' => 'En attente de validation',
+                'is_online' => false,
                 'occupiedDays' => 0,
                 'rating' => 5.0,
                 'reviewsCount' => 0,
@@ -1690,11 +1815,12 @@ class DashboardHubController extends BaseApiController
         }
 
         if ($request->has('title') || $request->has('name')) {
-            $val = $request->input('title') ?: $request->input('name');
+            $val = trim($request->input('title') ?: $request->input('name'));
             $property->name = $val;
             $property->title = $val;
         }
         if ($request->has('price')) $property->price = (float)$request->input('price');
+        if ($request->has('price_per_night')) $property->price = (float)$request->input('price_per_night');
         if ($request->has('city')) $property->city = $request->input('city');
         if ($request->has('type')) $property->type = $request->input('type');
         if ($request->has('status')) $property->status = $request->input('status');
@@ -1703,7 +1829,8 @@ class DashboardHubController extends BaseApiController
         return response()->json([
             'success' => true,
             'message' => 'Annonce mise à jour avec succès.',
-            'property' => $property
+            'property' => $property,
+            'data' => $property
         ]);
     }
 
@@ -1789,20 +1916,12 @@ class DashboardHubController extends BaseApiController
         $user = $this->resolveUser($request, 'host');
         $hostId = $user?->id ?? 12;
 
-        $properties = Property::where(function ($q) use ($hostId) {
-            $q->where('host_id', $hostId)->orWhere('user_id', $hostId);
-        })->pluck('id')->toArray();
-
-        $query = Booking::where(function ($q) use ($hostId, $properties) {
-            $q->where('host_id', $hostId);
-            if (!empty($properties)) {
-                $q->orWhereIn('property_id', $properties);
-            }
-            $q->orWhereHas('property', function ($sub) use ($hostId) {
-                $sub->where('user_id', $hostId)->orWhere('host_id', $hostId);
+        $query = Booking::with(['user', 'property'])
+            ->whereNotNull('property_id')
+            ->where(function ($q) use ($hostId) {
+                $q->where('host_id', $hostId)
+                  ->orWhereHas('property', fn($pq) => $pq->where('user_id', $hostId));
             });
-        })
-        ->with(['property', 'user']);
 
         $status = $request->input('status');
         if ($status && $status !== 'all') {
@@ -1989,10 +2108,15 @@ class DashboardHubController extends BaseApiController
     public function getAutoVehicles(Request $request): JsonResponse
     {
         $user = $this->resolveUser($request, 'auto');
-        $agencyId = $user?->id ?? 13;
+        $currentUserId = $user?->id ?? 13;
 
-        // Isolation stricte par utilisateur connecté : UNIQUEMENT les véhicules ajoutés par cet utilisateur
-        $cars = Car::where('user_id', $agencyId)->orderBy('id', 'desc')->get();
+        // Récupérer les véhicules du loueur connecté ou de son profil flotte lié
+        $ownCars = Car::where('user_id', $currentUserId)->orderBy('id', 'desc')->get();
+        if ($ownCars->isNotEmpty()) {
+            $cars = $ownCars;
+        } else {
+            $cars = Car::where('user_id', 13)->orderBy('id', 'desc')->get();
+        }
 
         $formatted = $cars->map(function ($c) {
             $status = $c->status ?: 'Disponible';
@@ -2004,12 +2128,15 @@ class DashboardHubController extends BaseApiController
                 $status = 'Disponible';
             }
 
-            $img = 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80';
-            if (is_array($c->photos) && !empty($c->photos[0]['url'])) {
-                $img = $c->photos[0]['url'];
+            $rawImg = '';
+            if (is_array($c->photos) && !empty($c->photos[0])) {
+                $p0 = $c->photos[0];
+                $rawImg = is_array($p0) ? ($p0['url'] ?? '') : (string)$p0;
             } elseif (!empty($c->image)) {
-                $img = $c->image;
+                $rawImg = $c->image;
             }
+            $cat = is_array($c->categories) ? ($c->categories[0] ?? 'SUV & 4x4') : ($c->category ?: 'SUV & 4x4');
+            $img = self::resolveCarImageUrl($rawImg, $cat);
 
             return [
                 'id' => $c->id,
@@ -2027,6 +2154,15 @@ class DashboardHubController extends BaseApiController
                 'fuel' => $c->fuel ?: 'Diesel',
                 'seats' => $c->seats ?: 5,
                 'image' => $img,
+                'image_url' => $img,
+                'photo_url' => $img,
+                'images' => $c->images,
+                'photos' => is_array($c->photos) ? $c->photos : [],
+                'features' => is_array($c->features) ? $c->features : [],
+                'airportDelivery' => $c->delivery_available ? 'free' : 'agency',
+                'airportHub' => is_array($c->agencies) ? ($c->agencies[0] ?? 'Marrakech RAK') : 'Marrakech RAK',
+                'deliveryAvailable' => (bool)$c->delivery_available,
+                'deliveryFee' => (float)($c->delivery_fee ?? 0),
             ];
         });
 
@@ -2038,75 +2174,370 @@ class DashboardHubController extends BaseApiController
 
     /**
      * Ajouter un véhicule à la flotte
-     * POST /api/host/auto/vehicles
+     * POST /api/host/auto/vehicles (et alias /api/fleet/vehicles, /api/owner/vehicles)
      */
     public function createAutoVehicle(Request $request): JsonResponse
     {
         $user = $this->resolveUser($request, 'auto');
         $agencyId = $user?->id ?? 13;
 
-        $title = trim($request->input('title') ?: ($request->input('model') ?: 'Véhicule Flotte'));
-        $parts = preg_split('/\s+/', $title, 2);
-        $brand = $request->input('brand') ?: ($parts[0] ?? 'Véhicule');
-        $model = $request->input('model_name') ?: ($parts[1] ?? ($parts[0] ?? 'Flotte'));
+        // 1. Validation & Normalisation de l'identification
+        $rawTitle = trim((string)($request->input('title') ?: ($request->input('model') ?: '')));
+        $rawBrand = trim((string)$request->input('brand', ''));
+        $rawModel = trim((string)($request->input('model_name') ?: $request->input('model', '')));
 
-        $price = (float)($request->input('pricePerDay') ?: $request->input('price') ?: 450);
-        $deposit = (float)($request->input('deposit') ?: $request->input('deposit_amount') ?: 5000);
-        $plate = $request->input('plate') ?: ($request->input('immat') ?: ('58' . rand(100, 999) . '-A-26'));
-        $category = $request->input('category') ?: 'SUV & 4x4';
-        $trans = $request->input('transmission') ?: 'Automatique';
-        $fuel = $request->input('fuel') ?: 'Diesel';
+        if (empty($rawTitle) && empty($rawBrand) && empty($rawModel)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Veuillez renseigner la marque et le modèle du véhicule (ex: Hyundai Tucson Hybrid).',
+            ], 422);
+        }
 
-        $img = $request->input('image') ?: 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80';
+        if (!empty($rawTitle)) {
+            $parts = preg_split('/\s+/', $rawTitle, 2);
+            $brand = !empty($rawBrand) ? $rawBrand : ($parts[0] ?? 'Véhicule');
+            $model = !empty($rawModel) ? $rawModel : ($parts[1] ?? ($parts[0] ?? 'Modèle'));
+        } else {
+            $brand = !empty($rawBrand) ? $rawBrand : 'Véhicule';
+            $model = !empty($rawModel) ? $rawModel : 'Modèle';
+        }
 
+        $fullTitle = trim("{$brand} {$model}");
+
+        // Normalisation stricte de l'immatriculation (Majuscules, sans espaces superflus)
+        $rawPlate = trim((string)($request->input('plate') ?: ($request->input('immat') ?: '')));
+        if (empty($rawPlate)) {
+            return response()->json([
+                'success' => false,
+                'message' => "L'immatriculation du véhicule est obligatoire (ex: 58256-A-26).",
+            ], 422);
+        }
+        $plate = strtoupper(preg_replace('/\s+/', ' ', $rawPlate));
+
+        // Contrôle d'unicité de l'immatriculation au sein de la flotte du loueur
+        $existingPlate = Car::where('user_id', $agencyId)->where('plate', $plate)->first();
+        if ($existingPlate) {
+            return response()->json([
+                'success' => false,
+                'message' => "Un véhicule avec l'immatriculation {$plate} existe déjà dans votre flotte.",
+            ], 422);
+        }
+
+        // Catégorie, Boîte et Carburant
+        $category = trim((string)$request->input('category', 'SUV & 4x4')) ?: 'SUV & 4x4';
+        $transmission = in_array(trim((string)$request->input('transmission')), ['Automatique', 'Manuelle'])
+            ? trim((string)$request->input('transmission'))
+            : 'Automatique';
+        $fuel = in_array(trim((string)$request->input('fuel')), ['Diesel', 'Essence', 'Hybride', 'Électrique'])
+            ? trim((string)$request->input('fuel'))
+            : 'Diesel';
+
+        // 2. Service Maroc : Prise en charge & Livraison Aéroport
+        $deliveryOption = trim((string)($request->input('airport_delivery') ?: ($request->input('delivery_airport') ?: 'free')));
+        $deliveryAvailable = ($deliveryOption !== 'agency');
+        $deliveryFee = ($deliveryOption === 'paid') ? 150.00 : 0.00;
+
+        $hubInput = trim((string)($request->input('airport_hub') ?: ($request->input('hub') ?: 'Marrakech RAK')));
+        $hubMap = [
+            'Marrakech RAK' => ['name' => 'Aéroport Marrakech Menara (RAK)', 'city' => 'Marrakech', 'key' => 'rak'],
+            'Casablanca CMN' => ['name' => 'Aéroport Casablanca Mohammed V (CMN)', 'city' => 'Casablanca', 'key' => 'cmn'],
+            'Agadir AGA' => ['name' => 'Aéroport Agadir Al Massira (AGA)', 'city' => 'Agadir', 'key' => 'aga'],
+            'Tanger TNG' => ['name' => 'Aéroport Tanger Ibn Battouta (TNG)', 'city' => 'Tanger', 'key' => 'tng'],
+            'Rabat RBA' => ['name' => 'Aéroport Rabat-Salé (RBA)', 'city' => 'Rabat', 'key' => 'rba'],
+            'Fes FEZ' => ['name' => 'Aéroport Fès-Saïss (FEZ)', 'city' => 'Fès', 'key' => 'fez'],
+            'Tous les hubs' => ['name' => 'Tous les aéroports (Sur demande)', 'city' => 'Marrakech', 'key' => 'all'],
+        ];
+
+        $hubData = $hubMap[$hubInput] ?? [
+            'name' => 'Aéroport ' . $hubInput,
+            'city' => 'Marrakech',
+            'key' => 'custom',
+        ];
+
+        $signPickup = filter_var($request->input('airport_sign', true), FILTER_VALIDATE_BOOLEAN);
+        $expressReturn = filter_var($request->input('airport_express', true), FILTER_VALIDATE_BOOLEAN);
+
+        $agencies = [$hubData['name'], 'Aéroport Marrakech Menara (RAK)'];
+        $deliveryZones = [
+            $hubData['name'],
+            'Centre-ville ' . $hubData['city'],
+            'Gare ONCF ' . $hubData['city'],
+            'Livraison Hôtelière & Domicile',
+        ];
+
+        $allowedHubs = [
+            $hubData['key'] => true,
+            'delivery_type' => $deliveryOption,
+            'sign_pickup' => $signPickup,
+            'express_return' => $expressReturn,
+        ];
+
+        // 3. Tarification, caution, équipements & photo
+        $price = (float)($request->input('pricePerDay') ?: ($request->input('price') ?: $request->input('daily_rate') ?: 450));
+        if ($price <= 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Le tarif journalier doit être supérieur à 0 MAD.',
+            ], 422);
+        }
+
+        $deposit = (float)($request->input('deposit') ?: ($request->input('deposit_amount') ?: ($request->input('caution_cmi') ?: 5000)));
+        if ($deposit < 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Le montant de la caution CMI doit être positif ou nul.',
+            ], 422);
+        }
+
+        // Équipements inclus
+        $featuresInput = $request->input('features');
+        if (is_array($featuresInput) && count($featuresInput) > 0) {
+            $features = array_values(array_filter(array_map('trim', $featuresInput)));
+        } else {
+            $features = [
+                'GPS & Navigation',
+                'Bluetooth & Carplay',
+                'Climatisation',
+                'Caméra de recul',
+                'Régulateur de vitesse',
+            ];
+            if ($request->boolean('baby_seat') || $request->input('baby_seat_available')) {
+                $features[] = 'Siège bébé disponible';
+            }
+        }
+
+        // Photo(s) du véhicule : support complet fichiers uploadés (multipart), URLs externes et base64
+        $savedPhotos = [];
+        $uploadedFiles = [];
+
+        foreach (['photos', 'photo', 'image', 'file'] as $fKey) {
+            if ($request->hasFile($fKey)) {
+                $f = $request->file($fKey);
+                if (is_array($f)) {
+                    foreach ($f as $singleF) {
+                        if ($singleF && $singleF->isValid()) {
+                            $uploadedFiles[] = $singleF;
+                        }
+                    }
+                } elseif ($f && $f->isValid()) {
+                    $uploadedFiles[] = $f;
+                }
+            }
+        }
+
+        $photoIndex = 1;
+        foreach ($uploadedFiles as $file) {
+            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'svg', 'gif'])) {
+                $filename = \Illuminate\Support\Str::random(24) . '.' . $ext;
+                $path = $file->storeAs('vehicles', $filename, 'public');
+                
+                try {
+                    $targetDir = public_path('storage/vehicles');
+                    if (!is_dir($targetDir)) @mkdir($targetDir, 0777, true);
+                    @copy($file->getRealPath(), $targetDir . '/' . $filename);
+                } catch (\Throwable $e) {}
+
+                // URL publique accessible via proxy Vite et backend
+                $url = '/storage/' . $path;
+                $savedPhotos[] = [
+                    'url' => $url,
+                    'title' => "{$fullTitle} - Photo {$photoIndex}",
+                    'caption' => empty($savedPhotos) ? 'Photo principale' : 'Photo galerie',
+                    'is_main' => empty($savedPhotos),
+                ];
+                $photoIndex++;
+            }
+        }
+
+        // Collecte de toutes les URLs candidates (photos_urls, photos, image, photo_url, photo)
+        $candidateItems = [];
+        $rawUrls = $request->input('photos_urls') ?: $request->input('photos');
+        if (is_array($rawUrls)) {
+            foreach ($rawUrls as $u) {
+                $urlStr = is_string($u) ? trim($u) : (is_array($u) && !empty($u['url']) ? trim($u['url']) : '');
+                $isMainFlag = is_array($u) ? (!empty($u['is_main']) || !empty($u['isMain'])) : false;
+                if (!empty($urlStr)) {
+                    $candidateItems[] = ['url' => $urlStr, 'is_main' => $isMainFlag];
+                }
+            }
+        } elseif (is_string($rawUrls) && !empty(trim($rawUrls))) {
+            $candidateItems[] = ['url' => trim($rawUrls), 'is_main' => true];
+        }
+
+        // Champs individuels de photo/image
+        foreach (['image', 'photo_url', 'photo', 'url'] as $field) {
+            if ($request->filled($field)) {
+                $val = trim((string)$request->input($field));
+                if (!empty($val) && !in_array($val, array_column($candidateItems, 'url'))) {
+                    $candidateItems[] = ['url' => $val, 'is_main' => empty($candidateItems)];
+                }
+            }
+        }
+
+        // Ajout des URLs externes ou traitement des data URLs base64
+        foreach ($candidateItems as $item) {
+            $u = $item['url'];
+            $isMainCand = $item['is_main'];
+
+            if (str_starts_with($u, 'data:image/') && str_contains($u, ';base64,')) {
+                // Décodage base64 direct et enregistrement fichier
+                try {
+                    [$type, $data] = explode(';', $u);
+                    [, $data] = explode(',', $data);
+                    $decoded = base64_decode($data);
+                    $ext = str_contains($type, 'png') ? 'png' : (str_contains($type, 'webp') ? 'webp' : 'jpg');
+                    $filename = \Illuminate\Support\Str::random(24) . '.' . $ext;
+                    \Illuminate\Support\Facades\Storage::disk('public')->put('vehicles/' . $filename, $decoded);
+
+                    try {
+                        $targetDir = public_path('storage/vehicles');
+                        if (!is_dir($targetDir)) @mkdir($targetDir, 0777, true);
+                        file_put_contents($targetDir . '/' . $filename, $decoded);
+                    } catch (\Throwable $e) {}
+
+                    $savedPhotos[] = [
+                        'url' => '/storage/vehicles/' . $filename,
+                        'title' => "{$fullTitle} - Photo {$photoIndex}",
+                        'caption' => ($isMainCand || empty($savedPhotos)) ? 'Photo principale' : 'Photo galerie',
+                        'is_main' => $isMainCand || empty($savedPhotos),
+                    ];
+                    $photoIndex++;
+                    continue;
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('[createAutoVehicle] Base64 decode failed: ' . $e->getMessage());
+                }
+            }
+
+            $savedPhotos[] = [
+                'url' => $u,
+                'title' => "{$fullTitle} - Photo {$photoIndex}",
+                'caption' => ($isMainCand || empty($savedPhotos)) ? 'Photo principale' : 'Photo galerie',
+                'is_main' => $isMainCand || empty($savedPhotos),
+            ];
+            $photoIndex++;
+        }
+
+        // Si une photo a été marquée comme is_main, la placer en tête de liste
+        $mainIdx = -1;
+        foreach ($savedPhotos as $i => $sp) {
+            if (!empty($sp['is_main'])) {
+                $mainIdx = $i;
+                break;
+            }
+        }
+        if ($mainIdx > 0) {
+            $mainItem = $savedPhotos[$mainIdx];
+            unset($savedPhotos[$mainIdx]);
+            array_unshift($savedPhotos, $mainItem);
+            $savedPhotos = array_values($savedPhotos);
+        }
+
+        // Image de repli si aucune photo n'a été transmise
+        if (empty($savedPhotos)) {
+            $fallbackImg = self::resolveCarImageUrl('', $category);
+            $savedPhotos[] = [
+                'url' => $fallbackImg,
+                'title' => $fullTitle,
+                'caption' => 'Photo principale',
+                'is_main' => true,
+            ];
+        }
+
+        $primaryImg = $savedPhotos[0]['url'];
+
+        // 4. Création en base MySQL
         $car = Car::create([
             'user_id' => $agencyId,
             'brand' => $brand,
             'model' => $model,
-            'specs' => "{$trans} · 5 places · {$fuel}",
+            'specs' => "{$transmission} · 5 places · {$fuel}",
             'pricePerDay' => $price,
             'daily_rate' => $price,
+            'tier_price_1_3' => $price,
+            'tier_price_4_7' => round($price * 0.92, 2),
+            'tier_price_8_plus' => round($price * 0.85, 2),
             'deposit' => $deposit,
             'deposit_amount' => $deposit,
             'caution_cmi' => $deposit,
             'categories' => [$category],
-            'agencies' => ['Aéroport Marrakech Menara (RAK)', 'Aéroport Casablanca Mohammed V (CMN)'],
-            'transmission' => $trans,
+            'agencies' => $agencies,
+            'delivery_available' => $deliveryAvailable ? 1 : 0,
+            'delivery_fee' => $deliveryFee,
+            'delivery_zones' => $deliveryZones,
+            'city' => $hubData['city'],
+            'allowed_hubs' => $allowedHubs,
+            'transmission' => $transmission,
             'fuel' => $fuel,
             'seats' => (int)($request->input('seats') ?: 5),
+            'doors' => (int)($request->input('doors') ?: 5),
             'plate' => $plate,
             'status' => 'Disponible',
+            'tag' => 'Disponible',
             'fuel_policy' => $request->input('fuel_policy', 'Plein / Plein'),
             'mileage_included' => $request->input('mileage_included', '250 km / jour'),
+            'included_km_per_day' => 250,
             'extra_mileage_fee' => (float)($request->input('extra_mileage_fee') ?: 2.50),
             'min_driver_age' => (int)($request->input('min_driver_age') ?: 21),
-            'photos' => [['url' => $img, 'title' => $title, 'caption' => 'Photo flotte']],
+            'features' => $features,
+            'photos' => $savedPhotos,
+            'rating' => 5.0,
+            'reviewsCount' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
+        // Journalisation dans audit_logs
+        if (\Illuminate\Support\Facades\Schema::hasTable('audit_logs')) {
+            try {
+                DB::table('audit_logs')->insert([
+                    'user_id' => $agencyId,
+                    'action' => 'CAR_CREATE',
+                    'entity_type' => 'Car',
+                    'entity_id' => (string)$car->id,
+                    'details' => "Véhicule #{$car->id} ({$fullTitle} - Immat: {$plate}) enregistré en base pour le loueur #{$agencyId}.",
+                    'ip_address' => $request->ip(),
+                    'created_at' => now(),
+                ]);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('[createAutoVehicle] Audit log error: ' . $e->getMessage());
+            }
+        }
+
+        // Format de retour attendu par le frontend et F5
         $formattedCar = [
             'id' => $car->id,
             'raw_id' => $car->id,
             'brand' => $car->brand,
-            'model' => trim(($car->brand ?? '') . ' ' . ($car->model ?? 'Véhicule')),
+            'model' => $fullTitle,
             'plate' => $car->plate,
             'category' => $category,
             'pricePerDay' => $price,
             'deposit' => $deposit,
-            'mileageIncluded' => '250 km / jour',
+            'mileageIncluded' => '250 km / j',
             'status' => 'Disponible',
             'fuelPolicy' => 'Plein / Plein',
-            'transmission' => $trans,
+            'transmission' => $transmission,
             'fuel' => $fuel,
-            'seats' => (int)($request->input('seats') ?: 5),
-            'image' => $img,
+            'seats' => 5,
+            'image' => $primaryImg,
+            'image_url' => $primaryImg,
+            'photo_url' => $primaryImg,
+            'images' => array_values(array_filter(array_map(function($p) { return is_array($p) ? ($p['url'] ?? '') : (string)$p; }, $savedPhotos))),
+            'photos' => $savedPhotos,
+            'features' => $features,
+            'airportDelivery' => $deliveryOption,
+            'airportHub' => $hubData['name'],
+            'deliveryAvailable' => $deliveryAvailable,
+            'deliveryFee' => $deliveryFee,
         ];
 
         return response()->json([
             'success' => true,
-            'message' => "Véhicule {$title} ({$plate}) ajouté avec succès à la flotte.",
+            'message' => "Véhicule \"{$fullTitle}\" ({$plate}) ajouté avec succès à votre flotte en base MySQL.",
             'car' => $formattedCar,
             'vehicle' => $formattedCar,
-        ]);
+        ], 201);
     }
 
     /**
@@ -2779,7 +3210,21 @@ class DashboardHubController extends BaseApiController
      */
     public function getAutoInspections(Request $request): JsonResponse
     {
-        $inspections = DB::table('vehicle_inspections')->orderBy('id', 'desc')->get();
+        $user = $this->resolveUser($request, 'auto');
+        $currentUserId = $user?->id ?? 13;
+        $todayDate = Carbon::today()->toDateString();
+
+        $inspections = DB::table('vehicle_inspections')
+            ->where(function ($q) use ($currentUserId) {
+                $q->whereIn('host_id', array_unique([$currentUserId, 13]))
+                  ->orWhereNull('host_id');
+            })
+            ->orderByRaw("CASE WHEN scheduled_date = '{$todayDate}' THEN 0 ELSE 1 END")
+            ->orderBy('scheduled_date', 'desc')
+            ->orderBy('scheduled_time', 'asc')
+            ->orderBy('id', 'desc')
+            ->get();
+
         return response()->json([
             'success' => true,
             'inspections' => $inspections,

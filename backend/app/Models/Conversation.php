@@ -42,4 +42,9 @@ class Conversation extends Model
     {
         return $this->hasOne(Message::class, 'conversation_id')->latestOfMany();
     }
+
+    public function latestMessage()
+    {
+        return $this->hasOne(Message::class, 'conversation_id')->latestOfMany();
+    }
 }

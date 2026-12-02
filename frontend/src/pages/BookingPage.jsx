@@ -109,8 +109,8 @@ export const BookingPage = ({ navigate: propNavigate }) => {
   }, [location.state?.pricing?.fee, basePrice]);
 
   const tva = useMemo(() => {
-    return Number(location.state?.pricing?.tva ?? Math.round((basePrice + serviceFee) * 0.1));
-  }, [location.state?.pricing?.tva, basePrice, serviceFee]);
+    return Number(location.state?.pricing?.tva ?? Math.round(serviceFee * 0.1));
+  }, [location.state?.pricing?.tva, serviceFee]);
 
   const totalAmount = useMemo(() => {
     if (location.state?.totalAmount) return Number(location.state.totalAmount);
@@ -155,8 +155,9 @@ export const BookingPage = ({ navigate: propNavigate }) => {
           }
         : {
             type: 'property',
-            property_id: prop?.id,
-            propertyId: prop?.id,
+            property_id: prop?.id || location.state?.property_id || location.state?.propertyId || location.state?.property?.id || 1,
+            propertyId: prop?.id || location.state?.property_id || location.state?.propertyId || location.state?.property?.id || 1,
+            host_id: prop?.user_id || prop?.host_id || location.state?.property?.user_id || 12,
             user_id: user?.id,
             client_id: user?.id,
             property_name: itemName,
@@ -526,11 +527,11 @@ export const BookingPage = ({ navigate: propNavigate }) => {
             <span>{basePrice.toLocaleString('fr-FR')} MAD</span>
           </div>
           <div className="ln">
-            <span>Frais de service Tiki</span>
+            <span>Frais de service Tiki (8%)</span>
             <span>{serviceFee.toLocaleString('fr-FR')} MAD</span>
           </div>
           <div className="ln">
-            <span>TVA (10%)</span>
+            <span>TVA (10% sur frais de service)</span>
             <span>{tva.toLocaleString('fr-FR')} MAD</span>
           </div>
           <div className="ln t">

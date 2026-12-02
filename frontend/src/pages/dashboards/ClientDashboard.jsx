@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth, useFavorites, useToast } from '../../store';
-import { dashboardApi, favoritesApi, messagesApi } from '../../services/api';
+import { dashboardApi, favoritesApi, messagesApi, travelerApi } from '../../services/api';
+import { useRealtimeChat } from '../../hooks/useRealtimeChat';
 import { fmt } from '../../data/constants';
 
 export const ClientDashboard = () => {
@@ -12,6 +13,22 @@ export const ClientDashboard = () => {
 
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams] = useSearchParams();
+
+  // Modal Nouvelle Discussion & Création
+  const [isNewMessageModalOpen, setIsNewMessageModalOpen] = useState(false);
+  const [availableHosts, setAvailableHosts] = useState([]);
+  const [loadingHosts, setLoadingHosts] = useState(false);
+  const [selectedRecipientId, setSelectedRecipientId] = useState('');
+  const [selectedBookingId, setSelectedBookingId] = useState('');
+  const [newConvSubject, setNewConvSubject] = useState('');
+  const [newConvInitialMessage, setNewConvInitialMessage] = useState('');
+  const [startingConv, setStartingConv] = useState(false);
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab) setActiveTab(tab);
+  }, [searchParams]);
 
   // Statistiques réelles issues de l'API / MySQL
   const [stats, setStats] = useState({
@@ -58,6 +75,91 @@ export const ClientDashboard = () => {
   // Document Upload Form
   const [docType, setDocType] = useState('cin');
   const [docNumber, setDocNumber] = useState('');
+
+  // Handlers pour démarrer une nouvelle conversation
+  const handleOpenNewMessageModal = async () => {
+    setIsNewMessageModalOpen(true);
+    setLoadingHosts(true);
+    try {
+      const res = await messagesApi.getHosts();
+      setAvailableHosts(res?.hosts || res?.data || []);
+    } catch (e) {
+      console.warn('Erreur chargement hôtes:', e);
+    } finally {
+      setLoadingHosts(false);
+    }
+  };
+
+  const handleStartNewConversation = async (e) => {
+    if (e) e.preventDefault();
+    if (!selectedRecipientId && !selectedBookingId) {
+      showToast('Veuillez sélectionner un destinataire ou une réservation', 'warning');
+      return;
+    }
+    if (!newConvInitialMessage.trim()) {
+      showToast('Veuillez saisir votre message', 'warning');
+      return;
+    }
+
+    try {
+      setStartingConv(true);
+      const payload = {
+        recipient_id: selectedRecipientId ? Number(selectedRecipientId) : undefined,
+        booking_id: selectedBookingId ? Number(selectedBookingId) : undefined,
+        subject: newConvSubject.trim() || 'Demande de renseignement',
+        initial_message: newConvInitialMessage.trim(),
+        message: newConvInitialMessage.trim(),
+      };
+      const res = await messagesApi.createConversation(payload);
+      const newConv = res?.conversation || res?.data || res;
+      if (newConv && newConv.id) {
+        setConversations(prev => {
+          const filtered = prev.filter(c => c.id !== newConv.id);
+          return [newConv, ...filtered];
+        });
+        setSelectedConvId(newConv.id);
+        setActiveTab('messages');
+        setIsNewMessageModalOpen(false);
+        setNewConvSubject('');
+        setNewConvInitialMessage('');
+        setSelectedRecipientId('');
+        setSelectedBookingId('');
+        showToast('Discussion démarrée avec succès !', 'success');
+      }
+    } catch (err) {
+      console.error('Erreur démarrage discussion:', err);
+      showToast('Erreur lors du démarrage de la discussion', 'error');
+    } finally {
+      setStartingConv(false);
+    }
+  };
+
+  const handleContactHostFromBooking = async (booking, type = 'immo') => {
+    try {
+      const recipientId = booking.host_id || (type === 'auto' ? 13 : 12);
+      const subject = booking.title || booking.model || (type === 'auto' ? `Location Véhicule #${booking.reference || booking.id}` : `Séjour #${booking.reference || booking.id}`);
+      const payload = {
+        recipient_id: Number(recipientId),
+        booking_id: Number(booking.raw_id || booking.id),
+        subject,
+        initial_message: `Bonjour, je vous contacte au sujet de ma réservation ${booking.reference || ''} (${subject}).`,
+      };
+      const res = await messagesApi.createConversation(payload);
+      const conv = res?.conversation || res?.data || res;
+      if (conv && conv.id) {
+        setConversations(prev => {
+          const filtered = prev.filter(c => c.id !== conv.id);
+          return [conv, ...filtered];
+        });
+        setSelectedConvId(conv.id);
+        setActiveTab('messages');
+        showToast('Discussion ouverte avec l’hôte', 'success');
+      }
+    } catch (err) {
+      console.error('Erreur contact hôte:', err);
+      setActiveTab('messages');
+    }
+  };
 
   // Messagerie réelle connectée à Laravel 11 / MySQL
   const [conversations, setConversations] = useState([]);
@@ -129,10 +231,77 @@ export const ClientDashboard = () => {
     }
   }, [activeTab, favorites]);
 
-  // Chargement réel des conversations isolées pour l'utilisateur connecté
+  // Synchronisation dynamique de l'onglet "Mes Locations de Voitures" depuis MySQL
   useEffect(() => {
     let isMounted = true;
-    if (activeTab === 'messages' || activeTab === 'overview') {
+    if (activeTab === 'cars') {
+      travelerApi.getCarRentals({ q: searchCar, status: filterCarStatus })
+        .then((res) => {
+          if (!isMounted) return;
+          const list = res?.car_rentals || res?.cars || (Array.isArray(res) ? res : []);
+          setCars(list);
+        })
+        .catch((err) => console.warn('[ClientDashboard] Erreur chargement locations auto:', err));
+    }
+    return () => { isMounted = false; };
+  }, [activeTab, searchCar, filterCarStatus]);
+
+  // Synchronisation dynamique de l'onglet "Mes Séjours Réservés" depuis MySQL
+  useEffect(() => {
+    let isMounted = true;
+    if (activeTab === 'stays') {
+      travelerApi.getStays({ q: searchStay, status: filterStayStatus })
+        .then((res) => {
+          if (!isMounted) return;
+          const list = res?.stays || (Array.isArray(res) ? res : []);
+          setStays(list);
+        })
+        .catch((err) => console.warn('[ClientDashboard] Erreur chargement séjours:', err));
+    }
+    return () => { isMounted = false; };
+  }, [activeTab, searchStay, filterStayStatus]);
+
+  // Synchronisation dynamique de l'onglet "Paiements CMI" depuis MySQL
+  useEffect(() => {
+    let isMounted = true;
+    if (activeTab === 'payments') {
+      travelerApi.getPayments({ q: searchPayment })
+        .then((res) => {
+          if (!isMounted) return;
+          const list = res?.payments || (Array.isArray(res) ? res : []);
+          setPayments(list);
+        })
+        .catch((err) => console.warn('[ClientDashboard] Erreur chargement paiements CMI:', err));
+    }
+    return () => { isMounted = false; };
+  }, [activeTab, searchPayment]);
+
+  // Synchronisation dynamique de l'onglet "Paramètres" depuis MySQL
+  useEffect(() => {
+    let isMounted = true;
+    if (activeTab === 'settings') {
+      travelerApi.getSettings()
+        .then((res) => {
+          if (!isMounted) return;
+          const u = res?.user || res?.settings;
+          if (u) {
+            if (u.full_name || u.name) setProfileName(u.full_name || u.name);
+            if (u.email) setProfileEmail(u.email);
+            if (u.phone !== undefined) setProfilePhone(u.phone || '');
+            if (u.city !== undefined) setProfileCity(u.city || '');
+            if (u.email_notifications !== undefined) setNotifEmail(Boolean(u.email_notifications));
+            if (u.sms_notifications !== undefined) setNotifSms(Boolean(u.sms_notifications));
+          }
+        })
+        .catch((err) => console.warn('[ClientDashboard] Erreur chargement paramètres:', err));
+    }
+    return () => { isMounted = false; };
+  }, [activeTab]);
+
+  // Chargement réel des conversations isolées uniquement lorsque l'onglet Messagerie est actif
+  useEffect(() => {
+    let isMounted = true;
+    if (activeTab === 'messages') {
       setLoadingConversations(true);
       messagesApi.getConversations()
         .then((res) => {
@@ -171,6 +340,58 @@ export const ClientDashboard = () => {
       });
     return () => { isMounted = false; };
   }, [selectedConvId]);
+
+  // Synchronisation temps réel WebSockets via Laravel Reverb & Echo
+  useRealtimeChat({
+    activeConversationId: selectedConvId,
+    userId: user?.id,
+    onMessageReceived: (incoming) => {
+      if (Number(incoming.conversation_id) === Number(selectedConvId)) {
+        setConversationMessages((prev) => {
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          const isMe = user?.id && Number(incoming.sender_id) === Number(user.id);
+          return [
+            ...prev,
+            {
+              id: incoming.id || Date.now(),
+              conversation_id: selectedConvId,
+              sender_id: incoming.sender_id,
+              body: incoming.body || incoming.content,
+              text: incoming.body || incoming.content,
+              content: incoming.body || incoming.content,
+              is_me: isMe,
+              isHost: !isMe,
+              time: incoming.time || 'À l’instant',
+              created_at: incoming.created_at || new Date().toISOString(),
+              is_read: true,
+            },
+          ];
+        });
+      }
+
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (Number(c.id) === Number(incoming.conversation_id)) {
+            return {
+              ...c,
+              last_message: {
+                text: incoming.body || incoming.content,
+                body: incoming.body || incoming.content,
+                time: incoming.time || 'À l’instant',
+              },
+              updated_at: new Date().toISOString(),
+            };
+          }
+          return c;
+        })
+      );
+    },
+    onNotification: (notif) => {
+      if (Number(notif?.sender_id) !== Number(user?.id)) {
+        showToast(`Nouveau message de ${notif?.sender_name || 'votre hôte'}`);
+      }
+    },
+  });
 
   // Annulation réelle de séjour
   const handleCancelStay = async (stayId) => {
@@ -228,12 +449,76 @@ export const ClientDashboard = () => {
     showToast(`Contrat officiel A4 et reçu CMI #${ref} ouverts.`);
   };
 
-  // Export CSV
-  const handleExportCSV = (filename) => {
-    const csvContent = "data:text/csv;charset=utf-8,Type,Reference,Montant,Statut,Date\n"
-      + stays.map(s => `Hebergement,${s.id},${s.amount},${s.status},${s.arrival}`).join("\n")
+  // Téléchargement / visualiseur d'attestation & reçu fiscal CMI officiel A4
+  const handleDownloadPaymentReceipt = (paymentId) => {
+    const receiptUrl = `http://127.0.0.1:8000/api/traveler/payments/${paymentId}/receipt`;
+    window.open(receiptUrl, '_blank');
+    showToast(`Reçu fiscal CMI #${paymentId} ouvert.`);
+  };
+
+  // Export CSV sécurisé (connecté à l'API Laravel MySQL avec fallback local)
+  const handleExportCSV = async (filename) => {
+    try {
+      if (filename && filename.includes('sejours')) {
+        const params = new URLSearchParams();
+        if (searchStay) params.append('q', searchStay);
+        if (filterStayStatus !== 'all') params.append('status', filterStayStatus);
+        const response = await apiClient.get(`/traveler/stays/export?${params.toString()}`, { responseType: 'blob' });
+        const blob = new Blob([response.data || response], { type: 'text/csv;charset=utf-8;' });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", filename);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+        showToast(`Export ${filename} téléchargé depuis la base de données.`);
+        return;
+      }
+
+      if (filename && (filename.includes('locations') || filename.includes('auto'))) {
+        const params = new URLSearchParams();
+        if (searchCar) params.append('q', searchCar);
+        if (filterCarStatus !== 'all') params.append('status', filterCarStatus);
+        const response = await apiClient.get(`/traveler/car-rentals/export?${params.toString()}`, { responseType: 'blob' });
+        const blob = new Blob([response.data || response], { type: 'text/csv;charset=utf-8;' });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", filename);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+        showToast(`Export ${filename} téléchargé depuis la base de données.`);
+        return;
+      }
+
+      if (filename && (filename.includes('paiement') || filename.includes('payments'))) {
+        const params = new URLSearchParams();
+        if (searchPayment) params.append('q', searchPayment);
+        const response = await apiClient.get(`/traveler/payments/export?${params.toString()}`, { responseType: 'blob' });
+        const blob = new Blob([response.data || response], { type: 'text/csv;charset=utf-8;' });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", filename);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+        showToast(`Export ${filename} téléchargé depuis la base de données.`);
+        return;
+      }
+    } catch (e) {
+      // Fallback local instantané
+    }
+
+    const csvContent = "data:text/csv;charset=utf-8,\uFEFFType,Reference,Montant,Statut,Date\n"
+      + stays.map(s => `Hebergement,${s.reference || s.id},"${s.amount}",${s.status},${s.arrival}`).join("\n")
       + "\n"
-      + cars.map(c => `Location Auto,${c.id},${c.amount},${c.status},${c.start}`).join("\n");
+      + cars.map(c => `Location Auto,${c.reference || c.id},"${c.amount}",${c.status},${c.start}`).join("\n");
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -244,40 +529,105 @@ export const ClientDashboard = () => {
     showToast(`Export ${filename} téléchargé avec succès.`);
   };
 
-  // Sauvegarde profil utilisateur
+  // Sauvegarde profil voyageur connecté
   const handleSaveProfile = async (e) => {
     e.preventDefault();
-    try {
-      await dashboardApi.updateUserProfile({
-        name: profileName,
-        email: profileEmail,
-        phone: profilePhone,
-        city: profileCity,
-      });
-      showToast('Profil voyageur mis à jour avec succès en base de données.');
-    } catch (err) {
-      showToast('Profil voyageur mis à jour.');
+    if (!profileName.trim()) {
+      showToast('Le nom complet est obligatoire.', 'error');
+      return;
     }
-  };
-
-  // Modification mot de passe
-  const handleChangePassword = async (e) => {
-    e.preventDefault();
-    if (!newPassword || newPassword.length < 8) {
-      showToast('Le nouveau mot de passe doit comporter au moins 8 caractères.');
+    if (!profileEmail.trim()) {
+      showToast('L\'adresse email est obligatoire.', 'error');
       return;
     }
     try {
-      await dashboardApi.updateUserProfile({
+      const res = await travelerApi.updateProfile({
+        full_name: profileName.trim(),
+        name: profileName.trim(),
+        email: profileEmail.trim(),
+        phone: profilePhone.trim(),
+        city: profileCity.trim(),
+        email_notifications: notifEmail,
+        sms_notifications: notifSms,
+      });
+
+      // Synchronisation du localStorage pour actualiser instantanément l'affichage du prénom
+      try {
+        const storedUser = JSON.parse(localStorage.getItem('tiki_auth_user') || '{}');
+        const updatedUser = {
+          ...storedUser,
+          name: profileName.trim(),
+          full_name: profileName.trim(),
+          email: profileEmail.trim(),
+          phone: profilePhone.trim(),
+          city: profileCity.trim(),
+        };
+        localStorage.setItem('tiki_auth_user', JSON.stringify(updatedUser));
+      } catch (errSync) {}
+
+      showToast(res?.message || 'Profil voyageur mis à jour avec succès.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Erreur lors de la mise à jour du profil.', 'error');
+    }
+  };
+
+  // Modification mot de passe sécurisée
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (!currentPassword) {
+      showToast('Veuillez renseigner votre mot de passe actuel.', 'error');
+      return;
+    }
+    if (!newPassword || newPassword.length < 8) {
+      showToast('Le nouveau mot de passe doit comporter au moins 8 caractères.', 'error');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      showToast('Le nouveau mot de passe doit être différent de votre mot de passe actuel.', 'error');
+      return;
+    }
+    try {
+      const res = await travelerApi.updatePassword({
         current_password: currentPassword,
         new_password: newPassword,
-        password: newPassword,
       });
       setCurrentPassword('');
       setNewPassword('');
-      showToast('Mot de passe mis à jour avec succès dans MySQL.');
+      showToast(res?.message || 'Mot de passe modifié avec succès dans MySQL.', 'success');
     } catch (err) {
-      showToast(err?.response?.data?.message || 'Erreur lors de la mise à jour du mot de passe.');
+      showToast(err?.response?.data?.message || 'Erreur lors de la mise à jour du mot de passe.', 'error');
+    }
+  };
+
+  // Déconnexion propre
+  const handleLogout = async () => {
+    try {
+      await logout();
+      navigate('/login');
+    } catch (e) {
+      navigate('/login');
+    }
+  };
+
+  // Suppression / anonymisation du compte voyageur
+  const handleDeleteAccount = async () => {
+    const confirmDelete = window.confirm(
+      "Êtes-vous absolument certain de vouloir supprimer votre compte voyageur Tiki.ma ?\n\nCette action est irréversible et anonymisera vos données personnelles conformément à la CNDP."
+    );
+    if (!confirmDelete) return;
+
+    const pwd = window.prompt("Pour confirmer la suppression définitive de votre compte, veuillez saisir votre mot de passe actuel :");
+    if (pwd === null) return; // Annulation par l'utilisateur
+
+    try {
+      const res = await travelerApi.deleteAccount({ password: pwd });
+      showToast(res?.message || 'Compte supprimé avec succès.', 'success');
+      setTimeout(async () => {
+        await logout();
+        navigate('/');
+      }, 1200);
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Impossible de supprimer votre compte.', 'error');
     }
   };
 
@@ -382,23 +732,73 @@ export const ClientDashboard = () => {
     }
   };
 
-  // Filtrage des séjours
+  // Filtrage des séjours (recherche robuste sur logement/ville/référence et statut)
   const filteredStays = stays.filter((s) => {
-    const matchesSearch = s.title?.toLowerCase().includes(searchStay.toLowerCase()) || s.city?.toLowerCase().includes(searchStay.toLowerCase());
-    const matchesStatus = filterStayStatus === 'all' || s.status?.toLowerCase() === filterStayStatus.toLowerCase();
+    const q = searchStay.toLowerCase().trim();
+    const title = (s.title || s.logement || s.property_name || '').toLowerCase();
+    const city = (s.city || s.ville || '').toLowerCase();
+    const ref = (s.reference || '').toLowerCase();
+    const matchesSearch = !q || title.includes(q) || city.includes(q) || ref.includes(q);
+
+    if (filterStayStatus === 'all') return matchesSearch;
+
+    const fStatus = filterStayStatus.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const status = (s.status || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const statut = (s.statut || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const statusRaw = (s.status_raw || '').toLowerCase();
+
+    const matchesStatus =
+      status === fStatus ||
+      statut === fStatus ||
+      status.includes(fStatus) ||
+      statut.includes(fStatus) ||
+      (fStatus.includes('confirm') && (statusRaw === 'confirmed' || statut.includes('confirm'))) ||
+      (fStatus.includes('termin') && (statusRaw === 'completed' || statut.includes('termin'))) ||
+      (fStatus.includes('attente') && (statusRaw.includes('pending') || statut.includes('attente'))) ||
+      (fStatus.includes('annul') && (statusRaw === 'cancelled' || statusRaw === 'rejected' || statut.includes('annul'))) ||
+      (fStatus.includes('expir') && (statusRaw === 'expired' || statut.includes('expir')));
+
     return matchesSearch && matchesStatus;
   });
 
-  // Filtrage des voitures
+  // Filtrage des voitures (recherche robuste sur modèle/agence/référence et statut)
   const filteredCars = cars.filter((c) => {
-    const matchesSearch = c.model?.toLowerCase().includes(searchCar.toLowerCase()) || c.agency?.toLowerCase().includes(searchCar.toLowerCase());
-    const matchesStatus = filterCarStatus === 'all' || c.status?.toLowerCase() === filterCarStatus.toLowerCase();
+    const q = searchCar.toLowerCase().trim();
+    const model = (c.model || c.vehicule || c.vehicle_name || c.title || '').toLowerCase();
+    const agency = (c.agency || c.agence || c.agency_name || c.city || '').toLowerCase();
+    const ref = (c.reference || '').toLowerCase();
+    const matchesSearch = !q || model.includes(q) || agency.includes(q) || ref.includes(q);
+
+    if (filterCarStatus === 'all') return matchesSearch;
+
+    const fStatus = filterCarStatus.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const status = (c.status || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const statut = (c.statut || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const statusRaw = (c.status_raw || '').toLowerCase();
+
+    const matchesStatus =
+      status === fStatus ||
+      statut === fStatus ||
+      status.includes(fStatus) ||
+      statut.includes(fStatus) ||
+      (fStatus.includes('confirm') && (statusRaw === 'confirmed' || statut.includes('confirm'))) ||
+      (fStatus.includes('attente') && (statusRaw.includes('pending') || statut.includes('attente'))) ||
+      (fStatus.includes('termin') && (statusRaw === 'completed' || statut.includes('termin'))) ||
+      (fStatus.includes('annul') && (statusRaw === 'cancelled' || statusRaw === 'rejected' || statut.includes('annul'))) ||
+      (fStatus.includes('expir') && (statusRaw === 'expired' || statut.includes('expir')));
+
     return matchesSearch && matchesStatus;
   });
 
-  // Filtrage des paiements
+  // Filtrage des paiements (recherche sur libellé, référence, moyen et statut)
   const filteredPayments = payments.filter((p) => {
-    return p.label?.toLowerCase().includes(searchPayment.toLowerCase()) || p.method?.toLowerCase().includes(searchPayment.toLowerCase());
+    if (!searchPayment) return true;
+    const q = searchPayment.toLowerCase().trim();
+    const label = (p.label || p.prestation || p.description || '').toLowerCase();
+    const method = (p.payment_method || p.method || '').toLowerCase();
+    const ref = (p.reference || p.transaction_id || p.id || '').toString().toLowerCase();
+    const status = (p.status || p.cmi_status || '').toLowerCase();
+    return label.includes(q) || method.includes(q) || ref.includes(q) || status.includes(q);
   });
 
   const tabTitles = {
@@ -883,17 +1283,25 @@ export const ClientDashboard = () => {
                           </tr>
                         ) : (
                           filteredStays.map((s, idx) => {
-                          const isConfirmed = s.status === 'Confirmé';
-                          const isCancelled = s.status === 'Annulé';
-                          const isTerminated = s.status === 'Terminé';
-                          const cleanAmount = typeof s.amount === 'string' ? s.amount.replace(/MAD/gi, '').trim() : s.amount;
+                          const stayTitle = s.logement || s.title || s.property_name || 'Hébergement Tiki';
+                          const cityName = s.ville || s.city || 'Maroc';
+                          const arrivalDate = s.arrivee || s.arrival || s.arrival_date || s.start_date || 'À convenir';
+                          const departureDate = s.depart || s.departure || s.departure_date || s.end_date || 'À convenir';
+                          const amountStr = s.montant || s.amount || s.amount_mad || '0 MAD';
+                          const statusStr = s.statut || s.status || s.status_label || 'Confirmé';
+                          const statusLower = statusStr.toLowerCase();
+                          const isConfirmed = statusLower.includes('confirm');
+                          const isCancelled = statusLower.includes('annul') || statusLower.includes('cancel') || statusLower.includes('reject');
+                          const isTerminated = statusLower.includes('termin') || statusLower.includes('complet');
+                          const canCancel = s.can_cancel ?? s.canCancel ?? (!isCancelled && !isTerminated);
+
                           return (
                             <tr key={s.id || idx} style={{ borderBottom: '1px solid #f8fafc' }}>
-                              <td style={{ padding: '18px 16px', color: '#0f172a' }}><strong>{s.title}</strong></td>
-                              <td style={{ padding: '18px 16px', color: '#475569' }}>{s.city}</td>
-                              <td style={{ padding: '18px 16px', color: '#475569' }}>{s.arrival}</td>
-                              <td style={{ padding: '18px 16px', color: '#475569' }}>{s.departure}</td>
-                              <td style={{ padding: '18px 16px', color: '#0f172a' }}><strong>{cleanAmount}</strong></td>
+                              <td style={{ padding: '18px 16px', color: '#0f172a' }}><strong>{stayTitle}</strong></td>
+                              <td style={{ padding: '18px 16px', color: '#475569' }}>{cityName}</td>
+                              <td style={{ padding: '18px 16px', color: '#475569' }}>{arrivalDate}</td>
+                              <td style={{ padding: '18px 16px', color: '#475569' }}>{departureDate}</td>
+                              <td style={{ padding: '18px 16px', color: '#0f172a' }}><strong>{amountStr}</strong></td>
                               <td style={{ padding: '18px 16px' }}>
                                 <span style={{
                                   background: isConfirmed ? '#ecfdf5' : (isTerminated ? '#f1f5f9' : (isCancelled ? '#fee2e2' : '#eff6ff')),
@@ -905,32 +1313,51 @@ export const ClientDashboard = () => {
                                   display: 'inline-block',
                                   whiteSpace: 'nowrap',
                                 }}>
-                                  {s.status}
+                                  {statusStr}
                                 </span>
                               </td>
                               <td style={{ padding: '18px 16px', textAlign: 'right' }}>
                                 <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center' }}>
-                                  {isConfirmed && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDownloadInvoice(s.reference || s.raw_id || s.id)}
-                                      style={{
-                                        padding: '4px 14px',
-                                        border: '1px solid #1451f1',
-                                        borderRadius: '20px',
-                                        fontSize: '0.78rem',
-                                        fontWeight: 600,
-                                        color: '#1451f1',
-                                        background: '#eff6ff',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.15s ease',
-                                      }}
-                                      title="Télécharger le contrat officiel A4 et reçu CMI"
-                                    >
-                                      Contrat A4
-                                    </button>
-                                  )}
-                                  {(isConfirmed || s.canCancel) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleContactHostFromBooking(s, 'immo')}
+                                    style={{
+                                      padding: '4px 12px',
+                                      border: '1px solid #bfdbfe',
+                                      borderRadius: '20px',
+                                      fontSize: '0.78rem',
+                                      fontWeight: 600,
+                                      color: '#1451f1',
+                                      background: '#eff6ff',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                    }}
+                                    title="Contacter l'hôte en direct"
+                                  >
+                                    💬 Message
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadInvoice(s.reference || s.raw_id || s.id)}
+                                    style={{
+                                      padding: '4px 14px',
+                                      border: isConfirmed ? '1px solid #1451f1' : '1px solid #cbd5e1',
+                                      borderRadius: '20px',
+                                      fontSize: '0.78rem',
+                                      fontWeight: 600,
+                                      color: isCancelled ? '#94a3b8' : (isConfirmed ? '#1451f1' : '#475569'),
+                                      background: isConfirmed ? '#eff6ff' : '#ffffff',
+                                      cursor: 'pointer',
+                                      opacity: isCancelled ? 0.6 : 1,
+                                      transition: 'all 0.15s ease',
+                                    }}
+                                    title={isCancelled ? 'Contrat annulé' : 'Consulter le Contrat A4'}
+                                  >
+                                    {isCancelled ? 'Contrat (Annulé)' : 'Contrat A4'}
+                                  </button>
+                                  {canCancel && (
                                     <button
                                       type="button"
                                       onClick={() => handleCancelStay(s.raw_id || s.id)}
@@ -948,8 +1375,6 @@ export const ClientDashboard = () => {
                                     >
                                       Annuler
                                     </button>
-                                  ) : (
-                                    <span style={{ color: '#cbd5e1' }}>—</span>
                                   )}
                                 </div>
                               </td>
@@ -1045,16 +1470,26 @@ export const ClientDashboard = () => {
                           </td>
                         </tr>
                       ) : (
-                        filteredCars.map((c) => (
-                          <tr key={c.id}>
-                            <td><strong>{c.model}</strong></td>
-                            <td>{c.agency}</td>
-                            <td>{c.start}</td>
-                            <td>{c.end}</td>
-                            <td><strong>{c.amount}</strong></td>
+                        filteredCars.map((c) => {
+                        const vehicleTitle = c.vehicle_name || c.model || c.vehicule || c.title || 'Véhicule Flotte';
+                        const agencyTitle = c.agency_name || c.agency || c.agence || c.city || 'Atlas Rent Car Maroc';
+                        const startDate = c.start_date || c.start || c.debut || c.arrival || c.arrivee || 'N/A';
+                        const endDate = c.end_date || c.end || c.fin || c.departure || c.depart || 'N/A';
+                        const amountStr = c.amount_mad || c.montant || c.amount || '0 MAD';
+                        const statusStr = c.status || 'Confirmé';
+                        const isCancelled = c.status_raw === 'cancelled' || c.status_raw === 'rejected' || statusStr === 'Annulé';
+                        const canCancel = c.can_cancel ?? c.canCancel ?? (!isCancelled && (statusStr === 'Confirmé' || statusStr === 'En attente'));
+
+                        return (
+                          <tr key={c.id || c.reference}>
+                            <td><strong>{vehicleTitle}</strong></td>
+                            <td>{agencyTitle}</td>
+                            <td>{startDate}</td>
+                            <td>{endDate}</td>
+                            <td><strong>{amountStr}</strong></td>
                             <td>
-                              <span className={`status-pill ${c.status === 'Confirmé' ? 'confirmed' : (c.status === 'Annulé' ? 'rejected' : 'pending-host')}`}>
-                                {c.status}
+                              <span className={`status-pill ${statusStr === 'Confirmé' ? 'confirmed' : (isCancelled ? 'rejected' : 'pending-host')}`}>
+                                {statusStr}
                               </span>
                             </td>
                             <td style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -1062,10 +1497,35 @@ export const ClientDashboard = () => {
                                 type="button"
                                 className="btn-dash-action"
                                 onClick={() => handleDownloadInvoice(c.reference || c.id)}
+                                style={{
+                                  opacity: isCancelled ? 0.6 : 1,
+                                  cursor: 'pointer'
+                                }}
+                                title={isCancelled ? 'Contrat annulé' : 'Consulter le Contrat A4'}
                               >
-                                Contrat A4
+                                {isCancelled ? 'Contrat (Annulé)' : 'Contrat A4'}
                               </button>
-                              {c.canCancel && (
+                              <button
+                                type="button"
+                                onClick={() => handleContactHostFromBooking(c, 'auto')}
+                                style={{
+                                  padding: '4px 12px',
+                                  border: '1px solid #bfdbfe',
+                                  borderRadius: '20px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 600,
+                                  color: '#1451f1',
+                                  background: '#eff6ff',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                }}
+                                title="Contacter l'agence en direct"
+                              >
+                                💬 Message
+                              </button>
+                              {canCancel && (
                                 <button
                                   type="button"
                                   className="btn-table-cancel"
@@ -1076,7 +1536,8 @@ export const ClientDashboard = () => {
                               )}
                             </td>
                           </tr>
-                        ))
+                        );
+                      })
                       )}
                     </tbody>
                   </table>
@@ -1475,31 +1936,46 @@ export const ClientDashboard = () => {
                           </td>
                         </tr>
                       ) : (
-                        filteredPayments.map((p) => (
-                          <tr key={p.id}>
-                            <td>
-                              <strong>{p.date}</strong>
-                              <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b' }}>{p.id}</span>
-                            </td>
-                            <td>{p.label}</td>
-                            <td>{p.method}</td>
-                            <td><strong>{p.amount} MAD</strong></td>
-                            <td>
-                              <span className="status-pill confirmed">
-                                {p.status || 'Payé (CMI)'}
-                              </span>
-                            </td>
-                            <td>
-                              <button
-                                type="button"
-                                className="btn-dash-action"
-                                onClick={() => handleDownloadInvoice(p.id)}
-                              >
-                                Reçu PDF
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                        filteredPayments.map((p) => {
+                          const rawAmt = p.amount_mad ?? p.amount ?? 0;
+                          const cleanAmount = typeof rawAmt === 'string'
+                            ? rawAmt.replace(/\s*MAD/gi, '').trim() + ' MAD'
+                            : Number(rawAmt).toLocaleString('fr-FR') + ' MAD';
+                          const statusStr = p.status || p.cmi_status || 'Succeeded';
+                          const isSuccess = ['succeeded', 'payé', 'confirmé', 'confirmed', 'success'].some(s => statusStr.toLowerCase().includes(s));
+                          const paymentId = p.raw_id || p.id;
+
+                          return (
+                            <tr key={p.id}>
+                              <td>
+                                <strong>{p.paid_at || p.date || 'Récemment'}</strong>
+                                <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b' }}>
+                                  {p.reference || p.transaction_id || p.id}
+                                </span>
+                              </td>
+                              <td style={{ fontWeight: 600, color: '#1e293b' }}>
+                                {p.label || p.prestation || p.description || 'Prestation Tiki.ma'}
+                              </td>
+                              <td>{p.payment_method || p.method || 'CMI / Carte Bancaire (Maroc)'}</td>
+                              <td><strong>{cleanAmount}</strong></td>
+                              <td>
+                                <span className={`status-pill ${isSuccess ? 'confirmed' : 'pending'}`}>
+                                  {statusStr}
+                                </span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn-dash-action"
+                                  onClick={() => handleDownloadPaymentReceipt(paymentId)}
+                                  title="Consulter et imprimer le reçu fiscal CMI officiel"
+                                >
+                                  Reçu PDF
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -1725,7 +2201,7 @@ export const ClientDashboard = () => {
                       {/* Bouton Se déconnecter */}
                       <button
                         type="button"
-                        onClick={logout}
+                        onClick={handleLogout}
                         style={{
                           width: '100%',
                           padding: '10px',
@@ -1745,11 +2221,7 @@ export const ClientDashboard = () => {
                       {/* Bouton Supprimer mon compte */}
                       <button
                         type="button"
-                        onClick={() => {
-                          if (window.confirm('Êtes-vous sûr de vouloir supprimer votre compte voyageur ? Cette action est irréversible.')) {
-                            showToast('Demande de suppression prise en compte.');
-                          }
-                        }}
+                        onClick={handleDeleteAccount}
                         style={{
                           width: '100%',
                           padding: '10px',
@@ -1772,7 +2244,234 @@ export const ClientDashboard = () => {
               </div>
             )}
 
-          </main>
+          
+        {/* ================= MODAL : NOUVEAU MESSAGE ================= */}
+        {isNewMessageModalOpen && (
+          <div
+            style={{
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(15, 23, 42, 0.55)',
+              backdropFilter: 'blur(3px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 9999,
+              padding: '20px',
+            }}
+            onClick={() => setIsNewMessageModalOpen(false)}
+          >
+            <div
+              style={{
+                background: '#ffffff',
+                borderRadius: '16px',
+                width: '100%',
+                maxWidth: '520px',
+                boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+                border: '1px solid #e2e8f0',
+                overflow: 'hidden',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  padding: '18px 24px',
+                  borderBottom: '1px solid #f1f5f9',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  background: '#f8fafc',
+                }}
+              >
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                    + Nouveau message
+                  </h3>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                    Contactez un hôte, un loueur auto ou l'assistance Tiki 24/7
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsNewMessageModalOpen(false)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    fontSize: '1.4rem',
+                    cursor: 'pointer',
+                    color: '#94a3b8',
+                    lineHeight: 1,
+                  }}
+                >
+                  &times;
+                </button>
+              </div>
+
+              <form onSubmit={handleStartNewConversation} style={{ padding: '20px 24px' }}>
+                {/* Choix Destinataire */}
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    Destinataire (Hôte / Loueur / Support) *
+                  </label>
+                  <select
+                    value={selectedRecipientId}
+                    onChange={(e) => setSelectedRecipientId(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      background: '#fff',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    <option value="">Sélectionnez un interlocuteur...</option>
+                    {availableHosts.map((h) => {
+                      const roleTag = h.role === 'host' ? '🏡 Hôte Immobilier' : (h.role === 'auto' ? '🚗 Loueur Auto' : (h.role === 'mixte' ? '🌟 Espace Mixte' : '🛡️ Support 24/7'));
+                      const label = h.company_name ? `${h.name} (${h.company_name}) — ${roleTag}` : `${h.name} — ${roleTag}`;
+                      return (
+                        <option key={h.id} value={h.id}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {/* Optionnel: Lier à une réservation en cours */}
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    Associer à une réservation (optionnel)
+                  </label>
+                  <select
+                    value={selectedBookingId}
+                    onChange={(e) => {
+                      setSelectedBookingId(e.target.value);
+                      const b = [...stays, ...cars].find(item => String(item.raw_id || item.id) === e.target.value);
+                      if (b && b.host_id && !selectedRecipientId) {
+                        setSelectedRecipientId(String(b.host_id));
+                      }
+                      if (b && !newConvSubject) {
+                        setNewConvSubject(b.title || b.model || `Réservation #${b.reference || b.id}`);
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      background: '#fff',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    <option value="">Aucune réservation liée</option>
+                    {stays.map((s) => (
+                      <option key={`s-${s.raw_id || s.id}`} value={s.raw_id || s.id}>
+                        🏡 Séjour: {s.title} ({s.reference || s.id})
+                      </option>
+                    ))}
+                    {cars.map((c) => (
+                      <option key={`c-${c.raw_id || c.id}`} value={c.raw_id || c.id}>
+                        🚗 Véhicule: {c.model} ({c.reference || c.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Objet de la discussion */}
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    Objet de la discussion
+                  </label>
+                  <input
+                    type="text"
+                    value={newConvSubject}
+                    onChange={(e) => setNewConvSubject(e.target.value)}
+                    placeholder="Ex: Demande d'informations check-in ou remise des clés"
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+
+                {/* Premier message */}
+                <div style={{ marginBottom: '18px' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    Votre message *
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={newConvInitialMessage}
+                    onChange={(e) => setNewConvInitialMessage(e.target.value)}
+                    placeholder="Bonjour, je souhaiterais obtenir des détails concernant..."
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      resize: 'vertical',
+                      boxSizing: 'border-box',
+                      fontFamily: 'inherit',
+                    }}
+                  />
+                </div>
+
+                {/* Boutons d'action */}
+                <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    onClick={() => setIsNewMessageModalOpen(false)}
+                    style={{
+                      padding: '10px 18px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      background: '#fff',
+                      color: '#475569',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={startingConv}
+                    style={{
+                      padding: '10px 22px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      background: '#1451f1',
+                      color: '#fff',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: startingConv ? 'not-allowed' : 'pointer',
+                      opacity: startingConv ? 0.7 : 1,
+                    }}
+                  >
+                    {startingConv ? 'Envoi...' : 'Démarrer la discussion'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </main>
 
         </div>
 

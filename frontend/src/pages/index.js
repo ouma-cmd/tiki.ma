@@ -9,6 +9,7 @@ export { BookingCheckout } from './BookingCheckout';
 export { OwnerPage, OwnerPage as Owner } from './OwnerPage';
 export { AuthPage, AuthPage as Auth } from './AuthPage';
 export { Login, default as LoginPage } from './Login';
+export { OAuthCallback } from './OAuthCallback';
 export { ContactPage, ContactPage as Contact } from './ContactPage';
 export { HostGatewayPage, HostGatewayPage as HostGateway } from './HostGatewayPage';
 export { ConciergePage, ServicesPage, ServicesPage as Services } from './ConciergePage';

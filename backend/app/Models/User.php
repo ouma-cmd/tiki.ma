@@ -31,11 +31,18 @@ class User extends Authenticatable
         'roles',         // V1.1 : JSON array des rôles cumulés ['traveler', 'host', 'auto']
         'active_role',   // V1.1 : Rôle actuellement actif en session
         'phone',
+        'city',
+        'email_notifications',
+        'sms_notifications',
         'avatar',
         'company_name',
         'license_number',
         'rib',
         'bank_name',
+        'provider',
+        'provider_id',
+        'provider_token',
+        'provider_refresh_token',
     ];
 
     protected $hidden = [
@@ -47,12 +54,20 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'roles' => 'array',
+        'email_notifications' => 'boolean',
+        'sms_notifications' => 'boolean',
     ];
 
     protected $appends = [
         'all_roles',
         'effective_role',
+        'full_name',
     ];
+
+    public function getFullNameAttribute(): string
+    {
+        return $this->name ?? '';
+    }
 
     public function getAllRolesAttribute(): array
     {
