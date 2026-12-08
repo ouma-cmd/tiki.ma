@@ -62,6 +62,12 @@ class BookingService
             } catch (\Throwable $e) {}
         }
 
+        if ($arrivalDate && $departureDate && $departureDate < $arrivalDate) {
+            throw ValidationException::withMessages([
+                'dates' => 'La date de restitution doit être postérieure ou égale à la date de prise en charge.'
+            ]);
+        }
+
         // Calcul dynamique des nuits / jours
         $nights = $payload['nights'] ?? $payload['days'] ?? null;
         if (!$nights && $arrivalDate && $departureDate) {
@@ -109,9 +115,16 @@ class BookingService
         $carName = $payload['car_name'] ?? $payload['carName'] ?? null;
         $isCar = !empty($carId) || (($payload['type'] ?? '') === 'car');
 
+        $car = null;
         if ($carId) {
             $car = Car::find($carId);
             if ($car) {
+                $carStatus = mb_strtolower(trim((string)($car->status ?? '')), 'UTF-8');
+                if (in_array($carStatus, ['pending', 'en_attente', 'attente', 'en attente', 'en attente de validation', 'pending_approval', 'rejected', 'rejetee', 'rejetée', 'refused', 'refuse', 'rejeté'])) {
+                    throw ValidationException::withMessages([
+                        'car' => 'Ce véhicule est en attente de validation par Tiki.ma et ne peut pas encore être réservé.'
+                    ]);
+                }
                 $carName = $carName ?: ($car->name ?? trim(($car->brand ?? '') . ' ' . ($car->model ?? '')));
                 if (!$hostId) {
                     $hostId = $car->user_id ?? $car->host_id;
@@ -175,6 +188,15 @@ class BookingService
         $guestsCount = max(1, $guestsCount);
 
         $total = (float) ($payload['total_price'] ?? ($payload['totalPrice'] ?? ($payload['totalAmount'] ?? ($payload['pricing']['total'] ?? 0))));
+        if ($total <= 0 && $isCar && $car) {
+            $daily = (float) ($car->pricePerDay ?: ($car->price_per_day ?: 0));
+            if ($daily > 0) {
+                $base = $daily * $nights;
+                $fee = round($base * 0.08);
+                $tva = round(($base + $fee) * 0.10);
+                $total = $base + $fee + $tva;
+            }
+        }
         $pickupLocation = $payload['pickup_location'] ?? $payload['pickupLocation'] ?? null;
 
         $reference = ($isCar ? 'TK-AUTO-' : 'TK-PROP-') . strtoupper(Str::random(6));

@@ -34,10 +34,6 @@ class DashboardHubController extends BaseApiController
         if ($email) {
             $found = User::where('email', strtolower(trim($email)))->first();
             if ($found) return $found;
-            if (str_contains(strtolower($email), 'karim') || str_contains(strtolower($email), 'immo')) {
-                $found = User::find(12) ?? User::where('role', 'host')->first();
-                if ($found) return $found;
-            }
         }
 
         // 2. Token Sanctum authentifié
@@ -46,11 +42,8 @@ class DashboardHubController extends BaseApiController
             return $user;
         }
 
-        // 3. Repli démo selon rôle pour éviter toute rupture d'expérience
-        if ($fallbackRole === 'host') {
-            return User::find(12) ?? User::where('role', 'host')->first() ?? User::first();
-        }
-        return User::where('role', $fallbackRole)->first() ?? User::first();
+        // Aucune fuite vers un compte démo d'un autre utilisateur
+        return null;
     }
 
     /**
@@ -2110,19 +2103,19 @@ class DashboardHubController extends BaseApiController
         $user = $this->resolveUser($request, 'auto');
         $currentUserId = $user?->id ?? 13;
 
-        // Récupérer les véhicules du loueur connecté ou de son profil flotte lié
-        $ownCars = Car::where('user_id', $currentUserId)->orderBy('id', 'desc')->get();
-        if ($ownCars->isNotEmpty()) {
-            $cars = $ownCars;
-        } else {
-            $cars = Car::where('user_id', 13)->orderBy('id', 'desc')->get();
-        }
+        // Récupérer uniquement les véhicules du loueur connecté (isolation multi-tenant stricte)
+        $cars = Car::where('user_id', $currentUserId)->orderBy('id', 'desc')->get();
 
         $formatted = $cars->map(function ($c) {
-            $status = $c->status ?: 'Disponible';
-            if (in_array(strtolower($status), ['entretien', 'maintenance', 'en panne', 'en révision', 'revision'])) {
+            $status = $c->status ?: 'En attente de validation';
+            $stLower = mb_strtolower(trim($status), 'UTF-8');
+            if (in_array($stLower, ['pending', 'en_attente', 'en attente', 'attente', 'en attente de validation', 'pending_approval'])) {
+                $status = 'En attente de validation';
+            } elseif (in_array($stLower, ['rejected', 'rejetee', 'rejetée', 'refused', 'refuse', 'rejeté'])) {
+                $status = 'Rejeté';
+            } elseif (in_array($stLower, ['entretien', 'maintenance', 'en panne', 'en révision', 'revision'])) {
                 $status = 'Entretien';
-            } elseif (in_array(strtolower($status), ['en location', 'loué', 'rented'])) {
+            } elseif (in_array($stLower, ['en location', 'loué', 'rented'])) {
                 $status = 'En location';
             } else {
                 $status = 'Disponible';
@@ -2204,15 +2197,22 @@ class DashboardHubController extends BaseApiController
 
         $fullTitle = trim("{$brand} {$model}");
 
-        // Normalisation stricte de l'immatriculation (Majuscules, sans espaces superflus)
+        // Normalisation stricte de l'immatriculation marocaine (ex: 12345-A-67)
         $rawPlate = trim((string)($request->input('plate') ?: ($request->input('immat') ?: '')));
         if (empty($rawPlate)) {
             return response()->json([
                 'success' => false,
-                'message' => "L'immatriculation du véhicule est obligatoire (ex: 58256-A-26).",
+                'message' => "L'immatriculation du véhicule est obligatoire (ex: 12345 - A - 67).",
             ], 422);
         }
-        $plate = strtoupper(preg_replace('/\s+/', ' ', $rawPlate));
+        $normalizedPlate = strtoupper(preg_replace('/\s*-\s*/', '-', preg_replace('/\s+/', '', $rawPlate)));
+        if (!preg_match('/^\d{1,6}-[A-Z]-\d{1,2}$/', $normalizedPlate)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Format d'immatriculation marocain invalide. Attendu : chiffres - lettre - code ville (ex: 12345 - A - 67).",
+            ], 422);
+        }
+        $plate = $normalizedPlate;
 
         // Contrôle d'unicité de l'immatriculation au sein de la flotte du loueur
         $existingPlate = Car::where('user_id', $agencyId)->where('plate', $plate)->first();
@@ -2446,8 +2446,9 @@ class DashboardHubController extends BaseApiController
 
         $primaryImg = $savedPhotos[0]['url'];
 
-        // 4. Création en base MySQL
-        $car = Car::create([
+        // 4. Création en base (filtrée sur les colonnes existantes de la table cars)
+        $carColumns = array_flip(\Illuminate\Support\Facades\Schema::getColumnListing('cars'));
+        $carPayload = array_intersect_key([
             'user_id' => $agencyId,
             'brand' => $brand,
             'model' => $model,
@@ -2472,8 +2473,8 @@ class DashboardHubController extends BaseApiController
             'seats' => (int)($request->input('seats') ?: 5),
             'doors' => (int)($request->input('doors') ?: 5),
             'plate' => $plate,
-            'status' => 'Disponible',
-            'tag' => 'Disponible',
+            'status' => 'En attente de validation',
+            'tag' => 'En attente de validation',
             'fuel_policy' => $request->input('fuel_policy', 'Plein / Plein'),
             'mileage_included' => $request->input('mileage_included', '250 km / jour'),
             'included_km_per_day' => 250,
@@ -2485,7 +2486,8 @@ class DashboardHubController extends BaseApiController
             'reviewsCount' => 0,
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ], $carColumns);
+        $car = Car::create($carPayload);
 
         // Journalisation dans audit_logs
         if (\Illuminate\Support\Facades\Schema::hasTable('audit_logs')) {
@@ -2515,7 +2517,7 @@ class DashboardHubController extends BaseApiController
             'pricePerDay' => $price,
             'deposit' => $deposit,
             'mileageIncluded' => '250 km / j',
-            'status' => 'Disponible',
+            'status' => 'En attente de validation',
             'fuelPolicy' => 'Plein / Plein',
             'transmission' => $transmission,
             'fuel' => $fuel,
@@ -2605,7 +2607,15 @@ class DashboardHubController extends BaseApiController
             return response()->json(['success' => false, 'message' => 'Véhicule introuvable.'], 404);
         }
 
-        $nextStatus = in_array(strtolower($car->status), ['disponible', 'active', 'en ligne']) ? 'Entretien' : 'Disponible';
+        $stLower = mb_strtolower(trim((string)($car->status ?? '')), 'UTF-8');
+        if (in_array($stLower, ['pending', 'en_attente', 'en attente', 'attente', 'en attente de validation', 'pending_approval', 'rejected', 'rejetee', 'rejetée', 'refused', 'refuse', 'rejeté'])) {
+            return response()->json([
+                'success' => false,
+                'message' => "Ce véhicule est en attente de validation par l'administration Tiki.ma (ou refusé) et ne peut pas encore être activé.",
+            ], 422);
+        }
+
+        $nextStatus = in_array($stLower, ['disponible', 'active', 'en ligne', 'approved']) ? 'Entretien' : 'Disponible';
         $car->status = $nextStatus;
         $car->save();
 

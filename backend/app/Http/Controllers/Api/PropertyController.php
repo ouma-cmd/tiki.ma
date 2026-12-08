@@ -28,11 +28,27 @@ class PropertyController extends BaseApiController
         ];
         $query->select($columns);
 
-        // Exclusion stricte du catalogue public des annonces en attente de modération ou rejetées
+        // Exclusion stricte du catalogue public des annonces non validées (en attente, rejetées ou hors ligne)
         $query->where(function ($q) {
             $q->whereNull('status')
-              ->orWhereNotIn(DB::raw('LOWER(TRIM(status))'), ['pending', 'en_attente', 'attente', 'en attente', 'pending_approval', 'rejected', 'rejetee', 'rejetée', 'refused']);
+              ->orWhereNotIn(DB::raw('LOWER(TRIM(status))'), [
+                  'pending', 'en_attente', 'attente', 'en attente', 'en attente de validation',
+                  'pending_approval', 'rejected', 'rejetee', 'rejetée', 'rejeté',
+                  'refused', 'refuse', 'inactive', 'draft'
+              ]);
         });
+        if (\Illuminate\Support\Facades\Schema::hasColumn('properties', 'moderation_status')) {
+            $query->where(function ($q) {
+                $q->whereNull('moderation_status')
+                  ->orWhereNotIn(DB::raw('LOWER(TRIM(moderation_status))'), ['pending', 'en_attente', 'rejected', 'rejetee', 'rejeté']);
+            });
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('properties', 'is_online')) {
+            $query->where(function ($q) {
+                $q->whereNull('is_online')
+                  ->orWhere('is_online', true);
+            });
+        }
 
         // 1. Filtre par type (Riad, Villa, Appartement)
         if ($request->filled('type') && $request->type !== 'Tout') {
@@ -141,23 +157,28 @@ class PropertyController extends BaseApiController
     public function myProperties(Request $request): JsonResponse
     {
         $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = \App\Models\User::find($request->header('X-User-Id'));
+        }
+        if (!$user && $request->header('X-User-Email')) {
+            $user = \App\Models\User::where('email', strtolower(trim($request->header('X-User-Email'))))->first();
+        }
 
-        $query = Property::with([
+        if (!$user) {
+            return response()->json([], 401);
+        }
+
+        $properties = Property::with([
             'host:id,name,email,avatar,company_name,created_at',
             'reviews',
         ])
         ->withAvg('reviews', 'rating')
-        ->withCount('reviews');
-
-        if ($user) {
-            $properties = (clone $query)->where('host_id', $user->id)->orderBy('id', 'desc')->get();
-            if ($properties->isEmpty()) {
-                // Si l'hôte n'a pas encore de biens spécifiques, renvoyer les biens gérés
-                $properties = $query->orderBy('id', 'desc')->get();
-            }
-        } else {
-            $properties = $query->orderBy('id', 'desc')->get();
-        }
+        ->withCount('reviews')
+        ->where(function ($q) use ($user) {
+            $q->where('host_id', $user->id)->orWhere('user_id', $user->id);
+        })
+        ->orderBy('id', 'desc')
+        ->get();
 
         $properties = $properties->map(function ($p) {
             if ($p->reviews_count > 0 && $p->reviews_avg_rating) {
@@ -250,7 +271,17 @@ class PropertyController extends BaseApiController
         $latitude = (float) $request->input('latitude', $coords[0]);
         $longitude = (float) $request->input('longitude', $coords[1]);
 
-        $hostId = $request->user()?->id ?? 12;
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = \App\Models\User::find($request->header('X-User-Id'));
+        }
+        if (!$user && $request->header('X-User-Email')) {
+            $user = \App\Models\User::where('email', strtolower(trim($request->header('X-User-Email'))))->first();
+        }
+        if (!$user) {
+            return $this->error("Non authentifié : veuillez vous connecter pour publier un bien.", 401);
+        }
+        $hostId = $user->id;
 
         $property = Property::create([
             'name' => $name,
@@ -266,11 +297,14 @@ class PropertyController extends BaseApiController
             'tag' => $tag,
             'reviewsCount' => 0,
             'status' => 'pending',
+            'moderation_status' => 'pending',
+            'is_online' => false,
             'image' => $image,
             'gallery' => $gallery,
             'latitude' => $latitude,
             'longitude' => $longitude,
             'host_id' => $hostId,
+            'user_id' => $hostId,
         ]);
 
         return response()->json([
@@ -286,10 +320,22 @@ class PropertyController extends BaseApiController
      */
     public function update(Request $request, $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = \App\Models\User::find($request->header('X-User-Id'));
+        }
+        if (!$user) {
+            return $this->error("Non authentifié.", 401);
+        }
+
         $property = Property::find($id) ?? Property::where('name', $id)->first();
 
         if (!$property) {
             return $this->error("Hébergement introuvable", 404);
+        }
+
+        if ($property->host_id != $user->id && $property->user_id != $user->id && !in_array($user->role, ['admin', 'super_admin', 'superadmin'])) {
+            return $this->error("Accès refusé : vous n'êtes pas le propriétaire de ce bien.", 403);
         }
 
         $data = $request->all();
@@ -331,12 +377,24 @@ class PropertyController extends BaseApiController
      * Supprimer un hébergement
      * DELETE /api/properties/{id}
      */
-    public function destroy($id): JsonResponse
+    public function destroy(Request $request, $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = \App\Models\User::find($request->header('X-User-Id'));
+        }
+        if (!$user) {
+            return $this->error("Non authentifié.", 401);
+        }
+
         $property = Property::find($id);
 
         if (!$property) {
             return $this->error("Hébergement introuvable", 404);
+        }
+
+        if ($property->host_id != $user->id && $property->user_id != $user->id && !in_array($user->role, ['admin', 'super_admin', 'superadmin'])) {
+            return $this->error("Accès refusé : vous n'êtes pas le propriétaire de ce bien.", 403);
         }
 
         $property->delete();

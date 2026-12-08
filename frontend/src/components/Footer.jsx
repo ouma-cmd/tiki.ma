@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../store';
 import { AuthModal } from './AuthModal';
+import { BrandLogo } from './BrandLogo';
 
 export const Footer = ({ onOpenInfoModal }) => {
   const navigate = useNavigate();
@@ -79,20 +80,7 @@ export const Footer = ({ onOpenInfoModal }) => {
           {/* Colonne 1 : Marque & Destination */}
           <div className="footer-brand">
             <Link to="/" onClick={() => window.scrollTo(0, 0)} className="brand-logo footer-logo-wrap" id="footerLogo">
-              <svg className="brand-logo-icon" viewBox="0 0 60 64" fill="none" style={{ width: '30px', height: '30px', flexShrink: 0 }}>
-                <path d="M 30 60 C 15 44 5 32 5 21 A 25 25 0 1 1 55 21 C 55 32 45 44 30 60 Z" fill="#1451f1" />
-                <path d="M 30 11 L 48 26 L 48 42 L 41 42 L 41 30 L 30 20 L 19 30 L 19 42 L 12 42 L 12 26 Z" fill="#ffffff" />
-                <rect x="25.5" y="26" width="3.4" height="3.4" rx="0.6" fill="#ffffff" />
-                <rect x="31" y="26" width="3.4" height="3.4" rx="0.6" fill="#ffffff" />
-                <rect x="25.5" y="31.2" width="3.4" height="3.4" rx="0.6" fill="#ffffff" />
-                <rect x="31" y="31.2" width="3.4" height="3.4" rx="0.6" fill="#ffffff" />
-              </svg>
-              <div className="brand-logo-text-col">
-                <div className="brand-logo-name">
-                  <span className="logo-tiki-dark">tiki</span><span className="logo-dot-ma-light">.ma</span>
-                </div>
-                <span className="footer-logo-sub">Maroc • Immobilier &amp; Mobilité</span>
-              </div>
+              <BrandLogo variant="light" showTagline size="md" />
             </Link>
 
             <p className="footer-desc">

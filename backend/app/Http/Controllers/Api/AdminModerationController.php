@@ -179,7 +179,7 @@ class AdminModerationController extends BaseApiController
     {
         $statusLower = strtolower(trim($rawStatus ?? ''));
 
-        if (in_array($statusLower, ['pending', 'en_attente', 'pending_approval', 'en attente'])) {
+        if (in_array($statusLower, ['pending', 'en_attente', 'attente', 'pending_approval', 'en attente', 'en attente de validation'])) {
             return [
                 'status' => 'pending',
                 'statut' => 'en_attente',
@@ -188,7 +188,7 @@ class AdminModerationController extends BaseApiController
             ];
         }
 
-        if (in_array($statusLower, ['rejected', 'rejetee', 'rejetée', 'refused', 'refuse'])) {
+        if (in_array($statusLower, ['rejected', 'rejetee', 'rejetée', 'rejeté', 'refused', 'refuse'])) {
             return [
                 'status' => 'rejected',
                 'statut' => 'rejetee',
@@ -501,6 +501,12 @@ class AdminModerationController extends BaseApiController
 
         $model->status = 'approved';
 
+        if (Schema::hasColumn($model->getTable(), 'moderation_status')) {
+            $model->moderation_status = 'approved';
+        }
+        if (Schema::hasColumn($model->getTable(), 'is_online')) {
+            $model->is_online = true;
+        }
         if (Schema::hasColumn($model->getTable(), 'moderated_by')) {
             $model->moderated_by = $admin?->id ?? 14;
         }
@@ -560,6 +566,12 @@ class AdminModerationController extends BaseApiController
 
         $model->status = 'rejected';
 
+        if (Schema::hasColumn($model->getTable(), 'moderation_status')) {
+            $model->moderation_status = 'rejected';
+        }
+        if (Schema::hasColumn($model->getTable(), 'is_online')) {
+            $model->is_online = false;
+        }
         if (Schema::hasColumn($model->getTable(), 'rejection_reason')) {
             $model->rejection_reason = $reason;
         }
@@ -595,6 +607,66 @@ class AdminModerationController extends BaseApiController
             'statut' => 'rejetee',
             'reason' => $reason,
             'rejection_reason' => $reason,
+            'counts' => $counts,
+        ]);
+    }
+
+    /**
+     * 5. Remise en attente de validation d'une annonce
+     * POST/PATCH /api/admin/moderation/listings/{id}/pending
+     */
+    public function pending(Request $request, $id): JsonResponse
+    {
+        [$model, $type] = $this->resolveListingModel($id);
+
+        if (!$model) {
+            return response()->json([
+                'success' => false,
+                'message' => "Annonce #{$id} introuvable dans la base de données MySQL.",
+            ], 404);
+        }
+
+        $admin = $this->resolveAdmin($request);
+        $oldStatus = $model->status ?: 'pending';
+
+        $model->status = 'pending';
+
+        if (Schema::hasColumn($model->getTable(), 'moderation_status')) {
+            $model->moderation_status = 'pending';
+        }
+        if (Schema::hasColumn($model->getTable(), 'is_online')) {
+            $model->is_online = false;
+        }
+        if (Schema::hasColumn($model->getTable(), 'moderated_by')) {
+            $model->moderated_by = $admin?->id ?? 14;
+        }
+        if (Schema::hasColumn($model->getTable(), 'moderated_at')) {
+            $model->moderated_at = now();
+        }
+
+        $model->save();
+
+        $title = $type === 'property' ? ($model->name ?: $model->title) : ($model->brand . ' ' . $model->model);
+        $adminName = $admin?->name ?? 'Admin Super-Administration';
+
+        $this->recordAuditLog(
+            $request,
+            'MISE_EN_ATTENTE_ANNONCE',
+            $type === 'car' ? 'Car' : 'Property',
+            $model->id,
+            "Annonce #{$id} ({$title}) placée en attente de validation par {$adminName}. Statut précédent : {$oldStatus}."
+        );
+
+        $scope = $this->getResolvedScope($request);
+        $counts = $this->getModerationCounts($scope);
+        $formatted = $this->formatListing($model, $type);
+
+        return response()->json([
+            'success' => true,
+            'message' => "L'annonce \"{$title}\" est désormais en attente de validation.",
+            'listing' => $formatted,
+            'status' => 'pending',
+            'statut' => 'en_attente',
             'counts' => $counts,
         ]);
     }

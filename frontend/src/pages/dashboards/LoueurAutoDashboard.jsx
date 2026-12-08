@@ -69,10 +69,10 @@ export const LoueurAutoDashboard = () => {
   const [isAddVehicleOpen, setIsAddVehicleOpen] = useState(false);
   const [isHandoverOpen, setIsHandoverOpen] = useState(false);
   const [handoverData, setHandoverData] = useState({
-    vehicle: 'Dacia Duster 4x4 · 12345-A-26',
-    client: 'Marc Lefevre',
+    vehicle: '',
+    client: '',
     type: 'Départ',
-    location: 'Aéroport Marrakech Menara (RAK) · Terminal 1',
+    location: '',
   });
   const [handoverKm, setHandoverKm] = useState(42850);
   const [handoverFuel, setHandoverFuel] = useState('4/4');
@@ -81,6 +81,13 @@ export const LoueurAutoDashboard = () => {
   // Champs ajout véhicule & Multi-photos
   const [newCarTitle, setNewCarTitle] = useState('');
   const [newCarPlate, setNewCarPlate] = useState('');
+  const [platePart1, setPlatePart1] = useState('');
+  const [platePart2, setPlatePart2] = useState('');
+  const [platePart3, setPlatePart3] = useState('');
+  const [plateError, setPlateError] = useState('');
+  const platePart1Ref = React.useRef(null);
+  const platePart2Ref = React.useRef(null);
+  const platePart3Ref = React.useRef(null);
   const [newCarCategory, setNewCarCategory] = useState('SUV & 4x4');
   const [newCarTransmission, setNewCarTransmission] = useState('Automatique');
   const [newCarFuel, setNewCarFuel] = useState('Diesel');
@@ -91,7 +98,7 @@ export const LoueurAutoDashboard = () => {
   const [newCarFileNames, setNewCarFileNames] = useState('');
 
   // Tarifs & Cautions
-  const [selectedVehicleForPricing, setSelectedVehicleForPricing] = useState('Dacia Duster 4x4');
+  const [selectedVehicleForPricing, setSelectedVehicleForPricing] = useState('');
   const [pricingDailyRate, setPricingDailyRate] = useState(450);
   const [pricingDeposit, setPricingDeposit] = useState(5000);
   const [pricingExtraKm, setPricingExtraKm] = useState('2.50');
@@ -411,8 +418,12 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
   };
 
   useEffect(() => {
+    setLoading(true);
+    setVehicles([]);
+    setBookings([]);
+    setHandoversList([]);
     fetchAutoData();
-  }, []);
+  }, [user?.id]);
 
   // Déclenchement à la demande selon l'onglet actif (Lazy-loading fluide)
   useEffect(() => {
@@ -742,6 +753,18 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
       return;
     }
 
+    // Validation stricte du format d'immatriculation marocaine : 12345 - A - 67
+    const p1 = platePart1.trim();
+    const p2 = platePart2.trim().toUpperCase();
+    const p3 = platePart3.trim();
+    if (!/^\d{1,6}$/.test(p1) || !/^[A-Z]$/.test(p2) || !/^\d{1,2}$/.test(p3) || Number(p3) < 1) {
+      setPlateError("Format d'immatriculation invalide. Attendu : chiffres - lettre - code ville (ex: 12345 - A - 67).");
+      showToast("Immatriculation marocaine invalide (ex: 12345 - A - 67).", 'error');
+      return;
+    }
+    setPlateError('');
+    const formattedPlate = `${p1}-${p2}-${p3}`;
+
     // Récupérer la photo principale et la liste des photos sélectionnées
     let primaryImage = '';
     const formattedPhotos = newCarPhotos.map((p, idx) => ({
@@ -768,7 +791,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
       const res = await dashboardApi.createAutoVehicle({
         title: newCarTitle.trim(),
         model: newCarTitle.trim(),
-        plate: newCarPlate.trim() || ('58' + Math.floor(100 + Math.random() * 899) + '-A-26'),
+        plate: formattedPlate,
         category: newCarCategory,
         transmission: newCarTransmission,
         fuel: newCarFuel,
@@ -777,10 +800,14 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
         image: primaryImage || 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=600&q=80',
         photos: formattedPhotos.length > 0 ? formattedPhotos : undefined,
       });
-      showToast(`Véhicule "${newCarTitle}" ajouté avec succès à votre flotte en base MySQL !`);
+      showToast(`Véhicule "${newCarTitle}" ajouté ! Il est en attente de validation par l'Admin avant publication.`);
       setIsAddVehicleOpen(false);
       setNewCarTitle('');
       setNewCarPlate('');
+      setPlatePart1('');
+      setPlatePart2('');
+      setPlatePart3('');
+      setPlateError('');
       setNewCarPhotoUrl('');
       setNewCarPhotos([]);
       setNewCarFileNames('');
@@ -1157,7 +1184,17 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
 
   const filteredVehicles = vehicles.filter((v) => {
     if (vehicleCategoryFilter !== 'all' && !(v.category || '').toLowerCase().includes(vehicleCategoryFilter.toLowerCase())) return false;
-    if (vehicleStatusFilter !== 'all' && (v.status || '').toLowerCase() !== vehicleStatusFilter.toLowerCase()) return false;
+    if (vehicleStatusFilter !== 'all') {
+      const st = (v.status || '').toLowerCase();
+      const f = vehicleStatusFilter.toLowerCase();
+      if (f === 'attente') {
+        if (!st.includes('attente') && st !== 'pending') return false;
+      } else if (f === 'revision') {
+        if (!st.includes('entretien') && !st.includes('révision') && !st.includes('revision')) return false;
+      } else if (st !== f && !st.includes(f)) {
+        return false;
+      }
+    }
     if (vehicleSearch.trim()) {
       const q = vehicleSearch.toLowerCase();
       const model = (v.model || '').toLowerCase();
@@ -1273,9 +1310,10 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
     }
   };
 
+  const ownerDisplayName = user?.name || autoSettings?.agency_name || 'Loueur Auto';
   const tabTitles = {
     overview: {
-      title: 'Bonjour, Atlas Rent Car',
+      title: `Bonjour, ${ownerDisplayName}`,
       sub: 'Créer et gérer des annonces de véhicules, disponibilités, tarifs, conditions, documents, remises de clés et réservations.'
     },
     vehicles: {
@@ -1482,7 +1520,16 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
           <main className="dash-main-content min-w-0 flex-1 overflow-x-hidden">
             
             {/* En-tête Loueur Automobile */}
-            <div className="dash-main-header">
+            <div
+              className="dash-main-header"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '16px',
+                flexWrap: 'wrap',
+              }}
+            >
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#e0f2fe', color: '#0284c7', fontSize: '0.75rem', fontWeight: 700, padding: '4px 10px', borderRadius: '20px', border: '1px solid #bae6fd' }}>
@@ -1490,19 +1537,49 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                     Loueur Automobile Agréé
                   </span>
                   <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Atlas Rent Car · Flotte Aéroports Marrakech & Casa · Note 4.94{' '}
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" strokeWidth="1.5" style={{ display: 'inline-block', verticalAlign: '-1px', marginLeft: '2px' }}>
-                      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                    </svg>
+                    {ownerDisplayName} · {vehicles.length} véhicule{vehicles.length > 1 ? 's' : ''} en flotte
                   </span>
                 </div>
                 <h1 className="dash-greeting-title" id="carGreetingTitle">
-                  {tabTitles[activeTab]?.title || 'Bonjour, Atlas Rent Car'}
+                  {tabTitles[activeTab]?.title || `Bonjour, ${ownerDisplayName}`}
                 </h1>
                 <p className="dash-greeting-sub" id="carGreetingSub">
                   {tabTitles[activeTab]?.sub || 'Créer et gérer des annonces de véhicules, disponibilités, tarifs, conditions, documents, remises de clés et réservations.'}
                 </p>
               </div>
+              <button
+                type="button"
+                id="btnQuickAddVehicle"
+                onClick={() => {
+                  setPlatePart1('');
+                  setPlatePart2('');
+                  setPlatePart3('');
+                  setPlateError('');
+                  setNewCarPlate('');
+                  setIsAddVehicleOpen(true);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '12px 24px',
+                  borderRadius: '9999px',
+                  background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                  color: '#ffffff',
+                  fontSize: '0.94rem',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                  boxShadow: '0 6px 18px rgba(2, 132, 199, 0.25)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                <span>Ajouter un véhicule</span>
+              </button>
             </div>
 
             {/* ================= ONGLET 1 : VUE D'ENSEMBLE ================= */}
@@ -1629,7 +1706,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                           return (
                             <div key={bIdx} className="barchart-col">
                               {valLabel && (
-                                <span className="barchart-top-val whitespace-nowrap text-[11px]" style={{ color: '#0284c7', fontWeight: isNov ? 800 : 700 }}>
+                                <span className="barchart-top-val whitespace-nowrap text-[11px]" style={{ color: '#111827', fontWeight: isNov ? 800 : 700 }}>
                                   {valLabel}
                                 </span>
                               )}
@@ -1640,7 +1717,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                                   title={`${mName}: ${valLabel} MAD`}
                                 ></div>
                               </div>
-                              <span className="barchart-month-lbl whitespace-nowrap text-[11px]" style={{ fontWeight: isNov ? 800 : 600, color: isNov ? '#0284c7' : '#64748b' }}>
+                              <span className="barchart-month-lbl whitespace-nowrap text-[11px]" style={{ fontWeight: isNov ? 800 : 600, color: isNov ? '#111827' : '#64748b' }}>
                                 {mName.toLowerCase()}
                               </span>
                             </div>
@@ -1659,7 +1736,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         type="button"
                         className="btn-dash-see-all"
                         onClick={() => setActiveTab('handovers')}
-                        style={{ background: 'none', border: 'none', color: '#0284c7', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}
+                        style={{ background: 'none', border: 'none', color: '#111827', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}
                       >
                         Voir tout
                       </button>
@@ -1785,7 +1862,11 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
               <button
                 className="btn-dash-add-primary"
                 onClick={() => {
-                  if (!newCarPlate) setNewCarPlate('58' + Math.floor(100 + Math.random() * 899) + '-A-26');
+                  setPlatePart1('');
+                  setPlatePart2('');
+                  setPlatePart3('');
+                  setPlateError('');
+                  setNewCarPlate('');
                   setIsAddVehicleOpen(true);
                 }}
                 style={{ background: '#0284c7' }}
@@ -1855,26 +1936,49 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         <td>{Number(v.deposit || 5000).toLocaleString()} MAD</td>
                         <td>{v.mileageIncluded || "250 km / j"}</td>
                         <td>
-                          <span className={`badge-status-pill ${v.status === "Disponible" ? "green" : (v.status === "En location" ? "blue" : "orange")}`}>
-                            {v.status || "Disponible"}
-                          </span>
+                          {(() => {
+                            const stLow = (v.status || 'En attente de validation').toLowerCase();
+                            const isPending = stLow.includes('attente') || stLow === 'pending';
+                            const isRejected = stLow.includes('rejet') || stLow === 'rejected';
+                            const pillCls = isRejected ? 'red' : (isPending ? 'orange' : (v.status === 'Disponible' ? 'green' : (v.status === 'En location' ? 'blue' : 'orange')));
+                            return (
+                              <span className={`badge-status-pill ${pillCls}`}>
+                                {v.status || 'En attente de validation'}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                          <button
-                            type="button"
-                            className="btn-table-cancel"
-                            onClick={() => handleToggleCarStatus(v.id || v.raw_id)}
-                            style={{
-                              color: v.status === "Disponible" ? "#d97706" : "#059669",
-                              borderColor: v.status === "Disponible" ? "#fde68a" : "#a7f3d0",
-                              background: v.status === "Disponible" ? "#fffbeb" : "#ecfdf5",
-                              fontWeight: 600,
-                              marginRight: "4px"
-                            }}
-                            title={v.status === "Disponible" ? "Immobiliser pour révision" : "Rendre disponible"}
-                          >
-                            {v.status === "Disponible" ? "⏸ Révision" : "▶ Dispo"}
-                          </button>
+                          {((v.status || '').toLowerCase().includes('attente') || (v.status || '').toLowerCase() === 'pending' || (v.status || '').toLowerCase().includes('rejet')) ? (
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                color: (v.status || '').toLowerCase().includes('rejet') ? '#dc2626' : '#d97706',
+                                marginRight: '8px',
+                              }}
+                              title="Validation requise par l'administration Tiki.ma"
+                            >
+                              {(v.status || '').toLowerCase().includes('rejet') ? '✕ Refusé Admin' : '⏳ Validation Admin'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-table-cancel"
+                              onClick={() => handleToggleCarStatus(v.id || v.raw_id)}
+                              style={{
+                                color: v.status === "Disponible" ? "#d97706" : "#059669",
+                                borderColor: v.status === "Disponible" ? "#fde68a" : "#a7f3d0",
+                                background: v.status === "Disponible" ? "#fffbeb" : "#ecfdf5",
+                                fontWeight: 600,
+                                marginRight: "4px"
+                              }}
+                              title={v.status === "Disponible" ? "Immobiliser pour révision" : "Rendre disponible"}
+                            >
+                              {v.status === "Disponible" ? "⏸ Révision" : "▶ Dispo"}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn-table-cancel"
@@ -1961,7 +2065,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         Disponible à la location
                       </span>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: '#334155', fontWeight: 500 }}>
-                        <span style={{ width: '11px', height: '11px', borderRadius: '50%', background: '#bfdbfe', border: '1.5px solid #0284c7' }}></span>
+                        <span style={{ width: '11px', height: '11px', borderRadius: '50%', background: '#d1d5db', border: '1.5px solid #0284c7' }}></span>
                         Contrat actif en cours
                       </span>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: '#334155', fontWeight: 500 }}>
@@ -2095,25 +2199,29 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                       gap: '10px',
                     }}
                   >
-                    {(calendarDays.length > 0 ? calendarDays : [...Array(30)].map((_, i) => ({
-                      day: i + 1,
-                      date: `2026-11-${String(i + 1).padStart(2, '0')}`,
-                      status: [3, 4, 5, 12, 13, 14, 15, 16, 17, 26, 27, 28].includes(i + 1) ? 'rented' : [22, 23, 24].includes(i + 1) ? 'maintenance' : 'available',
-                      status_label: [3, 4, 5, 12, 13, 14, 15, 16, 17, 26, 27, 28].includes(i + 1) ? 'Contrat actif' : [22, 23, 24].includes(i + 1) ? 'Entretien' : 'Libre',
-                      badge_text: [3, 4, 5, 12, 13, 14, 15, 16, 17, 26, 27, 28].includes(i + 1) ? 'Loué' : [22, 23, 24].includes(i + 1) ? 'Entretien' : 'Libre',
-                      sub_text: [3, 4, 5, 12, 13, 14, 15, 16, 17, 26, 27, 28].includes(i + 1) ? '3/4 disp.' : [22, 23, 24].includes(i + 1) ? 'Immobilisé' : '4/4 disp.',
-                      bg: '#ffffff',
-                      border: '#e2e8f0',
-                      color: [22, 23, 24].includes(i + 1) ? '#c2410c' : [3, 4, 5, 12, 13, 14, 15, 16, 17, 26, 27, 28].includes(i + 1) ? '#1d4ed8' : '#15803d',
-                    }))).map((d) => {
+                    {(calendarDays.length > 0 ? calendarDays : [...Array(30)].map((_, i) => {
+                      const now = new Date();
+                      const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+                      return {
+                        day: i + 1,
+                        date: `${ym}-${String(i + 1).padStart(2, '0')}`,
+                        status: 'available',
+                        status_label: 'Libre',
+                        badge_text: 'Libre',
+                        sub_text: `${vehicles.length}/${vehicles.length} disp.`,
+                        bg: '#ffffff',
+                        border: '#e2e8f0',
+                        color: '#15803d',
+                      };
+                    })).map((d) => {
                       const dayNum = d.day;
                       const isMaint = d.status === 'maintenance' || (d.status_label || '').toLowerCase().includes('entretien');
                       const isRented = d.status === 'rented' || (d.status_label || '').toLowerCase().includes('loué') || (d.status_label || '').toLowerCase().includes('contrat');
                       
-                      const cellBg = isMaint ? '#fff7ed' : isRented ? '#eff6ff' : '#ffffff';
-                      const cellBorder = isMaint ? '#fdba74' : isRented ? '#93c5fd' : '#e2e8f0';
+                      const cellBg = isMaint ? '#fff7ed' : isRented ? '#f3f4f6' : '#ffffff';
+                      const cellBorder = isMaint ? '#fdba74' : isRented ? '#9ca3af' : '#e2e8f0';
                       const badgeText = d.badge_text || (isMaint ? 'Entretien' : isRented ? 'Loué' : 'Libre');
-                      const badgeColor = isMaint ? '#ea580c' : isRented ? '#2563eb' : '#16a34a';
+                      const badgeColor = isMaint ? '#ea580c' : isRented ? '#111827' : '#16a34a';
                       const statusTitle = d.status_label || (isMaint ? 'Entretien' : isRented ? 'Contrat actif' : 'Libre');
                       const subLabel = d.sub_text || (isMaint ? 'Immobilisé' : isRented ? '3/4 disp.' : '4/4 disp.');
 
@@ -2143,7 +2251,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                           </div>
 
                           <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
-                            <div style={{ fontSize: '0.76rem', fontWeight: 600, color: isMaint ? '#c2410c' : isRented ? '#1d4ed8' : '#334155', lineHeight: 1.2 }}>
+                            <div style={{ fontSize: '0.76rem', fontWeight: 600, color: isMaint ? '#c2410c' : isRented ? '#000000' : '#334155', lineHeight: 1.2 }}>
                               {statusTitle}
                             </div>
                             <div style={{ fontSize: '0.7rem', color: isMaint ? '#ea580c' : '#64748b', fontWeight: 500, marginTop: '2px' }}>
@@ -2315,8 +2423,8 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         cursor: 'pointer',
                         transition: 'background 0.15s ease',
                       }}
-                      onMouseOver={(e) => e.currentTarget.style.background = '#0369a1'}
-                      onMouseOut={(e) => e.currentTarget.style.background = '#0284c7'}
+                      onMouseOver={(e) => e.currentTarget.style.background = '#000000'}
+                      onMouseOut={(e) => e.currentTarget.style.background = '#111827'}
                     >
                       Bloquer les dates de ce véhicule
                     </button>
@@ -2396,7 +2504,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                     value={pricingDailyRate ?? 450}
                     onChange={(e) => setPricingDailyRate(e.target.value)}
                     min="150"
-                    style={{ flex: '1', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '1.1rem', fontWeight: '800', color: '#0284c7' }}
+                    style={{ flex: '1', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '1.1rem', fontWeight: '800', color: '#111827' }}
                   />
                   <span style={{ fontWeight: '700', color: 'var(--gray-500)' }}>MAD / jour</span>
                 </div>
@@ -2529,12 +2637,12 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         border: '1px solid #cbd5e1',
                         borderRadius: '6px',
                         fontWeight: 700,
-                        color: '#0284c7',
+                        color: '#111827',
                         textAlign: 'right',
                         fontSize: '0.88rem',
                       }}
                     />
-                    <span style={{ fontWeight: '700', color: '#0284c7', fontSize: '0.85rem' }}>MAD / jour</span>
+                    <span style={{ fontWeight: '700', color: '#111827', fontSize: '0.85rem' }}>MAD / jour</span>
                   </div>
                 </div>
 
@@ -2573,12 +2681,12 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         border: '1px solid #cbd5e1',
                         borderRadius: '6px',
                         fontWeight: 700,
-                        color: '#0284c7',
+                        color: '#111827',
                         textAlign: 'right',
                         fontSize: '0.88rem',
                       }}
                     />
-                    <span style={{ fontWeight: '700', color: '#0284c7', fontSize: '0.85rem' }}>MAD / contrat</span>
+                    <span style={{ fontWeight: '700', color: '#111827', fontSize: '0.85rem' }}>MAD / contrat</span>
                   </div>
                 </div>
 
@@ -2617,12 +2725,12 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         border: '1px solid #cbd5e1',
                         borderRadius: '6px',
                         fontWeight: 700,
-                        color: '#0284c7',
+                        color: '#111827',
                         textAlign: 'right',
                         fontSize: '0.88rem',
                       }}
                     />
-                    <span style={{ fontWeight: '700', color: '#0284c7', fontSize: '0.85rem' }}>MAD / jour</span>
+                    <span style={{ fontWeight: '700', color: '#111827', fontSize: '0.85rem' }}>MAD / jour</span>
                   </div>
                 </div>
               </div>
@@ -2668,9 +2776,9 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
 
                 <div>
                   <label style={{ 'fontSize': '0.8rem', 'fontWeight': '700', 'color': 'var(--gray-700)', 'display': 'block', 'marginBottom': '4px' }}>Politique de carburant</label>
-                  <div style={{ 'padding': '10px 14px', 'background': '#f0f9ff', 'border': '1px solid #bae6fd', 'borderRadius': '10px' }}>
-                    <strong style={{ 'fontSize': '0.85rem', 'color': '#0369a1' }}>Plein à Plein (Full to Full)</strong>
-                    <p style={{ 'margin': '2px 0 0', 'fontSize': '0.78rem', 'color': '#0284c7' }}>Le véhicule est livré avec le réservoir plein de carburant et doit être retourné plein. Tout carburant manquant sera facturé au tarif pompe en vigueur sans surcoût abusif.</p>
+                  <div style={{ 'padding': '10px 14px', 'background': '#e0f2fe', 'border': '1px solid #bae6fd', 'borderRadius': '10px' }}>
+                    <strong style={{ 'fontSize': '0.85rem', 'color': '#000000' }}>Plein à Plein (Full to Full)</strong>
+                    <p style={{ 'margin': '2px 0 0', 'fontSize': '0.78rem', 'color': '#111827' }}>Le véhicule est livré avec le réservoir plein de carburant et doit être retourné plein. Tout carburant manquant sera facturé au tarif pompe en vigueur sans surcoût abusif.</p>
                   </div>
                 </div>
               </div>
@@ -2784,7 +2892,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         <tr key={v.vehicle_id}>
                           <td className="font-bold">{v.label}</td>
                           <td>
-                            <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#0284c7' }}>
+                            <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#111827' }}>
                               {v.plate_number}
                             </span>
                           </td>
@@ -2867,7 +2975,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                     {fleetDocsContracts && fleetDocsContracts.length > 0 ? (
                       fleetDocsContracts.map((c) => (
                         <tr key={c.contract_id || c.booking_id}>
-                          <td className="font-bold" style={{ color: '#0284c7' }}>
+                          <td className="font-bold" style={{ color: '#111827' }}>
                             {c.contract_ref}
                           </td>
                           <td>
@@ -2965,7 +3073,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                       const typeDisplay = item.type || 'Départ (Check-in)';
                       return (
                         <tr key={item.ref || item.id || idx}>
-                          <td className="font-bold" style={{ color: '#0284c7' }}>#{item.ref || item.reference || `CTR-${8800 + idx}`}</td>
+                          <td className="font-bold" style={{ color: '#111827' }}>#{item.ref || item.reference || `CTR-${8800 + idx}`}</td>
                           <td className="font-bold">{vehDisplay}</td>
                           <td>{driverDisplay}</td>
                           <td>{item.location || 'Aéroport Marrakech Menara (RAK)'}</td>
@@ -3079,7 +3187,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                   ) : filteredBookings && filteredBookings.length > 0 ? (
                     filteredBookings.map((b) => (
                       <tr key={b.id || b.reference} data-status={b.status}>
-                        <td className="font-bold" style={{ color: "#0284c7" }}>#{b.reference || b.id}</td>
+                        <td className="font-bold" style={{ color: "#111827" }}>#{b.reference || b.id}</td>
                         <td className="font-bold">{b.model || "Véhicule Flotte"}</td>
                         <td>
                           <div>{b.driver || "Conducteur"}</div>
@@ -3160,9 +3268,9 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
             <div className="dash-table-card overflow-hidden" style={{ 'padding': '12px', 'overflowY': 'auto' }}>
               <div style={{ 'fontWeight': '700', 'fontSize': '0.82rem', 'color': 'var(--gray-500)', 'marginBottom': '8px', 'textTransform': 'uppercase' }}>Discussions en cours</div>
               
-              <div className="convo-item active" style={{ 'padding': '10px', 'borderRadius': '10px', 'background': '#f0f9ff', 'border': '1px solid #bae6fd', 'marginBottom': '8px', 'cursor': 'pointer' }}>
+              <div className="convo-item active" style={{ 'padding': '10px', 'borderRadius': '10px', 'background': '#e0f2fe', 'border': '1px solid #bae6fd', 'marginBottom': '8px', 'cursor': 'pointer' }}>
                 <div style={{ 'display': 'flex', 'justifyContent': 'space-between' }}>
-                  <strong style={{ 'fontSize': '0.88rem', 'color': '#0284c7' }}>Lucas Petit</strong>
+                  <strong style={{ 'fontSize': '0.88rem', 'color': '#111827' }}>Lucas Petit</strong>
                   <small style={{ 'color': 'var(--gray-500)' }}>10:55</small>
                 </div>
                 <div style={{ 'fontSize': '0.8rem', 'color': '#475569', 'marginTop': '2px' }}>Vol AF1458 atterri à Marrakech Terminal 1 !</div>
@@ -3193,7 +3301,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                 </div>
                 <div style={{ 'alignSelf': 'flex-end', 'background': '#0284c7', 'color': '#fff', 'padding': '10px 14px', 'borderRadius': '12px', 'maxWidth': '75%', 'fontSize': '0.88rem' }}>
                   Bonjour Lucas ! Parfait, notre agent Rachid vous attend devant le panneau "Tiki - Atlas Rent" avec votre Duster préparé et le plein fait. Bon séjour !
-                  <div style={{ 'fontSize': '0.7rem', 'color': '#bae6fd', 'marginTop': '4px', 'textAlign': 'right' }}>10:55</div>
+                  <div style={{ 'fontSize': '0.7rem', 'color': '#d1d5db', 'marginTop': '4px', 'textAlign': 'right' }}>10:55</div>
                 </div>
               </div>
 
@@ -3372,7 +3480,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                <span className="badge-status-pill" style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', fontWeight: 800 }}>
+                <span className="badge-status-pill" style={{ background: '#e0f2fe', color: '#000000', border: '1px solid #bae6fd', fontWeight: 800 }}>
                   CRM Agence de Location Auto
                 </span>
                 <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>Scoring Risque · PV Radars NARSA · Cautions CMI</span>
@@ -3412,11 +3520,11 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                 </svg>
               </div>
               <div className="dash-card-val" id="carCrmKpiTotal">
-                {crmSummary?.drivers_count || (crmDrivers.length ? (crmDrivers.length + ' Conducteurs') : '0 Conducteur')}
+                {crmSummary?.drivers_count || (crmDrivers.length ? `${crmDrivers.length} Conducteur${crmDrivers.length > 1 ? 's' : ''}` : '0 Conducteur')}
               </div>
               <div className="dash-card-lbl">Permis vérifiés en base</div>
-              <div style={{ fontSize: '0.75rem', color: '#0284c7', fontWeight: 700, marginTop: '-4px' }}>
-                {crmSummary?.drivers_sub || '4 conducteurs VIP sans aucun sinistre'}
+              <div style={{ fontSize: '0.75rem', color: '#111827', fontWeight: 700, marginTop: '-4px' }}>
+                {crmSummary?.drivers_sub || '0 conducteur VIP sans aucun sinistre'}
               </div>
             </div>
 
@@ -3428,11 +3536,11 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                 </svg>
               </div>
               <div className="dash-card-val">
-                {crmSummary?.total_ltv || '142 800 MAD'}
+                {crmSummary?.total_ltv || '0 MAD'}
               </div>
               <div className="dash-card-lbl">Revenus Cumulés (LTV Conducteurs)</div>
               <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 700, marginTop: '-4px' }}>
-                {crmSummary?.rotation_avg || 'Rotation moyenne : 6.8 jours / loc.'}
+                {crmSummary?.rotation_avg || crmSummary?.rotation_sub || 'Rotation moyenne : 0 jour / loc.'}
               </div>
             </div>
 
@@ -3445,27 +3553,27 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                 </svg>
               </div>
               <div className="dash-card-val" style={{ color: '#dc2626' }}>
-                {crmSummary?.radars_count || (crmRadars.filter(r => r.status === 'en_attente').length ? (crmRadars.filter(r => r.status === 'en_attente').length + ' PV Radar') : '0 PV Radar')}
+                {crmSummary?.radars_count || (crmRadars.filter(r => r.status === 'en_attente' || r.status === 'pending_imputation').length ? (crmRadars.filter(r => r.status === 'en_attente' || r.status === 'pending_imputation').length + ' PV Radar') : '0 PV Radar')}
               </div>
               <div className="dash-card-lbl">Infraction NARSA à imputer</div>
               <div style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 700, marginTop: '-4px' }}>
-                {crmSummary?.radars_sub || 'Amende 300 MAD (Autoroute A1)'}
+                {crmSummary?.radars_sub || 'Aucune infraction en cours'}
               </div>
             </div>
 
             <div className="dash-overview-card">
-              <div className="dash-card-icon-wrap" style={{ background: '#eff6ff', color: '#1451f1', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+              <div className="dash-card-icon-wrap" style={{ background: '#e0f2fe', color: '#0284c7', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0284c7" strokeWidth="2">
                   <rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
                   <line x1="1" y1="10" x2="23" y2="10"></line>
                 </svg>
               </div>
               <div className="dash-card-val">
-                {crmSummary?.cmi_deposits_total || '71 000 MAD'}
+                {crmSummary?.cmi_deposits_total || '0 MAD'}
               </div>
               <div className="dash-card-lbl">Cautions CMI en Séquestre</div>
-              <div style={{ fontSize: '0.75rem', color: '#1451f1', fontWeight: 700, marginTop: '-4px' }}>
-                {crmSummary?.active_deposits_count ? (crmSummary.active_deposits_count + ' pré-autorisations actives') : '4 pré-autorisations actives'}
+              <div style={{ fontSize: '0.75rem', color: '#111827', fontWeight: 700, marginTop: '-4px' }}>
+                {crmSummary?.cmi_deposits_sub || (crmSummary?.active_deposits_count ? `${crmSummary.active_deposits_count} pré-autorisations actives` : '0 pré-autorisation active')}
               </div>
             </div>
           </div>
@@ -3537,8 +3645,8 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                                 width: '36px',
                                 height: '36px',
                                 borderRadius: '50%',
-                                background: isBlack ? '#fee2e2' : isVip ? '#eff6ff' : hasTicket ? '#fffbeb' : '#ecfdf5',
-                                color: isBlack ? '#dc2626' : isVip ? '#0284c7' : hasTicket ? '#d97706' : '#059669',
+                                background: isBlack ? '#fee2e2' : isVip ? '#f3f4f6' : hasTicket ? '#fffbeb' : '#ecfdf5',
+                                color: isBlack ? '#dc2626' : isVip ? '#111827' : hasTicket ? '#d97706' : '#059669',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -3824,16 +3932,122 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
               />
             </div>
             <div style={{ minWidth: 0 }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>Immatriculation *</label>
-              <input
-                type="text"
-                id="newCarPlate"
-                placeholder="Ex: 58219-A-26"
-                value={newCarPlate ?? ''}
-                onChange={(e) => setNewCarPlate(e.target.value)}
-                style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px 14px', fontSize: '0.9rem' }}
-                required
-              />
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gray-700)', display: 'block', marginBottom: '4px' }}>
+                Immatriculation (Maroc) *
+              </label>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  border: plateError ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '6px 10px',
+                  background: '#ffffff',
+                  gap: '4px',
+                }}
+              >
+                <input
+                  ref={platePart1Ref}
+                  type="text"
+                  inputMode="numeric"
+                  id="newCarPlatePart1"
+                  placeholder="12345"
+                  maxLength={6}
+                  value={platePart1}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                    setPlatePart1(digits);
+                    setNewCarPlate(`${digits}-${platePart2}-${platePart3}`);
+                    if (plateError) setPlateError('');
+                    if (digits.length >= 5) platePart2Ref.current?.focus();
+                  }}
+                  style={{
+                    width: '68px',
+                    border: 'none',
+                    outline: 'none',
+                    textAlign: 'center',
+                    fontSize: '0.92rem',
+                    fontWeight: 700,
+                    background: 'transparent',
+                  }}
+                  aria-label="Numéro d'immatriculation"
+                  required
+                />
+                <span style={{ userSelect: 'none', fontWeight: 800, color: '#64748b', padding: '0 4px' }}>-</span>
+                <input
+                  ref={platePart2Ref}
+                  type="text"
+                  id="newCarPlatePart2"
+                  placeholder="A"
+                  maxLength={1}
+                  value={platePart2}
+                  onChange={(e) => {
+                    const letter = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1);
+                    setPlatePart2(letter);
+                    setNewCarPlate(`${platePart1}-${letter}-${platePart3}`);
+                    if (plateError) setPlateError('');
+                    if (letter.length === 1) platePart3Ref.current?.focus();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Backspace' && !platePart2) {
+                      platePart1Ref.current?.focus();
+                    }
+                  }}
+                  style={{
+                    width: '32px',
+                    border: 'none',
+                    outline: 'none',
+                    textAlign: 'center',
+                    fontSize: '0.92rem',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    background: 'transparent',
+                  }}
+                  aria-label="Lettre centrale"
+                  required
+                />
+                <span style={{ userSelect: 'none', fontWeight: 800, color: '#64748b', padding: '0 4px' }}>-</span>
+                <input
+                  ref={platePart3Ref}
+                  type="text"
+                  inputMode="numeric"
+                  id="newCarPlatePart3"
+                  placeholder="67"
+                  maxLength={2}
+                  value={platePart3}
+                  onChange={(e) => {
+                    const code = e.target.value.replace(/\D/g, '').slice(0, 2);
+                    setPlatePart3(code);
+                    setNewCarPlate(`${platePart1}-${platePart2}-${code}`);
+                    if (plateError) setPlateError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Backspace' && !platePart3) {
+                      platePart2Ref.current?.focus();
+                    }
+                  }}
+                  style={{
+                    width: '42px',
+                    border: 'none',
+                    outline: 'none',
+                    textAlign: 'center',
+                    fontSize: '0.92rem',
+                    fontWeight: 700,
+                    background: 'transparent',
+                  }}
+                  aria-label="Code ville"
+                  required
+                />
+              </div>
+              {plateError ? (
+                <div style={{ color: '#dc2626', fontSize: '0.75rem', fontWeight: 600, marginTop: '4px' }}>
+                  {plateError}
+                </div>
+              ) : (
+                <div style={{ color: '#64748b', fontSize: '0.72rem', marginTop: '3px' }}>
+                  Format marocain fixe : chiffres - lettre - code ville (ex: 12345 - A - 67)
+                </div>
+              )}
             </div>
           </div>
 
@@ -3889,7 +4103,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
           <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0284c7" strokeWidth="2">
                   <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.3c.4-.2.6-.6.5-1.1z"></path>
                 </svg>
                 <strong style={{ fontSize: '0.88rem', color: '#0f172a' }}>Prise en charge & Livraison Aéroport</strong>
@@ -4100,7 +4314,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
               <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px dashed #cbd5e1' }}>
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '8px', display: 'flex', justifyContent: 'space-between' }}>
                   <span>Photos sélectionnées ({newCarPhotos.length}) · Cliquez pour changer la photo principale</span>
-                  <span style={{ color: '#0284c7', fontWeight: 600 }}>★ = Principale</span>
+                  <span style={{ color: '#111827', fontWeight: 600 }}>★ = Principale</span>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: '8px' }}>
                   {newCarPhotos.map((p, idx) => (
@@ -4112,7 +4326,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                         overflow: 'hidden',
                         border: p.is_main ? '2px solid #0284c7' : '1px solid #cbd5e1',
                         background: '#ffffff',
-                        boxShadow: p.is_main ? '0 0 0 2px rgba(2, 132, 199, 0.2)' : 'none',
+                        boxShadow: p.is_main ? '0 0 0 2px rgba(37, 99, 235, 0.2)' : 'none',
                         cursor: 'pointer',
                       }}
                       onClick={() => handleSetMainPhoto(p.id)}
@@ -4432,7 +4646,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                     style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '8px 12px', fontSize: '0.85rem', background: '#f8fafc' }}
                   />
                   {uploadDocFile && (
-                    <small style={{ color: '#0284c7', fontWeight: 600, display: 'block', marginTop: '4px' }}>
+                    <small style={{ color: '#111827', fontWeight: 600, display: 'block', marginTop: '4px' }}>
                       Fichier sélectionné : {uploadDocFile.name} ({(uploadDocFile.size / 1024).toFixed(0)} Ko)
                     </small>
                   )}
@@ -4788,7 +5002,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                 </div>
                 <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #e2e8f0', textAlign: 'center' }}>
                   <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>Locations Effectuées</div>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#0284c7', marginTop: '2px' }}>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#111827', marginTop: '2px' }}>
                     {driver360ModalData.driver?.rentals_count || 1} contrat(s)
                   </div>
                 </div>
@@ -4890,12 +5104,12 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
             </div>
 
             <div style={{ padding: '20px 28px 28px' }}>
-              <div style={{ background: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: '12px', padding: '18px', marginBottom: '20px' }}>
+              <div style={{ background: '#e0f2fe', border: '1.5px solid #d1d5db', borderRadius: '12px', padding: '18px', marginBottom: '20px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <span style={{ fontSize: '0.8rem', color: '#0369a1', fontWeight: 700 }}>MONTANT EN SÉQUESTRE</span>
+                  <span style={{ fontSize: '0.8rem', color: '#000000', fontWeight: 700 }}>MONTANT EN SÉQUESTRE</span>
                   <span className="badge-status-pill green">Pré-autorisation Verrouillée</span>
                 </div>
-                <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#0369a1' }}>
+                <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#000000' }}>
                   {Number(cmiDetailModalData.deposit_amount || 10000).toLocaleString('fr-FR')} MAD
                 </div>
               </div>
@@ -4911,7 +5125,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                 </div>
                 <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                   <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Code Autorisation CMI</span>
-                  <strong style={{ color: '#0284c7', fontFamily: 'monospace' }}>{cmiDetailModalData.cmi_auth_code || 'CMI-AUTH-784192'}</strong>
+                  <strong style={{ color: '#111827', fontFamily: 'monospace' }}>{cmiDetailModalData.cmi_auth_code || 'CMI-AUTH-784192'}</strong>
                 </div>
                 <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                   <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Banque & Carte Masquée</span>

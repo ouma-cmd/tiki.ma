@@ -60,14 +60,14 @@ export const CarCard = ({ car, onClick, onBook, onOpenLightbox, showBookButton =
       <b>
         {car.brand} · {car.model}
       </b>
-      <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 6px 0', lineHeight: 1.4 }}>
+      <p style={{ fontSize: '13px', color: '#111827', margin: '4px 0 6px 0', lineHeight: 1.4 }}>
         {standardizedSpecs}
       </p>
-      <p>
-        <strong style={{ fontWeight: 600, color: 'var(--m)' }}>
+      <p style={{ color: '#111827' }}>
+        <strong style={{ fontWeight: 700, color: '#000000' }}>
           {fmt(car.pricePerDay || car.price || 450)} MAD
         </strong>{' '}
-        / jour
+        <span style={{ color: '#111827' }}>/ jour</span>
       </p>
 
       {showBookButton && (

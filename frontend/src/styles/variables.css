@@ -1,11 +1,30 @@
-@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
 :root {
-  --r: #1353ef;
-  --t: #222222;
-  --m: #6a6a6a;
-  --b: #dddddd;
-  --g: #f7f7f7;
+  /* Palette principale Tiki.ma */
+  --tiki-primary: #0A6BFF;       /* Bleu primaire (Accent) */
+  --tiki-action: #0052CC;        /* Bleu seconde (Action) */
+  --tiki-deep: #111827;          /* Textes & Titres en noir */
+  --tiki-light: #E6F0FF;         /* Bleu très clair (Surfaces) */
+
+  /* Palette secondaire */
+  --tiki-bg-ultra-light: #F5F9FF; /* Fond ultra-clair */
+  --tiki-bg-light: #EAF2FF;       /* Fond clair */
+  --tiki-surface-soft: #DCE9FF;   /* Surface douce */
+  --tiki-surface: #C8DDFF;        /* Surface */
+  --tiki-accent-soft: #A9C8FF;    /* Accent doux */
+
+  /* Dégradés (Gradients) */
+  --tiki-gradient-primary: linear-gradient(135deg, #0A6BFF 0%, #0052CC 100%);
+  --tiki-gradient-secondary: linear-gradient(135deg, #F5F9FF 0%, #DCE9FF 100%);
+  --tiki-gradient-hero: linear-gradient(135deg, #0B2D6B 0%, #0052CC 58%, #0A6BFF 100%);
+
+  /* Alias historiques conservés pour compatibilité avec les pages existantes */
+  --r: #0A6BFF;
+  --t: #111827;
+  --m: #111827;
+  --b: #DCE9FF;
+  --g: #F5F9FF;
   --sec: 48px;
 }
 
@@ -22,14 +41,14 @@ html, body {
 }
 
 body {
-  font: 14px/1.5 'Figtree', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: 14px/1.5 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color: var(--t);
   background: #ffffff;
   -webkit-font-smoothing: antialiased;
 }
 
 body, button, input, select, textarea, div, span, p, h1, h2, h3, h4, h5, h6, b, strong, a, label {
-  font-family: 'Figtree', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 img, svg {
@@ -53,7 +72,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--t);
+  outline: 2px solid var(--tiki-primary);
   outline-offset: 2px;
 }
 

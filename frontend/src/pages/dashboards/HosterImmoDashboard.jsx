@@ -1,8 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../../store';
-import { dashboardApi, messagesApi } from '../../services/api';
+import { apiClient, dashboardApi, messagesApi } from '../../services/api';
 import { useRealtimeChat } from '../../hooks/useRealtimeChat';
+import { formatPropertyImageUrl } from '../../utils/imageHelper';
+
+const getCurrentLocalDateTimeInput = () => {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().slice(0, 16);
+};
 
 
 export const HosterImmoDashboard = () => {
@@ -14,62 +21,27 @@ export const HosterImmoDashboard = () => {
   const [activeTab, setActiveTab] = useState('overview'); // overview, properties, calendar, pricing, bookings, photos, finances, interventions, messages, settings, crm
   const [propertySearch, setPropertySearch] = useState('');
   const [bookingFilterStatus, setBookingFilterStatus] = useState('all');
-  const [pricingProp, setPricingProp] = useState('Riad Anour Médina');
-  const [pricingBasePrice, setPricingBasePrice] = useState(1200);
+  const [pricingProp, setPricingProp] = useState('');
+  const [pricingBasePrice, setPricingBasePrice] = useState(0);
   const [pricingWeekend, setPricingWeekend] = useState(20);
-  const [pricingCleaning, setPricingCleaning] = useState(400);
+  const [pricingCleaning, setPricingCleaning] = useState(0);
   const [pricingWeeklyDiscount, setPricingWeeklyDiscount] = useState(10);
   const [pricingMonthlyDiscount, setPricingMonthlyDiscount] = useState(25);
-  const [pricingSeasonalRules, setPricingSeasonalRules] = useState([
-    { id: 1, name: "Vacances de Fin d'Année", date_label: "20 déc. — 05 janv.", markup_pct: 30, fixed_price: 1560, status: 'active' },
-    { id: 2, name: "Printemps & Pâques", date_label: "01 avr. — 30 avr.", markup_pct: 15, fixed_price: 1380, status: 'active' },
-    { id: 3, name: "Saison Estivale", date_label: "01 juil. — 31 août", markup_pct: 25, fixed_price: 1500, status: 'active' },
-  ]);
+  const [pricingSeasonalRules, setPricingSeasonalRules] = useState([]);
   const [isAddRuleModalOpen, setIsAddRuleModalOpen] = useState(false);
   const [newRuleName, setNewRuleName] = useState('');
   const [newRuleDateLabel, setNewRuleDateLabel] = useState('');
   const [newRuleMarkupPct, setNewRuleMarkupPct] = useState(20);
-  const [selectedCalProp, setSelectedCalProp] = useState('Riad Anour Médina');
+  const [selectedCalProp, setSelectedCalProp] = useState('');
   const [calMonth, setCalMonth] = useState('Novembre 2026');
-  const [calSummaryText, setCalSummaryText] = useState('18 nuits disponibles · 10 nuits réservées · 2 nuits bloquées');
-  const [calBlockStartDate, setCalBlockStartDate] = useState('2026-11-20');
-  const [calBlockEndDate, setCalBlockEndDate] = useState('2026-11-24');
-  const [calBlockReason, setCalBlockReason] = useState('Rénovation peinture patio');
+  const [calSummaryText, setCalSummaryText] = useState('Aucun hébergement configuré pour le moment.');
+  const [calBlockStartDate, setCalBlockStartDate] = useState('');
+  const [calBlockEndDate, setCalBlockEndDate] = useState('');
+  const [calBlockReason, setCalBlockReason] = useState('');
   const [calImportUrl, setCalImportUrl] = useState('');
-  const [calIcalExportUrl, setCalIcalExportUrl] = useState('https://tiki.ma/api/ical/sync/host-4921-riad-anour.ics');
-  const [calDays, setCalDays] = useState([
-    { day: 1, status: 'open', label: 'Libre', price: 1200 },
-    { day: 2, status: 'open', label: 'Libre', price: 1200 },
-    { day: 3, status: 'open', label: 'Libre', price: 1200 },
-    { day: 4, status: 'open', label: 'Libre', price: 1200 },
-    { day: 5, status: 'open', label: 'Libre', price: 1200 },
-    { day: 6, status: 'booked', label: 'Sophie Martin', price: 1200 },
-    { day: 7, status: 'booked', label: 'Sophie Martin', price: 1200 },
-    { day: 8, status: 'booked', label: 'Sophie Martin', price: 1200 },
-    { day: 9, status: 'booked', label: 'Sophie Martin', price: 1200 },
-    { day: 10, status: 'booked', label: 'Sophie Martin', price: 1200 },
-    { day: 11, status: 'booked', label: 'Sophie Martin', price: 1200 },
-    { day: 12, status: 'open', label: 'Libre', price: 1200 },
-    { day: 13, status: 'open', label: 'Libre', price: 1200 },
-    { day: 14, status: 'open', label: 'Libre', price: 1200 },
-    { day: 15, status: 'open', label: 'Libre', price: 1200 },
-    { day: 16, status: 'open', label: 'Libre', price: 1200 },
-    { day: 17, status: 'open', label: 'Libre', price: 1200 },
-    { day: 18, status: 'open', label: 'Libre', price: 1200 },
-    { day: 19, status: 'open', label: 'Libre', price: 1200 },
-    { day: 20, status: 'blocked', label: 'Travaux entretien', price: 1200 },
-    { day: 21, status: 'blocked', label: 'Travaux entretien', price: 1200 },
-    { day: 22, status: 'open', label: 'Libre', price: 1200 },
-    { day: 23, status: 'open', label: 'Libre', price: 1200 },
-    { day: 24, status: 'open', label: 'Libre', price: 1200 },
-    { day: 25, status: 'open', label: 'Libre', price: 1200 },
-    { day: 26, status: 'booked', label: 'Maria Fernandez', price: 1200 },
-    { day: 27, status: 'booked', label: 'Maria Fernandez', price: 1200 },
-    { day: 28, status: 'booked', label: 'Maria Fernandez', price: 1200 },
-    { day: 29, status: 'booked', label: 'Maria Fernandez', price: 1200 },
-    { day: 30, status: 'booked', label: 'Maria Fernandez', price: 1200 },
-  ]);
-  const [photosProp, setPhotosProp] = useState('Riad Anour Médina');
+  const [calIcalExportUrl, setCalIcalExportUrl] = useState('');
+  const [calDays, setCalDays] = useState([]);
+  const [photosProp, setPhotosProp] = useState('');
   const [photosPropId, setPhotosPropId] = useState(null);
   const [hostPhotosList, setHostPhotosList] = useState([]);
   const [loadingPhotos, setLoadingPhotos] = useState(false);
@@ -82,7 +54,7 @@ export const HosterImmoDashboard = () => {
   const [isAddInterventionModalOpen, setIsAddInterventionModalOpen] = useState(false);
   const [newInterventionTitle, setNewInterventionTitle] = useState('');
   const [newInterventionPropId, setNewInterventionPropId] = useState('');
-  const [newInterventionScheduledAt, setNewInterventionScheduledAt] = useState('2026-11-20T14:30');
+  const [newInterventionScheduledAt, setNewInterventionScheduledAt] = useState(() => getCurrentLocalDateTimeInput());
   const [newInterventionAssignee, setNewInterventionAssignee] = useState('Fatima (Gouvernante certifiée Tiki)');
   const [newInterventionType, setNewInterventionType] = useState('menage');
   const [newInterventionNotes, setNewInterventionNotes] = useState('');
@@ -104,18 +76,18 @@ export const HosterImmoDashboard = () => {
   const [isCreateLeadModalOpen, setIsCreateLeadModalOpen] = useState(false);
   const [newLeadName, setNewLeadName] = useState('');
   const [newLeadPhone, setNewLeadPhone] = useState('+212 6');
-  const [newLeadAmount, setNewLeadAmount] = useState(12000);
-  const [newLeadProperty, setNewLeadProperty] = useState('Riad Anour Médina');
-  const [newLeadStay, setNewLeadStay] = useState('4 nuits demandées');
+  const [newLeadAmount, setNewLeadAmount] = useState(0);
+  const [newLeadProperty, setNewLeadProperty] = useState('');
+  const [newLeadStay, setNewLeadStay] = useState('');
   const [newLeadStage, setNewLeadStage] = useState('demande_whatsapp');
   const [newLeadNotes, setNewLeadNotes] = useState('');
   const [payoutsList, setPayoutsList] = useState([]);
   const [financeSummary, setFinanceSummary] = useState(null);
   const [nextPayout, setNextPayout] = useState(null);
   const [isEditRibModalOpen, setIsEditRibModalOpen] = useState(false);
-  const [editingRibBank, setEditingRibBank] = useState('Attijariwafa Bank');
-  const [editingRibHolder, setEditingRibHolder] = useState('Karim El Mansouri');
-  const [editingRibNumber, setEditingRibNumber] = useState('007 780 0001234567890123 45');
+  const [editingRibBank, setEditingRibBank] = useState('');
+  const [editingRibHolder, setEditingRibHolder] = useState('');
+  const [editingRibNumber, setEditingRibNumber] = useState('');
   const [isSavingRib, setIsSavingRib] = useState(false);
   const [calendarBlocks, setCalendarBlocks] = useState([]);
   const [priceRules, setPriceRules] = useState([]);
@@ -133,6 +105,10 @@ export const HosterImmoDashboard = () => {
   const [newPropDesc, setNewPropDesc] = useState('');
   const [newPropGpsCoords, setNewPropGpsCoords] = useState(null);
   const [newPropPhotoFiles, setNewPropPhotoFiles] = useState([]);
+  const [newPropPhotoUrl, setNewPropPhotoUrl] = useState('');
+  const [showPropUrlInput, setShowPropUrlInput] = useState(false);
+  const [isSubmittingProperty, setIsSubmittingProperty] = useState(false);
+  const isSubmittingPropertyRef = useRef(false);
   const [newPropAmenities, setNewPropAmenities] = useState(['Piscine', 'Wifi haut débit', 'Climatisation']);
 
   const toggleAmenity = (amenity) => {
@@ -148,10 +124,19 @@ export const HosterImmoDashboard = () => {
 
   const handleAddPropertySubmit = async (e) => {
     e.preventDefault();
+    if (isSubmittingPropertyRef.current || isSubmittingProperty) {
+      return;
+    }
     if (!newPropTitle.trim()) {
       showToast("Veuillez renseigner le nom de l'hébergement");
       return;
     }
+
+    isSubmittingPropertyRef.current = true;
+    setIsSubmittingProperty(true);
+
+    const hasLocalFiles = Array.isArray(newPropPhotoFiles) && newPropPhotoFiles.length > 0;
+    const cleanExternalUrl = newPropPhotoUrl.trim();
 
     try {
       const res = await dashboardApi.createHostProperty({
@@ -161,21 +146,53 @@ export const HosterImmoDashboard = () => {
         price: Number(newPropPrice) || 1400,
         capacity: Number(newPropCapacity) || 6,
         description: newPropDesc,
+        amenities: newPropAmenities,
+        ...(hasLocalFiles
+          ? { skip_default_image: true }
+          : cleanExternalUrl
+          ? { image: cleanExternalUrl, gallery: [cleanExternalUrl] }
+          : {}),
       });
+
+      const createdPropertyId = res?.data?.id || res?.property?.id || res?.id;
+
+      if (hasLocalFiles && createdPropertyId) {
+        const formData = new FormData();
+        newPropPhotoFiles.forEach((file) => {
+          formData.append('photos[]', file);
+        });
+        formData.append('is_cover', '1');
+
+        try {
+          await dashboardApi.uploadHostPropertyPhotos(createdPropertyId, formData);
+        } catch (uploadErr) {
+          console.error('[handleAddPropertySubmit] Photo upload error:', uploadErr);
+          const upMsg = uploadErr?.response?.data?.message || uploadErr?.message || "Échec de l'envoi de la photo";
+          showToast(`Annonce créée, mais l'upload de la photo a échoué : ${upMsg}`, 'error');
+          await loadAllHostData();
+          return;
+        }
+      }
+
       showToast(res?.message || 'Annonce créée avec succès ! Elle est en cours de validation par la modération Tiki.');
       await loadAllHostData();
+      setIsAddPropertyModalOpen(false);
+      setNewPropTitle('');
+      setNewPropSector('');
+      setNewPropStreet('');
+      setNewPropPrice('');
+      setNewPropDesc('');
+      setNewPropPhotoFiles([]);
+      setNewPropPhotoUrl('');
+      setShowPropUrlInput(false);
     } catch (err) {
       console.error('[handleCreateProperty] Error:', err);
-      showToast("Erreur lors de la création de l'annonce", 'error');
+      const errMsg = err?.response?.data?.message || err?.message || "Erreur lors de la création de l'annonce";
+      showToast(errMsg, 'error');
+    } finally {
+      isSubmittingPropertyRef.current = false;
+      setIsSubmittingProperty(false);
     }
-
-    setIsAddPropertyModalOpen(false);
-    setNewPropTitle('');
-    setNewPropSector('');
-    setNewPropStreet('');
-    setNewPropPrice('');
-    setNewPropDesc('');
-    setNewPropPhotoFiles([]);
   };
 
   const handleEditProperty = async (p) => {
@@ -670,10 +687,30 @@ export const HosterImmoDashboard = () => {
     showToast('Ouverture du relevé bancaire PDF...');
   };
 
-  const handleDownloadSlip = (payoutId, ref) => {
-    const url = dashboardApi.getHostPayoutSlipUrl(payoutId);
-    window.open(url, '_blank');
-    showToast(`Téléchargement du bordereau bancaire ${ref || ''}...`);
+  const handleDownloadSlip = async (payoutId, ref) => {
+    try {
+      showToast(`Génération du bordereau PDF ${ref || ''}...`);
+      const htmlContent = await apiClient.get(`/host/finances/payouts/${payoutId}/slip`, {
+        responseType: 'text',
+      });
+      const printWin = window.open('', '_blank', 'width=920,height=780');
+      if (printWin) {
+        printWin.document.open();
+        printWin.document.write(htmlContent);
+        printWin.document.close();
+        setTimeout(() => {
+          try {
+            printWin.focus();
+            printWin.print();
+          } catch (_) {}
+        }, 350);
+      } else {
+        const url = dashboardApi.getHostPayoutSlipUrl(payoutId);
+        window.open(url, '_blank');
+      }
+    } catch (err) {
+      showToast(err?.message || `Impossible de générer le bordereau ${ref || ''}`, 'error');
+    }
   };
 
   const fetchInterventionsData = async (search = interventionsSearch, status = interventionsFilter) => {
@@ -829,23 +866,31 @@ export const HosterImmoDashboard = () => {
       showToast('Le nom du prospect est obligatoire.', 'error');
       return;
     }
+    if (!newLeadPhone || newLeadPhone.trim().length < 6) {
+      showToast('Le numéro WhatsApp de contact est obligatoire.', 'error');
+      return;
+    }
     try {
+      const selectedPropTitle = newLeadProperty || (properties[0]?.title || properties[0]?.name || 'Logement Tiki');
       const res = await dashboardApi.createHostCrmLead({
         client_name: newLeadName.trim(),
         client_phone: newLeadPhone.trim(),
-        property_title: newLeadProperty,
-        stay_details: newLeadStay,
+        property_title: selectedPropTitle,
+        stay_details: (newLeadStay || '').trim() || 'Séjour en direct WhatsApp',
         amount: Number(newLeadAmount) || 0,
-        stage: newLeadStage,
-        notes: newLeadNotes
+        stage: newLeadStage || 'demande_whatsapp',
+        notes: newLeadNotes || '',
       });
-      showToast(res?.message || 'Lead direct créé avec succès !', 'success');
+      showToast(res?.message || 'Lead direct enregistré en base MySQL !', 'success');
       setIsCreateLeadModalOpen(false);
       setNewLeadName('');
+      setNewLeadPhone('+212 6');
+      setNewLeadAmount(0);
+      setNewLeadStay('');
       setNewLeadNotes('');
-      fetchCrmData();
+      await fetchCrmData();
     } catch (err) {
-      showToast(err?.response?.data?.message || 'Erreur lors de la création du lead', 'error');
+      showToast(err?.response?.data?.message || err?.message || 'Erreur lors de la création du lead', 'error');
     }
   };
 
@@ -944,12 +989,12 @@ export const HosterImmoDashboard = () => {
   };
 
   const handleSaveProfile = handleSaveHostBankAccount;
-  const [hostSettingsName, setHostSettingsName] = useState('Karim El Mansouri');
-  const [hostSettingsEmail, setHostSettingsEmail] = useState('karim.elmansouri@tiki-host.ma');
-  const [hostSettingsPhone, setHostSettingsPhone] = useState('+212 661 234 567');
-  const [hostBankName, setHostBankName] = useState('Attijariwafa Bank');
-  const [hostRibHolder, setHostRibHolder] = useState('Karim El Mansouri');
-  const [hostRibNumber, setHostRibNumber] = useState('007 780 0001234567890123 45');
+  const [hostSettingsName, setHostSettingsName] = useState(user?.name || '');
+  const [hostSettingsEmail, setHostSettingsEmail] = useState(user?.email || '');
+  const [hostSettingsPhone, setHostSettingsPhone] = useState('');
+  const [hostBankName, setHostBankName] = useState('');
+  const [hostRibHolder, setHostRibHolder] = useState(user?.name || '');
+  const [hostRibNumber, setHostRibNumber] = useState('');
   const [crmSearch, setCrmSearch] = useState('');
   const [crmSegmentFilter, setCrmSegmentFilter] = useState('all');
   // Annonces Immobilières (chargées depuis MySQL via /api/host/immo/dashboard)
@@ -969,16 +1014,36 @@ export const HosterImmoDashboard = () => {
       if (propsRes.status === 'fulfilled' && propsRes.value) {
         const pList = propsRes.value?.properties || propsRes.value?.data || (Array.isArray(propsRes.value) ? propsRes.value : null);
         if (Array.isArray(pList)) {
-          setProperties(pList);
-          if (pList.length > 0) {
-            setSelectedCalProp(prev => (!prev || prev === 'Riad Anour Médina' ? (pList[0].title || pList[0].name || prev) : prev));
+          const deduped = Array.from(new Map(pList.map((item) => [item.id, item])).values());
+          setProperties(deduped);
+          if (deduped.length > 0) {
+            const firstTitle = deduped[0].title || deduped[0].name || '';
+            setSelectedCalProp(prev => (!prev ? firstTitle : prev));
+            setPricingProp(prev => (!prev ? firstTitle : prev));
+            setPhotosProp(prev => (!prev ? firstTitle : prev));
+          } else {
+            setSelectedCalProp('');
+            setPricingProp('');
+            setPhotosProp('');
+            setCalDays([]);
+            setCalSummaryText('Aucun hébergement configuré pour le moment.');
           }
         }
       } else if (immoRes.status === 'fulfilled' && immoRes.value) {
         if (Array.isArray(immoRes.value.properties)) {
-          setProperties(immoRes.value.properties);
-          if (immoRes.value.properties.length > 0) {
-            setSelectedCalProp(prev => (!prev || prev === 'Riad Anour Médina' ? (immoRes.value.properties[0].title || immoRes.value.properties[0].name || prev) : prev));
+          const pList = immoRes.value.properties;
+          setProperties(pList);
+          if (pList.length > 0) {
+            const firstTitle = pList[0].title || pList[0].name || '';
+            setSelectedCalProp(prev => (!prev ? firstTitle : prev));
+            setPricingProp(prev => (!prev ? firstTitle : prev));
+            setPhotosProp(prev => (!prev ? firstTitle : prev));
+          } else {
+            setSelectedCalProp('');
+            setPricingProp('');
+            setPhotosProp('');
+            setCalDays([]);
+            setCalSummaryText('Aucun hébergement configuré pour le moment.');
           }
         }
       }
@@ -986,7 +1051,7 @@ export const HosterImmoDashboard = () => {
       if (immoRes.status === 'fulfilled' && immoRes.value) {
         const res = immoRes.value;
         if (!propsRes.value && Array.isArray(res.properties)) setProperties(res.properties);
-        if (Array.isArray(res.bookings)) setBookings(res.bookings);
+        setBookings(Array.isArray(res.bookings) ? res.bookings : []);
         if (res.stats) setDbStats(res.stats);
         if (res.host) {
           if (res.host.name) setHostSettingsName(res.host.name);
@@ -998,15 +1063,20 @@ export const HosterImmoDashboard = () => {
       // Synchronisation immédiate des paramètres & profil hôte depuis MySQL
       fetchProfileData();
     } catch (err) {
-      console.warn('API Host Immo: mode aperçu local', err);
+      console.warn('API Host Immo: chargement vide pour ce compte', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    setLoading(true);
+    setProperties([]);
+    setBookings([]);
+    setConversationsList([]);
+    setInterventionsList([]);
     loadAllHostData();
-  }, []);
+  }, [user?.id]);
 
   // Chargement à la demande de l'onglet Finances & Versements
   const fetchFinancesData = async () => {
@@ -1688,11 +1758,19 @@ export const HosterImmoDashboard = () => {
           <div className="dash-main-header">
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#eff6ff', color: '#1451f1', fontSize: '0.75rem', fontWeight: 700, padding: '4px 10px', borderRadius: '20px', border: '1px solid #bfdbfe' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#eff6ff', color: '#111827', fontSize: '0.75rem', fontWeight: 700, padding: '4px 10px', borderRadius: '20px', border: '1px solid #bfdbfe' }}>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                  Hôte Immobilier Certifié
+                  Hôte Immobilier
                 </span>
-                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Marrakech & Villes du Maroc · Note 4.95 ★</span>
+                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                  {(() => {
+                    const cities = [...new Set(properties.map((p) => p.city).filter(Boolean))];
+                    const rated = properties.filter((p) => Number(p.rating) > 0 && Number(p.reviewsCount) > 0);
+                    const avg = rated.length > 0 ? (rated.reduce((s, p) => s + Number(p.rating), 0) / rated.length).toFixed(2) : null;
+                    if (cities.length === 0 && !avg) return 'Espace personnel · Aucun bien publié';
+                    return `${cities.length > 0 ? cities.slice(0, 3).join(' · ') : 'Maroc'}${avg ? ` · Note ${avg} ★` : ''}`;
+                  })()}
+                </span>
               </div>
               <h1 className="dash-greeting-title" id="hostGreetingTitle">
                 {activeTab === 'properties' ? 'Mes annonces de logements' :
@@ -1711,6 +1789,34 @@ export const HosterImmoDashboard = () => {
                 Créer et gérer des annonces de logements, calendriers, tarifs, réservations, disponibilités, photos et revenus.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('properties');
+                setIsAddPropertyModalOpen(true);
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '11px 22px',
+                borderRadius: '9999px',
+                background: 'linear-gradient(135deg, #0A6BFF 0%, #0052CC 100%)',
+                color: '#ffffff',
+                fontSize: '0.92rem',
+                fontWeight: 700,
+                border: 'none',
+                cursor: 'pointer',
+                boxShadow: '0 6px 18px rgba(10, 107, 255, 0.24)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              <span>Déposer un bien</span>
+            </button>
           </div>
 
           {/* ================= ONGLET 1 : VUE D'ENSEMBLE ================= */}
@@ -1721,32 +1827,40 @@ export const HosterImmoDashboard = () => {
               <div className="dash-kpi-row-4">
                 <div className="dash-overview-card">
                   <div className="dash-card-icon-wrap">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                       <path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"></path>
                       <path d="M4 6v12c0 1.1.9 2 2 2h14v-4"></path>
                       <path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"></path>
                     </svg>
                   </div>
-                  <div className="dash-card-val" id="hostKpiRevenue">{dbStats?.net_payout || dbStats?.gross_revenue || "161 465 MAD"}</div>
-                  <div className="dash-card-lbl">Revenus nets ce mois (+12.4%)</div>
+                  <div className="dash-card-val" id="hostKpiRevenue">
+                    {dbStats?.net_payout_formatted || (typeof dbStats?.net_payout === 'number' ? `${Number(dbStats.net_payout).toLocaleString('fr-FR')} MAD` : (dbStats?.net_payout || dbStats?.gross_revenue || "0 MAD"))}
+                  </div>
+                  <div className="dash-card-lbl">
+                    Revenus nets ce mois {dbStats?.revenue_variation && dbStats.revenue_variation !== '+0.0%' ? `(${dbStats.revenue_variation})` : ''}
+                  </div>
                 </div>
 
                 <div className="dash-overview-card">
                   <div className="dash-card-icon-wrap">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                       <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
                       <line x1="16" y1="2" x2="16" y2="6"></line>
                       <line x1="8" y1="2" x2="8" y2="6"></line>
                       <line x1="3" y1="10" x2="21" y2="10"></line>
                     </svg>
                   </div>
-                  <div className="dash-card-val" id="hostKpiOccupancy">{dbStats?.occupancy_rate || "88%"}</div>
-                  <div className="dash-card-lbl">Taux d'occupation (+4.2%)</div>
+                  <div className="dash-card-val" id="hostKpiOccupancy">
+                    {dbStats?.occupancy_rate_formatted || (typeof dbStats?.occupancy_rate === 'number' ? `${dbStats.occupancy_rate}%` : (dbStats?.occupancy_rate || "0%"))}
+                  </div>
+                  <div className="dash-card-lbl">
+                    Taux d'occupation {dbStats?.occupancy_variation && dbStats.occupancy_variation !== '+0%' && dbStats.occupancy_variation !== '+0.0%' ? `(${dbStats.occupancy_variation})` : ''}
+                  </div>
                 </div>
 
                 <div className="dash-overview-card">
                   <div className="dash-card-icon-wrap">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                       <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
                       <circle cx="9" cy="7" r="4"></circle>
                       <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
@@ -1759,7 +1873,7 @@ export const HosterImmoDashboard = () => {
 
                 <div className="dash-overview-card">
                   <div className="dash-card-icon-wrap">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                       <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
                       <polyline points="9 22 9 12 15 12 15 22"></polyline>
                     </svg>
@@ -1780,55 +1894,54 @@ export const HosterImmoDashboard = () => {
                 <div className="dash-chart-box">
                   <h3 className="dash-box-title">Revenus des 6 derniers mois (MAD)</h3>
                   
-                  <div className="dash-barchart-container">
-                    <div className="barchart-bars-row">
-                      <div className="barchart-col">
-                        <div className="barchart-bar-track">
-                          <div className="barchart-bar-pill base" style={{ height: '48px' }} title="Juin: 18 500 MAD"></div>
+                  {(() => {
+                    const chartData = Array.isArray(dbStats?.monthly_revenues) && dbStats.monthly_revenues.length > 0
+                      ? dbStats.monthly_revenues
+                      : [];
+                    const hasData = chartData.some((m) => Number(m.amount) > 0);
+                    if (chartData.length === 0 || !hasData) {
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '160px', color: '#64748b', fontSize: '0.85rem', textAlign: 'center', padding: '16px' }}>
+                          <span style={{ fontWeight: 600, color: '#0f172a', marginBottom: '4px' }}>Aucun revenu enregistré sur les 6 derniers mois</span>
+                          <span>Vos revenus mensuels s'afficheront ici dès votre première réservation confirmée.</span>
                         </div>
-                        <span className="barchart-month-lbl">juin</span>
-                      </div>
-
-                      <div className="barchart-col">
-                        <div className="barchart-bar-track">
-                          <div className="barchart-bar-pill base" style={{ height: '58px' }} title="Juillet: 21 200 MAD"></div>
+                      );
+                    }
+                    return (
+                      <div className="dash-barchart-container">
+                        <div className="barchart-bars-row">
+                          {chartData.map((m, idx) => (
+                            <div className="barchart-col" key={m.key || idx}>
+                              {Number(m.amount) > 0 && (
+                                <span
+                                  className="barchart-top-val whitespace-nowrap text-[11px]"
+                                  style={m.is_current ? { color: '#111827', fontWeight: 800, whiteSpace: 'nowrap', fontSize: '11px' } : { whiteSpace: 'nowrap', fontSize: '11px' }}
+                                >
+                                  {Number(m.amount).toLocaleString('fr-FR')}
+                                </span>
+                              )}
+                              <div className="barchart-bar-track">
+                                <div
+                                  className={`barchart-bar-pill ${m.is_current ? 'tall' : 'base'}`}
+                                  style={{
+                                    height: m.height || '8px',
+                                    ...(m.is_current ? { background: '#2563eb' } : {}),
+                                  }}
+                                  title={`${m.label}: ${Number(m.amount).toLocaleString('fr-FR')} MAD`}
+                                />
+                              </div>
+                              <span
+                                className="barchart-month-lbl"
+                                style={m.is_current ? { fontWeight: 700, color: '#111827' } : undefined}
+                              >
+                                {m.label}
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                        <span className="barchart-month-lbl">juil.</span>
                       </div>
-
-                      <div className="barchart-col">
-                        <div className="barchart-bar-track">
-                          <div className="barchart-bar-pill base" style={{ height: '82px' }} title="Août: 29 800 MAD"></div>
-                        </div>
-                        <span className="barchart-month-lbl">août</span>
-                      </div>
-
-                      <div className="barchart-col">
-                        <span className="barchart-top-val whitespace-nowrap text-[11px]" style={{ whiteSpace: 'nowrap', fontSize: '11px' }}>164 100</span>
-                        <div className="barchart-bar-track">
-                          <div className="barchart-bar-pill tall" style={{ height: '115px' }} title="Septembre: 164 100 MAD"></div>
-                        </div>
-                        <span className="barchart-month-lbl">sept.</span>
-                      </div>
-
-                      <div className="barchart-col">
-                        <div className="barchart-bar-track">
-                          <div className="barchart-bar-pill base" style={{ height: '78px' }} title="Octobre: 28 900 MAD"></div>
-                        </div>
-                        <span className="barchart-month-lbl">oct.</span>
-                      </div>
-
-                      <div className="barchart-col">
-                        <span className="barchart-top-val whitespace-nowrap text-[11px]" style={{ color: '#1451f1', fontWeight: 800, whiteSpace: 'nowrap', fontSize: '11px' }}>
-                          {currentNetRevenue}
-                        </span>
-                        <div className="barchart-bar-track">
-                          <div className="barchart-bar-pill tall" style={{ height: '125px', background: '#1451f1' }} title={`Novembre: ${dbStats?.net_payout || '172 965 MAD'}`}></div>
-                        </div>
-                        <span className="barchart-month-lbl" style={{ fontWeight: 700, color: '#1451f1' }}>nov.</span>
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Carte Activité récente */}
@@ -2064,7 +2177,7 @@ export const HosterImmoDashboard = () => {
                             <td className="font-bold">
                               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                 <img
-                                  src={p.image || 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=120&q=80'}
+                                  src={formatPropertyImageUrl(p.image || p.gallery?.[0] || p.images?.[0]) || 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=120&q=80'}
                                   alt={p.title || p.name}
                                   style={{ width: '48px', height: '38px', borderRadius: '8px', objectFit: 'cover', border: '1px solid #e2e8f0' }}
                                 />
@@ -2087,7 +2200,7 @@ export const HosterImmoDashboard = () => {
                                   setActiveTab('photos');
                                   fetchPhotosData(p.id);
                                 }}
-                                style={{ color: '#1451f1', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                                style={{ color: '#111827', borderColor: '#bfdbfe', background: '#eff6ff' }}
                               >
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ display: 'inline', verticalAlign: 'middle', marginRight: '3px' }}>
                                   <rect x="3" y="3" width="18" height="18" rx="2"></rect>
@@ -2243,7 +2356,7 @@ export const HosterImmoDashboard = () => {
                       Disponible (cliquez pour bloquer)
                     </span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: '#334155' }}>
-                      <span style={{ width: '12px', height: '12px', borderRadius: '3px', background: '#bfdbfe', border: '1px solid #1451f1' }}></span>
+                      <span style={{ width: '12px', height: '12px', borderRadius: '3px', background: '#d1d5db', border: '1px solid #2563eb' }}></span>
                       Réservé par voyageur
                     </span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: '#334155' }}>
@@ -2523,7 +2636,7 @@ export const HosterImmoDashboard = () => {
                         value={pricingBasePrice}
                         min="200"
                         onChange={(e) => setPricingBasePrice(Number(e.target.value))}
-                        style={{ flex: 1, border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '1.1rem', fontWeight: 800, color: '#1451f1' }}
+                        style={{ flex: 1, border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px', fontSize: '1.1rem', fontWeight: 800, color: '#111827' }}
                       />
                       <span style={{ fontWeight: 700, color: '#64748b' }}>MAD</span>
                     </div>
@@ -2568,7 +2681,7 @@ export const HosterImmoDashboard = () => {
                   </div>
 
                   <div style={{ background: '#f8fafc', borderRadius: '10px', padding: '12px', fontSize: '0.8rem', color: '#475569', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2.5" style={{ flexShrink: 0 }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.5" style={{ flexShrink: 0 }}>
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="16" x2="12" y2="12"></line>
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -2621,7 +2734,7 @@ export const HosterImmoDashboard = () => {
                               <small style={{ color: '#64748b' }}>{r.date_label || r.dates || 'Période spécifique'} · +{r.markup_pct || 0}%</small>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <span style={{ fontWeight: 800, color: '#1451f1', fontSize: '0.95rem' }}>{computedPrice} MAD</span>
+                              <span style={{ fontWeight: 800, color: '#111827', fontSize: '0.95rem' }}>{computedPrice} MAD</span>
                               <button
                                 type="button"
                                 onClick={() => handleToggleSeasonalRule(r.id)}
@@ -2763,7 +2876,7 @@ export const HosterImmoDashboard = () => {
 
                           return (
                             <tr key={b.id} data-status={b.status}>
-                              <td className="font-bold" style={{ color: '#1451f1' }}>{b.reference || `#TK-${b.id}`}</td>
+                              <td className="font-bold" style={{ color: '#111827' }}>{b.reference || `#TK-${b.id}`}</td>
                               <td className="font-bold">{b.propertyTitle || b.property || b.property_name || b.property?.name || b.property?.title || 'Hébergement'}</td>
                               <td>
                                 <div className="font-bold">{b.guestName || b.traveler || b.user?.name || (b.first_name ? `${b.first_name} ${b.last_name || ''}`.trim() : 'Voyageur Tiki')}</div>
@@ -2815,7 +2928,7 @@ export const HosterImmoDashboard = () => {
                                       type="button"
                                       className="btn-table-cancel"
                                       onClick={() => handleDownloadContract(b)}
-                                      style={{ color: '#1451f1', borderColor: '#bfdbfe', background: '#eff6ff', fontWeight: 600 }}
+                                      style={{ color: '#111827', borderColor: '#bfdbfe', background: '#eff6ff', fontWeight: 600 }}
                                       title="Télécharger / Imprimer le Contrat A4"
                                     >
                                       Reçu PDF
@@ -2854,7 +2967,7 @@ export const HosterImmoDashboard = () => {
                                       type="button"
                                       className="btn-table-cancel"
                                       onClick={() => handleDownloadContract(b)}
-                                      style={{ color: '#1451f1', borderColor: '#bfdbfe', background: '#eff6ff', fontWeight: 600 }}
+                                      style={{ color: '#111827', borderColor: '#bfdbfe', background: '#eff6ff', fontWeight: 600 }}
                                       title="Télécharger / Imprimer le Contrat A4"
                                     >
                                       Reçu PDF
@@ -2965,8 +3078,8 @@ export const HosterImmoDashboard = () => {
               </div>
 
               {/* Bannière de conseil Pro */}
-              <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', fontSize: '0.85rem', color: '#1e40af' }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2.5" style={{ flexShrink: 0 }}>
+              <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', fontSize: '0.85rem', color: '#111827' }}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.5" style={{ flexShrink: 0 }}>
                   <circle cx="12" cy="12" r="10"></circle>
                   <line x1="12" y1="16" x2="12" y2="12"></line>
                   <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -2977,7 +3090,7 @@ export const HosterImmoDashboard = () => {
               {/* État de chargement */}
               {loadingPhotos ? (
                 <div style={{ textAlign: 'center', padding: '48px 16px', color: '#64748b' }}>
-                  <div style={{ display: 'inline-block', width: '28px', height: '28px', border: '3px solid #bfdbfe', borderTopColor: '#1451f1', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: '12px' }}></div>
+                  <div style={{ display: 'inline-block', width: '28px', height: '28px', border: '3px solid #d1d5db', borderTopColor: '#111827', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: '12px' }}></div>
                   <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>Chargement de la galerie photos...</div>
                 </div>
               ) : (
@@ -2991,10 +3104,10 @@ export const HosterImmoDashboard = () => {
                         style={{
                           padding: 0,
                           overflow: 'hidden',
-                          border: photo.is_cover ? '2px solid #1451f1' : '1px solid #e2e8f0',
+                          border: photo.is_cover ? '2px solid #2563eb' : '1px solid #e2e8f0',
                           borderRadius: '14px',
                           background: '#fff',
-                          boxShadow: photo.is_cover ? '0 4px 12px rgba(20,81,241,0.12)' : 'none',
+                          boxShadow: photo.is_cover ? '0 4px 12px rgba(37, 99, 235,0.12)' : 'none',
                           transition: 'all 0.2s ease',
                         }}
                       >
@@ -3031,7 +3144,7 @@ export const HosterImmoDashboard = () => {
                                 type="button"
                                 className="btn-table-cancel"
                                 onClick={() => handleSetCoverPhoto(photo.id)}
-                                style={{ padding: '3px 8px', fontSize: '0.75rem', color: '#1451f1', borderColor: '#bfdbfe' }}
+                                style={{ padding: '3px 8px', fontSize: '0.75rem', color: '#111827', borderColor: '#bfdbfe' }}
                               >
                                 Mettre en couverture
                               </button>
@@ -3082,14 +3195,14 @@ export const HosterImmoDashboard = () => {
                       if (!isUploadingPhoto) photoFileInputRef.current?.click();
                     }}
                   >
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2" style={{ marginBottom: '8px' }}>
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2" style={{ marginBottom: '8px' }}>
                       <rect x="3" y="3" width="18" height="18" rx="2"></rect>
                       <circle cx="8.5" cy="8.5" r="1.5"></circle>
                       <polyline points="21 15 16 10 5 21"></polyline>
                       <line x1="12" y1="12" x2="12" y2="18"></line>
                       <line x1="9" y1="15" x2="15" y2="15"></line>
                     </svg>
-                    <strong style={{ fontSize: '0.9rem', color: '#1451f1' }}>
+                    <strong style={{ fontSize: '0.9rem', color: '#111827' }}>
                       {isUploadingPhoto ? 'Téléversement en cours...' : '+ Importer des photos locales'}
                     </strong>
                     <small style={{ color: '#64748b', marginTop: '4px' }}>JPG, PNG, WEBP (max 10 Mo par image)</small>
@@ -3106,7 +3219,7 @@ export const HosterImmoDashboard = () => {
               <div className="dash-kpi-row-3" style={{ marginBottom: '24px' }}>
                 <div className="dash-overview-card">
                   <div className="dash-card-icon-wrap">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                       <path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"></path>
                       <path d="M4 6v12c0 1.1.9 2 2 2h14v-4"></path>
                       <path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"></path>
@@ -3118,14 +3231,14 @@ export const HosterImmoDashboard = () => {
                         ? Number(dbStats.gross_revenue_raw).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' MAD'
                         : (typeof dbStats?.gross_revenue === 'number'
                           ? Number(dbStats.gross_revenue).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' MAD'
-                          : (dbStats?.gross_revenue || "160 359,24 MAD")))}
+                          : (dbStats?.gross_revenue || "0,00 MAD")))}
                   </div>
                   <div className="dash-card-lbl">Chiffre d'affaires brut généré</div>
                 </div>
 
                 <div className="dash-overview-card">
                   <div className="dash-card-icon-wrap">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                       <circle cx="12" cy="12" r="10"></circle>
                       <line x1="12" y1="8" x2="12" y2="12"></line>
                       <line x1="12" y1="16" x2="12.01" y2="16"></line>
@@ -3135,7 +3248,7 @@ export const HosterImmoDashboard = () => {
                     {financeSummary?.platform_commissions_formatted || 
                       (typeof dbStats?.tiki_commission_raw === 'number'
                         ? '-' + Number(dbStats.tiki_commission_raw).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' MAD'
-                        : "-12 828,74 MAD")}
+                        : "0,00 MAD")}
                   </div>
                   <div className="dash-card-lbl">Commissions plateforme Tiki ({financeSummary?.commission_rate || 8}%)</div>
                 </div>
@@ -3153,24 +3266,28 @@ export const HosterImmoDashboard = () => {
                         ? Number(dbStats.net_payout_raw).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' MAD'
                         : (typeof dbStats?.net_payout === 'number'
                           ? Number(dbStats.net_payout).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' MAD'
-                          : (dbStats?.net_payout || "147 530,50 MAD")))}
+                          : (dbStats?.net_payout || "0,00 MAD")))}
                   </div>
                   <div className="dash-card-lbl">Revenus nets perçus / à virer</div>
                 </div>
               </div>
 
               {/* Carte Prochain Versement Bancaire Automatique */}
-              <div style={{ background: '#ffffff', border: '1px solid #bfdbfe', borderRadius: '16px', padding: '20px', marginBottom: '24px', boxShadow: '0 2px 8px rgba(20,81,241,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
+              <div style={{ background: '#ffffff', border: '1px solid #bfdbfe', borderRadius: '16px', padding: '20px', marginBottom: '24px', boxShadow: '0 2px 8px rgba(37, 99, 235,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span className="badge-status-pill green">Prochain virement programmé</span>
-                    <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{nextPayout?.scheduled_date || "15 Décembre 2026"}</span>
+                    <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{nextPayout?.scheduled_date || "Aucun virement planifié"}</span>
                   </div>
-                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#1451f1', margin: '6px 0' }}>
-                    {nextPayout?.amount_formatted || "32 450 MAD"}
+                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: '6px 0' }}>
+                    {nextPayout?.amount_formatted || "0 MAD"}
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#475569' }}>
-                    Vers : <strong>{hostBankName || nextPayout?.bank_name || "Attijariwafa Bank"}</strong> — {hostRibHolder || nextPayout?.account_holder || "Karim El Mansouri"} (RIB: <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>{hostRibNumber || nextPayout?.rib || "007 780 0001234567890123 45"}</code>)
+                    {(hostRibNumber || nextPayout?.rib) ? (
+                      <>Vers : <strong>{hostBankName || nextPayout?.bank_name || "Banque"}</strong> — {hostRibHolder || nextPayout?.account_holder || user?.name || ""} (RIB: <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>{hostRibNumber || nextPayout?.rib}</code>)</>
+                    ) : (
+                      <span style={{ color: '#64748b' }}>Aucun RIB bancaire configuré — cliquez sur « Modifier le RIB » pour recevoir vos virements.</span>
+                    )}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: '10px' }}>
@@ -3181,9 +3298,9 @@ export const HosterImmoDashboard = () => {
                     type="button"
                     className="btn-dash-export"
                     onClick={() => {
-                      setEditingRibBank(hostBankName || 'Attijariwafa Bank');
-                      setEditingRibHolder(hostRibHolder || 'Karim El Mansouri');
-                      setEditingRibNumber(hostRibNumber || '007 780 0001234567890123 45');
+                      setEditingRibBank(hostBankName || '');
+                      setEditingRibHolder(hostRibHolder || user?.name || '');
+                      setEditingRibNumber(hostRibNumber || '');
                       setIsEditRibModalOpen(true);
                     }}
                   >
@@ -3196,7 +3313,7 @@ export const HosterImmoDashboard = () => {
               <div className="dash-table-card overflow-hidden">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
                   <h3 className="dash-box-title" style={{ margin: 0 }}>Historique des virements bancaires</h3>
-                  <button type="button" className="btn-table-cancel" onClick={handleDownloadStatement} style={{ color: '#1451f1', borderColor: '#bfdbfe' }}>
+                  <button type="button" className="btn-table-cancel" onClick={handleDownloadStatement} style={{ color: '#111827', borderColor: '#bfdbfe' }}>
                     📄 Exporter le relevé complet
                   </button>
                 </div>
@@ -3224,13 +3341,13 @@ export const HosterImmoDashboard = () => {
                             <tr key={p.id || idx}>
                               <td className="font-bold">
                                 <div>{p.date || (p.executed_at ? String(p.executed_at).split(' ')[0] : '16/11/2026')}</div>
-                                <small style={{ color: '#1451f1', fontFamily: 'monospace' }}>{p.reference || ('VIR-MAR-' + (45000 + (p.id || idx)))}</small>
+                                <small style={{ color: '#111827', fontFamily: 'monospace' }}>{p.reference || ('VIR-MAR-' + (45000 + (p.id || idx)))}</small>
                               </td>
                               <td>
-                                <div className="font-bold">{p.beneficiary_name || hostRibHolder || 'Karim El Mansouri'}</div>
+                                <div className="font-bold">{p.beneficiary_name || hostRibHolder || user?.name || 'Hôte'}</div>
                                 <small style={{ color: '#64748b' }}>Dossier {p.dossier || p.dossier_ref || ('#TK-' + (7800 + (p.id || idx)))}</small>
                               </td>
-                              <td>{p.listing || p.property_title || 'Riad Anour Médina'}</td>
+                              <td>{p.listing || p.property_title || '—'}</td>
                               <td>{gross.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD</td>
                               <td style={{ color: '#ef4444' }}>-{comm.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD</td>
                               <td className="font-bold" style={{ color: '#059669' }}>
@@ -3247,7 +3364,7 @@ export const HosterImmoDashboard = () => {
                                   className="btn-table-cancel"
                                   onClick={() => handleDownloadSlip(p.id, p.reference)}
                                   title="Télécharger le bordereau officiel A4"
-                                  style={{ color: '#1451f1', borderColor: '#bfdbfe' }}
+                                  style={{ color: '#111827', borderColor: '#bfdbfe' }}
                                 >
                                   Bordereau PDF
                                 </button>
@@ -3255,22 +3372,22 @@ export const HosterImmoDashboard = () => {
                             </tr>
                           );
                         })
-                      ) : (
+                      ) : bookings.length > 0 ? (
                         bookings.slice(0, 5).map((b, idx) => {
-                          const gross = Number(b.gross || b.gross_amount || b.total_price || 6000);
+                          const gross = Number(b.gross || b.gross_amount || b.total_price || 0);
                           const comm = Math.round(gross * 0.08 * 100) / 100;
                           const net = Math.round((gross - comm) * 100) / 100;
                           return (
                             <tr key={b.id || idx}>
                               <td className="font-bold">
-                                <div>16/11/2026</div>
-                                <small style={{ color: '#1451f1', fontFamily: 'monospace' }}>VIR-MAR-44970</small>
+                                <div>{b.date || b.created_at?.slice(0, 10) || '—'}</div>
+                                <small style={{ color: '#111827', fontFamily: 'monospace' }}>{b.reference || `#TK-${b.id}`}</small>
                               </td>
                               <td>
-                                <div className="font-bold">{hostRibHolder || 'Karim El Mansouri'}</div>
+                                <div className="font-bold">{hostRibHolder || user?.name || 'Hôte'}</div>
                                 <small style={{ color: '#64748b' }}>Dossier #{b.reference || b.id}</small>
                               </td>
-                              <td>{b.propertyTitle || 'Riad Anour Médina'}</td>
+                              <td>{b.propertyTitle || b.property || '—'}</td>
                               <td>{gross.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD</td>
                               <td style={{ color: '#ef4444' }}>-{comm.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD</td>
                               <td className="font-bold" style={{ color: '#059669' }}>{net.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD</td>
@@ -3282,7 +3399,7 @@ export const HosterImmoDashboard = () => {
                                   type="button"
                                   className="btn-table-cancel"
                                   onClick={() => handleDownloadSlip(b.id, 'VIR-MAR-' + b.id)}
-                                  style={{ color: '#1451f1', borderColor: '#bfdbfe' }}
+                                  style={{ color: '#111827', borderColor: '#bfdbfe' }}
                                 >
                                   Bordereau PDF
                                 </button>
@@ -3290,6 +3407,12 @@ export const HosterImmoDashboard = () => {
                             </tr>
                           );
                         })
+                      ) : (
+                        <tr>
+                          <td colSpan={8} style={{ textAlign: 'center', padding: '28px', color: '#64748b' }}>
+                            Aucun virement ni versement enregistré pour votre compte pour le moment.
+                          </td>
+                        </tr>
                       )}
                     </tbody>
                   </table>
@@ -3338,6 +3461,7 @@ export const HosterImmoDashboard = () => {
                       if (!newInterventionPropId && properties.length > 0) {
                         setNewInterventionPropId(properties[0].id);
                       }
+                      setNewInterventionScheduledAt(getCurrentLocalDateTimeInput());
                       setIsAddInterventionModalOpen(true);
                     }}
                   >
@@ -3369,7 +3493,7 @@ export const HosterImmoDashboard = () => {
                                 width: '20px',
                                 height: '20px',
                                 border: '2.5px solid #cbd5e1',
-                                borderTopColor: '#1451f1',
+                                borderTopColor: '#111827',
                                 borderRadius: '50%',
                                 animation: 'spin 0.8s linear infinite'
                               }} />
@@ -3483,8 +3607,8 @@ export const HosterImmoDashboard = () => {
                               style={{
                                 padding: '10px',
                                 borderRadius: '10px',
-                                background: isSel ? '#eff6ff' : '#fff',
-                                border: isSel ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                                background: isSel ? '#f3f4f6' : '#fff',
+                                border: isSel ? '1px solid #d1d5db' : '1px solid #e2e8f0',
                                 marginBottom: '8px',
                                 cursor: 'pointer',
                                 transition: 'all 0.15s ease'
@@ -3493,7 +3617,7 @@ export const HosterImmoDashboard = () => {
                             >
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <strong style={{ fontSize: '0.88rem', color: isSel ? '#1451f1' : '#0f172a' }}>{travelerName}</strong>
+                                  <strong style={{ fontSize: '0.88rem', color: isSel ? '#111827' : '#0f172a' }}>{travelerName}</strong>
                                   {isOnline && (
                                     <span style={{ width: '7px', height: '7px', background: '#22c55e', borderRadius: '50%', display: 'inline-block' }} title="En ligne" />
                                   )}
@@ -3508,7 +3632,7 @@ export const HosterImmoDashboard = () => {
                                 </div>
                               </div>
                               <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {c.booking_ref ? <strong style={{ color: '#1451f1' }}>{c.booking_ref} · </strong> : null}
+                                {c.booking_ref ? <strong style={{ color: '#111827' }}>{c.booking_ref} · </strong> : null}
                                 {propTitle} : {lastText}
                               </div>
                             </div>
@@ -3561,7 +3685,7 @@ export const HosterImmoDashboard = () => {
                                     key={msg.id || idx}
                                     style={{
                                       alignSelf: isMe ? 'flex-end' : 'flex-start',
-                                      background: isMe ? '#1451f1' : '#f1f5f9',
+                                      background: isMe ? '#111827' : '#f1f5f9',
                                       color: isMe ? '#fff' : '#0f172a',
                                       padding: '10px 14px',
                                       borderRadius: '12px',
@@ -3570,7 +3694,7 @@ export const HosterImmoDashboard = () => {
                                     }}
                                   >
                                     {text}
-                                    <div style={{ fontSize: '0.7rem', color: isMe ? '#bfdbfe' : '#64748b', marginTop: '4px', textAlign: 'right' }}>
+                                    <div style={{ fontSize: '0.7rem', color: isMe ? '#d1d5db' : '#64748b', marginTop: '4px', textAlign: 'right' }}>
                                       {timeStr}
                                     </div>
                                   </div>
@@ -3592,7 +3716,7 @@ export const HosterImmoDashboard = () => {
                             />
                             <button
                               type="submit"
-                              style={{ padding: '10px 18px', borderRadius: '10px', background: '#1451f1', color: '#fff', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                              style={{ padding: '10px 18px', borderRadius: '10px', background: '#2563eb', color: '#fff', fontWeight: 700, border: 'none', cursor: 'pointer' }}
                             >
                               Envoyer
                             </button>
@@ -3664,7 +3788,7 @@ export const HosterImmoDashboard = () => {
                         id="btnSaveHostProfile"
                         disabled={savingProfile}
                         className="btn-confirm-booking"
-                        style={{ padding: '12px', fontWeight: 700, marginTop: '6px', background: savingProfile ? '#94a3b8' : '#1451f1', color: '#fff', border: 'none', borderRadius: '10px', cursor: savingProfile ? 'not-allowed' : 'pointer' }}
+                        style={{ padding: '12px', fontWeight: 700, marginTop: '6px', background: savingProfile ? '#94a3b8' : '#111827', color: '#fff', border: 'none', borderRadius: '10px', cursor: savingProfile ? 'not-allowed' : 'pointer' }}
                       >
                         {savingProfile ? 'Enregistrement en cours...' : 'Enregistrer le profil'}
                       </button>
@@ -3772,7 +3896,7 @@ export const HosterImmoDashboard = () => {
                     type="button"
                     className="btn-dash-action primary-pay"
                     onClick={() => setIsCreateLeadModalOpen(true)}
-                    style={{ background: '#1451f1', color: '#fff', padding: '10px 16px', borderRadius: '10px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                    style={{ background: '#2563eb', color: '#fff', padding: '10px 16px', borderRadius: '10px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
                   >
                     + Nouveau Voyageur / Lead
                   </button>
@@ -3782,18 +3906,18 @@ export const HosterImmoDashboard = () => {
               {/* 4 KPIs CRM Hôte */}
               <div className="dash-kpi-row-4" style={{ marginBottom: '20px' }}>
                 <div className="dash-overview-card">
-                  <div className="dash-card-icon-wrap" style={{ background: '#eff6ff', color: '#1451f1', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                  <div className="dash-card-icon-wrap" style={{ background: '#eff6ff', color: '#111827', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                       <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
                       <circle cx="9" cy="7" r="4"></circle>
                       <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
                       <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
                     </svg>
                   </div>
-                  <div className="dash-card-val" id="hostCrmKpiTotal">{crmSummary?.clients_count_formatted || "42 Clients"}</div>
+                  <div className="dash-card-val" id="hostCrmKpiTotal">{crmSummary?.clients_count_formatted || `${crmClientsList.length} Client${crmClientsList.length > 1 ? 's' : ''}`}</div>
                   <div className="dash-card-lbl">Voyageurs qualifiés en base</div>
                   <div style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 700, marginTop: '-4px' }}>
-                    {crmSummary?.recurring_label || "18 clients récurrents (43% fidélité)"}
+                    {crmSummary?.recurring_label || "0 client récurrent"}
                   </div>
                 </div>
 
@@ -3804,10 +3928,10 @@ export const HosterImmoDashboard = () => {
                       <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
                     </svg>
                   </div>
-                  <div className="dash-card-val">{crmSummary?.total_ltv_formatted || "186 400 MAD"}</div>
+                  <div className="dash-card-val">{crmSummary?.total_ltv_formatted || "0 MAD"}</div>
                   <div className="dash-card-lbl">Valeur Vie Client (LTV Cumulée)</div>
                   <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 700, marginTop: '-4px' }}>
-                    {crmSummary?.ltv_label || "Panier moyen : 4 430 MAD / séjour"}
+                    {crmSummary?.ltv_label || "Panier moyen : 0 MAD / séjour"}
                   </div>
                 </div>
 
@@ -3817,10 +3941,10 @@ export const HosterImmoDashboard = () => {
                       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                     </svg>
                   </div>
-                  <div className="dash-card-val">{crmSummary?.whatsapp_leads_formatted || "3 Leads WhatsApp"}</div>
+                  <div className="dash-card-val">{crmSummary?.whatsapp_leads_formatted || `${crmLeads.length} Lead${crmLeads.length > 1 ? 's' : ''} WhatsApp`}</div>
                   <div className="dash-card-lbl">Demandes directes en cours</div>
                   <div style={{ fontSize: '0.75rem', color: '#d97706', fontWeight: 700, marginTop: '-4px' }}>
-                    {crmSummary?.leads_label || "Potentiel estimé : 32 000 MAD"}
+                    {crmSummary?.leads_label || "Potentiel estimé : 0 MAD"}
                   </div>
                 </div>
 
@@ -3830,10 +3954,10 @@ export const HosterImmoDashboard = () => {
                       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                     </svg>
                   </div>
-                  <div className="dash-card-val">{crmSummary?.reliability_formatted || "98.4% Fiabilité"}</div>
+                  <div className="dash-card-val">{crmSummary?.reliability_formatted || "—"}</div>
                   <div className="dash-card-lbl">Score confiance voyageurs</div>
                   <div style={{ fontSize: '0.75rem', color: '#7c3aed', fontWeight: 700, marginTop: '-4px' }}>
-                    {crmSummary?.alerts_label || "0 dégradation majeure signalée"}
+                    {crmSummary?.alerts_label || "Aucune fiche enregistrée"}
                   </div>
                 </div>
               </div>
@@ -3904,7 +4028,7 @@ export const HosterImmoDashboard = () => {
                               <tr key={client.id}>
                                 <td>
                                   <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                                    <div style={{ width: "36px", height: "36px", borderRadius: "50%", background: "#eff6ff", color: "#1451f1", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: "0.85rem" }}>
+                                    <div style={{ width: "36px", height: "36px", borderRadius: "50%", background: "#f3f4f6", color: "#111827", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: "0.85rem" }}>
                                       {initials}
                                     </div>
                                     <div>
@@ -3923,7 +4047,7 @@ export const HosterImmoDashboard = () => {
                                   </div>
                                 </td>
                                 <td><span style={{ fontSize: "0.8rem", fontFamily: "monospace", color: "#334155" }}>{client.cin_passport || "CIN Validée"}</span></td>
-                                <td><strong style={{ color: "#1451f1", fontSize: "0.82rem" }}>{client.last_stay || (properties[0]?.title) || "Riad Anour Médina"}</strong></td>
+                                <td><strong style={{ color: "#111827", fontSize: "0.82rem" }}>{client.last_stay || properties[0]?.title || "—"}</strong></td>
                                 <td>
                                   <strong style={{ color: "#0f172a", display: "block", fontSize: "0.85rem" }}>{Number(client.total_spent || 0).toLocaleString()} MAD</strong>
                                   <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Cumul LTV</span>
@@ -3997,7 +4121,7 @@ export const HosterImmoDashboard = () => {
                           <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>{lead.client_name}</div>
                           <div style={{ fontSize: '0.75rem', color: '#64748b', margin: '3px 0' }}>{lead.property_title} · {lead.stay_details}</div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
-                            <strong style={{ fontSize: '0.85rem', color: '#1451f1' }}>{Number(lead.amount || 0).toLocaleString()} MAD</strong>
+                            <strong style={{ fontSize: '0.85rem', color: '#111827' }}>{Number(lead.amount || 0).toLocaleString()} MAD</strong>
                             <div style={{ display: 'flex', gap: '4px' }}>
                               <button
                                 type="button"
@@ -4010,7 +4134,7 @@ export const HosterImmoDashboard = () => {
                               <button
                                 type="button"
                                 title="Passer en Devis Envoyé"
-                                style={{ background: '#eff6ff', color: '#1451f1', border: '1px solid #bfdbfe', borderRadius: '4px', fontSize: '0.7rem', padding: '2px 5px', cursor: 'pointer' }}
+                                style={{ background: '#eff6ff', color: '#111827', border: '1px solid #bfdbfe', borderRadius: '4px', fontSize: '0.7rem', padding: '2px 5px', cursor: 'pointer' }}
                                 onClick={() => handleAdvanceLeadStage(lead.id, 'devis_envoye')}
                               >
                                 →
@@ -4036,7 +4160,7 @@ export const HosterImmoDashboard = () => {
                           <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>{lead.client_name}</div>
                           <div style={{ fontSize: '0.75rem', color: '#64748b', margin: '3px 0' }}>{lead.property_title} · {lead.stay_details}</div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
-                            <strong style={{ fontSize: '0.85rem', color: '#1451f1' }}>{Number(lead.amount || 0).toLocaleString()} MAD</strong>
+                            <strong style={{ fontSize: '0.85rem', color: '#111827' }}>{Number(lead.amount || 0).toLocaleString()} MAD</strong>
                             <div style={{ display: 'flex', gap: '4px' }}>
                               <button
                                 type="button"
@@ -4261,11 +4385,13 @@ export const HosterImmoDashboard = () => {
                       onChange={(e) => setNewLeadProperty(e.target.value)}
                       style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '9px 12px', fontSize: '0.88rem', background: '#fff' }}
                     >
-                      {properties.map(p => (
-                        <option key={p.id} value={p.title || p.name}>{p.title || p.name}</option>
-                      ))}
-                      <option value="Riad Anour Médina">Riad Anour Médina</option>
-                      <option value="Penthouse Lusail">Penthouse Lusail</option>
+                      {properties.length > 0 ? (
+                        properties.map((p) => (
+                          <option key={p.id} value={p.title || p.name}>{p.title || p.name}</option>
+                        ))
+                      ) : (
+                        <option value="Logement Tiki">Logement Tiki (À définir)</option>
+                      )}
                     </select>
                   </div>
                   <div>
@@ -4312,7 +4438,7 @@ export const HosterImmoDashboard = () => {
                   </button>
                   <button
                     type="submit"
-                    style={{ padding: '10px 18px', background: '#1451f1', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
+                    style={{ padding: '10px 18px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
                   >
                     Enregistrer le Lead
                   </button>
@@ -4435,7 +4561,7 @@ export const HosterImmoDashboard = () => {
                 <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '12px 14px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2.2">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.2">
                         <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
                       </svg>
                       <strong style={{ fontSize: '0.84rem', color: '#0f172a' }}>Localisation exacte (Secteur & Rue)</strong>
@@ -4448,7 +4574,7 @@ export const HosterImmoDashboard = () => {
                     <button
                       type="button"
                       onClick={handlePickGps}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', border: '1px solid #bfdbfe', borderRadius: '8px', background: '#eff6ff', color: '#1451f1', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', border: '1px solid #bfdbfe', borderRadius: '8px', background: '#eff6ff', color: '#111827', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                         <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
@@ -4558,25 +4684,65 @@ export const HosterImmoDashboard = () => {
                     <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
                       Glissez-déposez les photos du logement ou cliquez pour sélectionner plusieurs images
                     </div>
-                    <span style={{ marginTop: '2px', padding: '5px 12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', fontSize: '0.76rem', fontWeight: 700, color: '#1451f1' }}>
+                    <span style={{ marginTop: '2px', padding: '5px 12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', fontSize: '0.76rem', fontWeight: 700, color: '#111827' }}>
                       Choisir des photos locales
                     </span>
                   </div>
 
                   {newPropPhotoFiles.length > 0 && (
-                    <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#059669', fontWeight: 700 }}>
-                      ✓ {newPropPhotoFiles.length} photo(s) prête(s) pour l'import
+                    <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ fontSize: '0.78rem', color: '#059669', fontWeight: 700 }}>
+                        ✓ {newPropPhotoFiles.length} photo(s) prête(s) — la 1ère sera utilisée comme couverture
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {newPropPhotoFiles.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${idx}`}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '4px 10px',
+                              borderRadius: '8px',
+                              background: idx === 0 ? '#ecfdf5' : '#f8fafc',
+                              border: idx === 0 ? '1px solid #10b981' : '1px solid #cbd5e1',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              color: '#0f172a',
+                            }}
+                          >
+                            <span>{idx === 0 ? `★ Couverture : ${file.name}` : file.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => setNewPropPhotoFiles((prev) => prev.filter((_, i) => i !== idx))}
+                              style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontWeight: 800, padding: '0 2px' }}
+                              title="Retirer cette photo"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
 
-                  <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <button
                       type="button"
-                      onClick={() => showToast("Entrez l'URL d'une photo hébergée")}
-                      style={{ fontSize: '0.76rem', color: '#0284c7', fontWeight: 600, textDecoration: 'underline', padding: 0, background: 'none', border: 'none', cursor: 'pointer' }}
+                      onClick={() => setShowPropUrlInput((prev) => !prev)}
+                      style={{ alignSelf: 'flex-start', fontSize: '0.76rem', color: '#111827', fontWeight: 600, textDecoration: 'underline', padding: 0, background: 'none', border: 'none', cursor: 'pointer' }}
                     >
-                      Ou ajouter par URL externe (optionnel)
+                      {showPropUrlInput ? 'Masquer le champ URL externe' : 'Ou ajouter par URL externe (optionnel)'}
                     </button>
+                    {showPropUrlInput && (
+                      <input
+                        type="url"
+                        placeholder="https://exemple.com/photo.jpg"
+                        value={newPropPhotoUrl}
+                        onChange={(e) => setNewPropPhotoUrl(e.target.value)}
+                        style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '9px 12px', fontSize: '0.84rem' }}
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -4625,10 +4791,22 @@ export const HosterImmoDashboard = () => {
 
                 <button
                   type="submit"
+                  disabled={isSubmittingProperty}
                   className="btn-confirm-booking"
-                  style={{ padding: '13px', fontSize: '0.95rem', fontWeight: 700, marginTop: '4px', background: '#1451f1', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer' }}
+                  style={{
+                    padding: '13px',
+                    fontSize: '0.95rem',
+                    fontWeight: 700,
+                    marginTop: '4px',
+                    background: isSubmittingProperty ? '#94a3b8' : '#2563eb',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '10px',
+                    cursor: isSubmittingProperty ? 'not-allowed' : 'pointer',
+                    opacity: isSubmittingProperty ? 0.85 : 1,
+                  }}
                 >
-                  Soumettre pour validation Admin
+                  {isSubmittingProperty ? 'Enregistrement en cours...' : 'Soumettre pour validation Admin'}
                 </button>
               </div>
             </form>
@@ -4705,7 +4883,7 @@ export const HosterImmoDashboard = () => {
                 <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '1rem' }}>{selectedBookingDetails.guestName || selectedBookingDetails.traveler || 'Voyageur Tiki'}</div>
                 <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: '2px' }}>{selectedBookingDetails.email || 'contact@client.com'}</div>
                 <div style={{ fontSize: '0.82rem', color: '#475569' }}>{selectedBookingDetails.phone || '+212 600 000000'}</div>
-                <div style={{ fontSize: '0.8rem', color: '#1451f1', fontWeight: 600, marginTop: '4px' }}>Nationalité : {selectedBookingDetails.country || 'Maroc'}</div>
+                <div style={{ fontSize: '0.8rem', color: '#111827', fontWeight: 600, marginTop: '4px' }}>Nationalité : {selectedBookingDetails.country || 'Maroc'}</div>
               </div>
 
               <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
@@ -4745,7 +4923,7 @@ export const HosterImmoDashboard = () => {
                 <span>Commission Tiki (8%)</span>
                 <span>-{Math.round((Number(selectedBookingDetails.gross || selectedBookingDetails.gross_amount || 0)) * 0.08)} MAD</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', paddingTop: '10px', borderTop: '1px dashed #cbd5e1', fontWeight: 800, color: '#1451f1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', paddingTop: '10px', borderTop: '1px dashed #cbd5e1', fontWeight: 800, color: '#111827' }}>
                 <span>Revenu net reversé à l’Hôte (92%)</span>
                 <span>{Math.round((Number(selectedBookingDetails.gross || selectedBookingDetails.gross_amount || 0)) * 0.92)} MAD</span>
               </div>
@@ -4768,7 +4946,7 @@ export const HosterImmoDashboard = () => {
                 type="button"
                 className="btn-table-cancel"
                 onClick={() => handleDownloadContract(selectedBookingDetails)}
-                style={{ padding: '8px 16px', fontWeight: 600, color: '#1451f1', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                style={{ padding: '8px 16px', fontWeight: 600, color: '#111827', borderColor: '#bfdbfe', background: '#eff6ff' }}
               >
                 📄 Télécharger Reçu / Contrat
               </button>
@@ -5332,12 +5510,12 @@ export const HosterImmoDashboard = () => {
                   />
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', marginTop: '12px' }}>
                   <button
                     type="button"
                     className="btn-table-cancel"
                     onClick={() => setIsAddInterventionModalOpen(false)}
-                    style={{ flex: 1, padding: '10px', fontSize: '0.88rem' }}
+                    style={{ padding: '9px 18px', fontSize: '0.88rem', borderRadius: '10px', width: 'auto' }}
                   >
                     Annuler
                   </button>
@@ -5345,7 +5523,7 @@ export const HosterImmoDashboard = () => {
                     type="submit"
                     className="btn-dash-add-primary"
                     disabled={isSubmittingIntervention}
-                    style={{ flex: 2, padding: '10px', fontSize: '0.88rem', fontWeight: 700 }}
+                    style={{ padding: '9px 18px', fontSize: '0.88rem', fontWeight: 700, borderRadius: '10px', width: 'auto' }}
                   >
                     {isSubmittingIntervention ? 'Planification...' : '+ Planifier l\'intervention'}
                   </button>

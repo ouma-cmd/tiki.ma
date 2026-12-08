@@ -20,14 +20,15 @@ class HostPropertyController extends BaseApiController
     {
         $user = auth('sanctum')->user() ?? $request->user();
 
-        if ($user && in_array(strtolower($user->role), ['host', 'mixte', 'admin', 'superadmin', 'super_admin'])) {
-            return $user;
+        if (!$user && $request->header('X-User-Id')) {
+            $user = User::find($request->header('X-User-Id'));
+        }
+        if (!$user && $request->header('X-User-Email')) {
+            $user = User::where('email', strtolower(trim($request->header('X-User-Email'))))->first();
         }
 
-        // En environnement local ou démonstration si aucun token sanctum actif
-        $fallback = User::whereIn('role', ['host', 'mixte'])->first();
-        if ($fallback) {
-            return $fallback;
+        if ($user && in_array(strtolower((string)$user->role), ['host', 'immo', 'hote', 'mixte', 'admin', 'superadmin', 'super_admin'])) {
+            return $user;
         }
 
         return null;
@@ -239,6 +240,27 @@ class HostPropertyController extends BaseApiController
             ], 422);
         }
 
+        // Protection anti-doublon (même hôte, même titre/ville/type/prix dans les 15 dernières secondes)
+        $recentDuplicate = Property::where(function ($q) use ($host) {
+                $q->where('host_id', $host->id)->orWhere('user_id', $host->id);
+            })
+            ->whereRaw('LOWER(TRIM(title)) = ?', [mb_strtolower($title, 'UTF-8')])
+            ->whereRaw('LOWER(TRIM(city)) = ?', [mb_strtolower(trim($city), 'UTF-8')])
+            ->whereRaw('LOWER(TRIM(type)) = ?', [mb_strtolower(trim($type), 'UTF-8')])
+            ->where('price', $price)
+            ->where('created_at', '>=', Carbon::now()->subSeconds(15))
+            ->first();
+
+        if ($recentDuplicate) {
+            return response()->json([
+                'success' => false,
+                'duplicate' => true,
+                'message' => 'Cette annonce vient déjà d\'être enregistrée. Veuillez patienter quelques instants.',
+                'property' => $recentDuplicate,
+                'data' => $recentDuplicate,
+            ], 409);
+        }
+
         $bedrooms = (int)$request->input('bedrooms', 2);
         $bathrooms = (int)$request->input('bathrooms', 1);
         $guests = (int)$request->input('guests', $request->input('exact_capacity', 4));
@@ -259,10 +281,11 @@ class HostPropertyController extends BaseApiController
             'Penthouse' => 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
         ];
 
-        $image = $request->input('image') ?: ($defaultImages[$type] ?? $defaultImages['Appartement']);
-        $gallery = $request->input('gallery', [$image]);
-        if (!is_array($gallery) || empty($gallery)) {
-            $gallery = [$image];
+        $skipDefault = $request->boolean('skip_default_image');
+        $image = $request->input('image') ?: ($skipDefault ? null : ($defaultImages[$type] ?? $defaultImages['Appartement']));
+        $gallery = $request->input('gallery', $image ? [$image] : []);
+        if (!is_array($gallery)) {
+            $gallery = $image ? [$image] : [];
         }
 
         // RÈGLE MÉTIER : Toute création est mise par défaut "En attente" pour modération Admin

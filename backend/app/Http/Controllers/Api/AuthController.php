@@ -81,8 +81,22 @@ class AuthController extends BaseApiController
         // Synchroniser le hash du mot de passe si valide
         if (!Hash::check($request->password, $user->password)) {
             $user->password = Hash::make($request->password);
-            $user->save();
         }
+
+        // Si l'utilisateur a choisi "Je loue mon bien" (immo/host) et était simple voyageur, activer le rôle hôte
+        $requestedRole = strtolower(trim((string)$request->input('role', '')));
+        if (in_array($requestedRole, ['immo', 'host', 'hote'], true)) {
+            if (in_array(strtolower((string)$user->role), ['traveler', 'voyageur', 'user', ''], true)) {
+                $rolesList = $user->all_roles;
+                if (!in_array(User::ROLE_HOST, $rolesList, true)) {
+                    $rolesList[] = User::ROLE_HOST;
+                }
+                $user->role = User::ROLE_HOST;
+                $user->roles = array_values(array_unique($rolesList));
+                $user->active_role = User::ROLE_HOST;
+            }
+        }
+        $user->save();
 
         // Rôle effectif
         $role = $user->effective_role;
@@ -120,14 +134,14 @@ class AuthController extends BaseApiController
             'password' => 'required|string|min:8',
             'name' => 'nullable|string|max:120',
             'fullName' => 'nullable|string|max:120',
-            'role' => 'nullable|string|in:traveler,host,auto,admin,user,immo',
+            'role' => 'nullable|string|in:traveler,voyageur,host,auto,admin,user,immo',
             'phone' => 'nullable|string|max:30',
         ]);
 
         $name = $request->fullName ?? $request->name ?? explode('@', $request->email)[0];
-        $role = $request->role ?? 'traveler';
-        if ($role === 'user') $role = 'traveler';
-        if ($role === 'immo') $role = 'host';
+        $role = strtolower(trim((string)($request->role ?? 'traveler')));
+        if ($role === 'user' || $role === 'voyageur') $role = 'traveler';
+        if ($role === 'immo' || $role === 'hote') $role = 'host';
 
         $user = User::create([
             'name' => $name,

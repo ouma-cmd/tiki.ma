@@ -5,6 +5,68 @@ import 'leaflet/dist/leaflet.css';
 import { CITY_COORDS, fmt } from '../data/constants';
 import { useFavorites } from '../store';
 
+const INLAND_CITY_COORDS = {
+  Marrakech: { lat: 31.6295, lng: -7.9811, oceanDir: 'none' },
+  Casablanca: { lat: 33.5731, lng: -7.5898, oceanDir: 'nw' },
+  Fès: { lat: 34.0181, lng: -5.0078, oceanDir: 'none' },
+  Agadir: { lat: 30.4278, lng: -9.5981, oceanDir: 'w' },
+  Essaouira: { lat: 31.5085, lng: -9.7595, oceanDir: 'w' },
+  Chefchaouen: { lat: 35.1688, lng: -5.2636, oceanDir: 'none' },
+  Tanger: { lat: 35.7673, lng: -5.8034, oceanDir: 'n' },
+  Rabat: { lat: 34.0209, lng: -6.8416, oceanDir: 'nw' },
+  Taghazout: { lat: 30.5426, lng: -9.7088, oceanDir: 'w' },
+  Ouarzazate: { lat: 30.9189, lng: -6.8934, oceanDir: 'none' },
+  Dakhla: { lat: 23.7136, lng: -15.9355, oceanDir: 'w' },
+};
+
+function resolveSafeCoordinates(prop) {
+  const rawLat = Number(prop.latitude);
+  const rawLng = Number(prop.longitude);
+  const hasValidCoords =
+    Number.isFinite(rawLat) &&
+    Number.isFinite(rawLng) &&
+    rawLat >= 21.0 &&
+    rawLat <= 35.9 &&
+    rawLng >= -17.1 &&
+    rawLng <= -1.0 &&
+    !(rawLat === 0 && rawLng === 0);
+
+  if (hasValidCoords) {
+    const titleLower = String(prop.name || prop.title || '').toLowerCase();
+    if (titleLower.includes('kasbah') && rawLat > 35.7885) {
+      return [35.7878, -5.8126];
+    }
+    if (titleLower.includes('spartel') && rawLat > 35.7905) {
+      return [35.7892, -5.9218];
+    }
+    return [rawLat, rawLng];
+  }
+
+  const cityKey = Object.keys(INLAND_CITY_COORDS).find(
+    (c) => c.toLowerCase() === String(prop.city || '').trim().toLowerCase()
+  );
+  const base = cityKey ? INLAND_CITY_COORDS[cityKey] : { lat: 31.6295, lng: -7.9811, oceanDir: 'none' };
+  const idNum = Number(prop.id) || 1;
+  const stepA = ((idNum * 17) % 11) * 0.0007;
+  const stepB = (((idNum * 23) % 11) - 5) * 0.0007;
+
+  let latOffset = stepB;
+  let lngOffset = stepB;
+  if (base.oceanDir === 'n') {
+    latOffset = -stepA;
+  } else if (base.oceanDir === 'w') {
+    lngOffset = stepA;
+  } else if (base.oceanDir === 'nw') {
+    latOffset = -stepA * 0.7;
+    lngOffset = stepA * 0.7;
+  }
+
+  return [
+    Number((base.lat + latOffset).toFixed(6)),
+    Number((base.lng + lngOffset).toFixed(6)),
+  ];
+}
+
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
@@ -215,8 +277,8 @@ const MapPropertyCard = ({ prop, onSelectProperty }) => {
 
         <div className="map-popup-footer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div className="map-popup-price" style={{ fontSize: '14px' }}>
-            <b style={{ color: '#1353ef' }}>{fmt(prop.price)} MAD</b>
-            <span style={{ fontSize: '11px', color: '#64748b' }}> / nuit</span>
+            <b style={{ color: '#000000' }}>{fmt(prop.price)} MAD</b>
+            <span style={{ fontSize: '11px', color: '#111827' }}> / nuit</span>
           </div>
 
           <button
@@ -279,21 +341,10 @@ export const PropertyMap = ({
   }, [selectedCity, destinationQuery, properties]);
 
   const propertiesWithCoords = useMemo(() => {
-    return properties.map((prop) => {
-      if (prop.latitude && prop.longitude) {
-        return {
-          ...prop,
-          position: [Number(prop.latitude), Number(prop.longitude)],
-        };
-      }
-      const baseCoords = CITY_COORDS[prop.city] || [31.63, -8.0];
-      const latOffset = (((prop.id * 19) % 25) - 12) * 0.0035;
-      const lngOffset = (((prop.id * 29) % 25) - 12) * 0.0035;
-      return {
-        ...prop,
-        position: [baseCoords[0] + latOffset, baseCoords[1] + lngOffset],
-      };
-    });
+    return properties.map((prop) => ({
+      ...prop,
+      position: resolveSafeCoordinates(prop),
+    }));
   }, [properties]);
 
   return (

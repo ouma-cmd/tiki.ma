@@ -121,18 +121,19 @@ class BookingController extends BaseApiController
 
         $bookingUser = $this->resolveBookingUser($request);
 
-        // Protection anti-doublon accidentel (même client, même bien, dates identiques dans les 3 dernières minutes)
+        // Protection anti-doublon accidentel (même client, même véhicule, dates identiques dans les 3 dernières minutes)
         $candUserId = $bookingUser?->id;
         $candEmail = $payload['email'] ?? $bookingUser?->email;
+        $carId = $payload['car_id'] ?? $payload['carId'] ?? null;
         $arrival = $payload['arrival_date'] ?? $payload['startDate'] ?? null;
         $departure = $payload['departure_date'] ?? $payload['endDate'] ?? null;
 
-        if (($candUserId || $candEmail) && $propertyId && $arrival && $departure) {
+        if (($candUserId || $candEmail) && $carId && $arrival && $departure) {
             $existing = Booking::where(function ($q) use ($candUserId, $candEmail) {
                     if ($candUserId) $q->where('user_id', $candUserId)->orWhere('client_id', $candUserId);
                     if ($candEmail) $q->orWhere('email', $candEmail);
                 })
-                ->where('property_id', $propertyId)
+                ->where('car_id', $carId)
                 ->where('arrival_date', $arrival)
                 ->where('departure_date', $departure)
                 ->whereIn('status', [Booking::STATUS_PENDING_HOST, Booking::STATUS_ACCEPTED_PAYMENT_PENDING, Booking::STATUS_CONFIRMED, 'pending', 'confirmed'])
@@ -189,18 +190,19 @@ class BookingController extends BaseApiController
 
         $bookingUser = $this->resolveBookingUser($request);
 
-        // Protection anti-doublon accidentel (même client, même bien, dates identiques dans les 3 dernières minutes)
+        // Protection anti-doublon accidentel (même client, même véhicule, dates identiques dans les 3 dernières minutes)
         $candUserId = $bookingUser?->id;
         $candEmail = $payload['email'] ?? $bookingUser?->email;
+        $carId = $payload['car_id'] ?? $payload['carId'] ?? null;
         $arrival = $payload['arrival_date'] ?? $payload['startDate'] ?? null;
         $departure = $payload['departure_date'] ?? $payload['endDate'] ?? null;
 
-        if (($candUserId || $candEmail) && $propertyId && $arrival && $departure) {
+        if (($candUserId || $candEmail) && $carId && $arrival && $departure) {
             $existing = Booking::where(function ($q) use ($candUserId, $candEmail) {
                     if ($candUserId) $q->where('user_id', $candUserId)->orWhere('client_id', $candUserId);
                     if ($candEmail) $q->orWhere('email', $candEmail);
                 })
-                ->where('property_id', $propertyId)
+                ->where('car_id', $carId)
                 ->where('arrival_date', $arrival)
                 ->where('departure_date', $departure)
                 ->whereIn('status', [Booking::STATUS_PENDING_HOST, Booking::STATUS_ACCEPTED_PAYMENT_PENDING, Booking::STATUS_CONFIRMED, 'pending', 'confirmed'])

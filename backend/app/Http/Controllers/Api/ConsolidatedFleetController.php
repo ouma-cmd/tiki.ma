@@ -54,10 +54,24 @@ class ConsolidatedFleetController extends Controller
         $agencyName = $user->company_name ?: 'Atlas Rent Car SARL';
 
         $formattedVehicles = $cars->map(function ($c) {
-            $rawStatus = strtolower($c->status ?? 'disponible');
+            $rawStatus = mb_strtolower(trim((string)($c->status ?? 'en attente de validation')), 'UTF-8');
             
             // Normalisation des statuts loueur
-            if (in_array($rawStatus, ['en location', 'rented', 'loue', 'active_rental'])) {
+            if (in_array($rawStatus, ['pending', 'en_attente', 'attente', 'en attente', 'en attente de validation', 'pending_approval'])) {
+                $statusLabel = 'En attente de validation';
+                $statusBg = '#fffbeb';
+                $statusColor = '#d97706';
+                $action = 'Modération';
+                $isRented = false;
+                $isMaint = false;
+            } elseif (in_array($rawStatus, ['rejected', 'rejetee', 'rejetée', 'refused', 'refuse', 'rejeté'])) {
+                $statusLabel = 'Rejeté';
+                $statusBg = '#fef2f2';
+                $statusColor = '#dc2626';
+                $action = 'Corriger';
+                $isRented = false;
+                $isMaint = false;
+            } elseif (in_array($rawStatus, ['en location', 'rented', 'loue', 'active_rental'])) {
                 $statusLabel = 'En location';
                 $statusBg = '#eff6ff';
                 $statusColor = '#2563eb';

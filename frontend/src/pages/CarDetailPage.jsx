@@ -187,8 +187,15 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
     }
   };
 
-  const [pickupDate, setPickupDate] = useState(() => initialStartDate || '2026-11-20');
-  const [returnDate, setReturnDate] = useState(() => initialEndDate || '2026-11-25');
+  const todayIso = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const defaultReturnIso = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 5);
+    return d.toISOString().split('T')[0];
+  }, []);
+
+  const [pickupDate, setPickupDate] = useState(() => initialStartDate || todayIso);
+  const [returnDate, setReturnDate] = useState(() => initialEndDate || defaultReturnIso);
   const [pickupLocation, setPickupLocation] = useState(() => {
     if (initialAgency && initialAgency !== 'Toutes les agences') return initialAgency;
     return 'Aéroport Marrakech Menara (RAK)';
@@ -291,10 +298,10 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
               <div style={{ height: '20px', width: '40%', background: '#e5e7eb', borderRadius: '6px', marginBottom: '24px' }} />
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '28px' }}>
                 {[1, 2, 3, 4].map((i) => (
-                  <div key={i} style={{ height: '64px', background: '#f3f4f6', borderRadius: '8px' }} />
+                  <div key={i} style={{ height: '64px', background: '#eff6ff', borderRadius: '8px' }} />
                 ))}
               </div>
-              <div style={{ height: '80px', width: '100%', background: '#f3f4f6', borderRadius: '8px' }} />
+              <div style={{ height: '80px', width: '100%', background: '#eff6ff', borderRadius: '8px' }} />
             </div>
             <div>
               <div style={{ height: '360px', width: '100%', background: '#e5e7eb', borderRadius: '14px' }} />
@@ -374,8 +381,8 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
       return;
     }
 
-    const cleanStart = pickupDate ? new Date(pickupDate).toISOString().slice(0, 10) : '2026-11-13';
-    const cleanEnd = returnDate ? new Date(returnDate).toISOString().slice(0, 10) : '2026-11-18';
+    const cleanStart = pickupDate ? new Date(pickupDate).toISOString().slice(0, 10) : todayIso;
+    const cleanEnd = returnDate ? new Date(returnDate).toISOString().slice(0, 10) : defaultReturnIso;
 
     const bookingPayload = {
       type: 'car',
@@ -388,14 +395,16 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
       endDate: cleanEnd,
       arrival_date: cleanStart,
       departure_date: cleanEnd,
-      nights: days > 0 ? days : 5,
-      days: days > 0 ? days : 5,
+      nights: days > 0 ? days : 1,
+      days: days > 0 ? days : 1,
       pickupLocation: pickupLocation || 'Aéroport Marrakech Menara (RAK)',
       pickup_location: pickupLocation || 'Aéroport Marrakech Menara (RAK)',
+      pricePerDay: effectivePricePerDay,
       total_price: totalPrice,
       totalAmount: totalPrice,
       pricing: {
-        pricePerDay: pricePerDay,
+        pricePerDay: effectivePricePerDay,
+        basePricePerDay: pricePerDay,
         base: basePrice,
         fee: serviceFee,
         tva: tva,
@@ -741,7 +750,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                     key={rev.id || rev.comment}
                     style={{
                       padding: '16px 20px',
-                      background: '#f9fafb',
+                      background: '#eff6ff',
                       borderRadius: '10px',
                       border: '1px solid #edf2f7',
                     }}
@@ -764,7 +773,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            background: '#f3f4f6',
+                            background: '#eff6ff',
                             borderRadius: '50%',
                             fontWeight: 600,
                           }}
@@ -801,7 +810,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
               <div
                 style={{
                   padding: '20px',
-                  background: '#f9fafb',
+                  background: '#eff6ff',
                   borderRadius: '10px',
                   border: '1px solid #edf2f7',
                   color: 'var(--m)',
@@ -881,7 +890,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                   border: isLocationOpen ? '1.5px solid #1353ef' : '1px solid #cbd5e1',
                   borderRadius: '12px',
                   boxShadow: isLocationOpen
-                    ? '0 0 0 3px rgba(19, 83, 239, 0.15)'
+                    ? '0 0 0 3px rgba(37, 99, 235, 0.15)'
                     : '0 1px 2px rgba(0, 0, 0, 0.04)',
                   cursor: 'pointer',
                   textAlign: 'left',
@@ -930,7 +939,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                   height="16"
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke={isLocationOpen ? '#1353ef' : '#64748b'}
+                  stroke={isLocationOpen ? '#111827' : '#64748b'}
                   strokeWidth="2.2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -989,7 +998,7 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                           borderRadius: '8px',
                           border: 0,
                           background: '#eff6ff',
-                          color: '#1353ef',
+                          color: '#111827',
                           fontSize: '13px',
                           fontWeight: 600,
                           cursor: 'pointer',
@@ -1052,8 +1061,8 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
                               padding: '8px 12px',
                               borderRadius: '8px',
                               border: 0,
-                              background: isSelected ? '#eff6ff' : 'transparent',
-                              color: isSelected ? '#1353ef' : '#1e293b',
+                              background: isSelected ? '#f3f4f6' : 'transparent',
+                              color: isSelected ? '#111827' : '#1e293b',
                               fontSize: '13px',
                               fontWeight: isSelected ? 600 : 450,
                               cursor: 'pointer',

@@ -28,12 +28,13 @@ class HostSettingsController extends BaseApiController
             if ($found) return $found;
         }
 
-        $fallback = User::whereIn('role', ['host', 'mixte', 'immo'])->find(12);
-        if ($fallback) {
-            return $fallback;
+        $userEmail = $request->header('X-User-Email');
+        if ($userEmail) {
+            $found = User::where('email', strtolower(trim($userEmail)))->first();
+            if ($found) return $found;
         }
 
-        return User::whereIn('role', ['host', 'mixte', 'immo'])->first();
+        return null;
     }
 
     /**
@@ -55,22 +56,22 @@ class HostSettingsController extends BaseApiController
             $settings = DB::table('host_settings')->where('user_id', $host->id)->first();
         }
 
-        $bankName = $host->bank_name ?: ($settings?->bank_name ?: 'Attijariwafa Bank');
-        $accountHolder = $host->name ?: 'Karim El Mansouri';
-        $rawRib = $host->rib ?: ($settings?->rib ?: '007 780 0001234567890123 45');
-        $cleanRib = preg_replace('/[^0-9]/', '', $rawRib);
-        $formattedRib = $this->formatRib($cleanRib);
-        $maskedRib = $this->maskRib($cleanRib);
+        $bankName = $host->bank_name ?: ($settings?->bank_name ?: '');
+        $accountHolder = $host->name ?: '';
+        $rawRib = $host->rib ?: ($settings?->rib ?: '');
+        $cleanRib = $rawRib ? preg_replace('/[^0-9]/', '', $rawRib) : '';
+        $formattedRib = $cleanRib ? $this->formatRib($cleanRib) : '';
+        $maskedRib = $cleanRib ? $this->maskRib($cleanRib) : '';
 
         $profileData = [
             'id' => $host->id,
-            'name' => $host->name,
-            'email' => $host->email,
-            'notification_email' => $host->email,
-            'phone' => $host->phone ?: '+212 661 234 567',
-            'whatsapp' => $host->phone ?: '+212 661 234 567',
-            'company_name' => $host->company_name ?: ($settings?->company_name ?: 'Riad Anour Médina'),
-            'city' => $host->city ?: 'Marrakech',
+            'name' => $host->name ?: '',
+            'email' => $host->email ?: '',
+            'notification_email' => $host->email ?: '',
+            'phone' => $host->phone ?: '',
+            'whatsapp' => $host->phone ?: '',
+            'company_name' => $host->company_name ?: ($settings?->company_name ?: ''),
+            'city' => $host->city ?: '',
             'avatar' => $host->avatar,
         ];
 

@@ -14,16 +14,32 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class ImmoDashboardController extends BaseApiController
 {
     /**
+     * Résout strictement l'hôte authentifié sans jamais basculer sur un autre compte
+     */
+    protected function resolveHost(Request $request): ?User
+    {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = User::find($request->header('X-User-Id'));
+        }
+        if (!$user && $request->header('X-User-Email')) {
+            $user = User::where('email', strtolower(trim($request->header('X-User-Email'))))->first();
+        }
+        return $user;
+    }
+
+    /**
      * Dashboard Immobilier complet (Propriétés, Réservations, Finances et Coordonnées bancaires)
      * GET /api/immo/dashboard
      */
     public function dashboard(Request $request): JsonResponse
     {
-        $user = auth('sanctum')->user() 
-            ?? $request->user() 
-            ?? User::where('role', 'host')->first();
+        $user = $this->resolveHost($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
 
-        $hostId = $user ? $user->id : 12;
+        $hostId = $user->id;
 
         // 1. Liste réelle des propriétés de l'hôte
         $properties = Property::where(function ($q) use ($hostId) {
@@ -137,19 +153,25 @@ class ImmoDashboardController extends BaseApiController
      */
     public function overview(Request $request): JsonResponse
     {
-        $user = auth('sanctum')->user() 
-            ?? $request->user() 
-            ?? User::where('role', 'host')->first();
-
-        $hostId = $user ? $user->id : 12;
-
-        $hostProps = Property::where('host_id', $hostId)->pluck('id')->toArray();
-
-        // 1. Revenus totaux depuis la table bookings pour les biens de cet hôte
-        $query = Booking::whereNotNull('property_id');
-        if (!empty($hostProps)) {
-            $query->whereIn('property_id', $hostProps);
+        $user = $this->resolveHost($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
         }
+
+        $hostId = $user->id;
+
+        $hostProps = Property::where(function ($q) use ($hostId) {
+            $q->where('host_id', $hostId)->orWhere('user_id', $hostId);
+        })->pluck('id')->toArray();
+
+        // 1. Revenus totaux strictement limités aux biens de cet hôte (0 si aucun bien)
+        $query = Booking::whereNotNull('property_id')
+            ->where(function ($q) use ($hostId, $hostProps) {
+                $q->where('host_id', $hostId);
+                if (!empty($hostProps)) {
+                    $q->orWhereIn('property_id', $hostProps);
+                }
+            });
 
         $monthlyRevenue = (clone $query)
             ->whereIn('status', ['confirmed', 'completed', 'in_progress'])
@@ -223,8 +245,11 @@ class ImmoDashboardController extends BaseApiController
      */
     public function recentBookings(Request $request): JsonResponse
     {
-        $user = auth('sanctum')->user() ?? $request->user() ?? User::where('role', 'host')->first();
-        $hostId = $user ? $user->id : 12;
+        $user = $this->resolveHost($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
+        $hostId = $user->id;
 
         $bookings = Booking::with(['property', 'user'])
             ->whereNotNull('property_id')
@@ -399,19 +424,25 @@ class ImmoDashboardController extends BaseApiController
      */
     public function finances(Request $request): JsonResponse
     {
-        $user = auth('sanctum')->user() 
-            ?? $request->user() 
-            ?? User::where('role', 'host')->first() 
-            ?? User::first();
-
-        $hostId = $user ? $user->id : 12;
-        $hostPropIds = Property::where('host_id', $hostId)->pluck('id')->toArray();
-
-        // Réservations immobilières de l'hôte (confirmées ou en cours)
-        $query = Booking::with('property')->whereNotNull('property_id');
-        if (!empty($hostPropIds)) {
-            $query->whereIn('property_id', $hostPropIds);
+        $user = $this->resolveHost($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
         }
+
+        $hostId = $user->id;
+        $hostPropIds = Property::where(function ($q) use ($hostId) {
+            $q->where('host_id', $hostId)->orWhere('user_id', $hostId);
+        })->pluck('id')->toArray();
+
+        // Réservations immobilières strictement de l'hôte (0 si aucun bien)
+        $query = Booking::with('property')
+            ->whereNotNull('property_id')
+            ->where(function ($q) use ($hostId, $hostPropIds) {
+                $q->where('host_id', $hostId);
+                if (!empty($hostPropIds)) {
+                    $q->orWhereIn('property_id', $hostPropIds);
+                }
+            });
 
         $bookings = $query->whereIn('status', ['confirmed', 'completed', 'in_progress'])
             ->orderByDesc('arrival_date')
@@ -474,15 +505,26 @@ class ImmoDashboardController extends BaseApiController
      */
     public function fiscalReport(Request $request)
     {
-        $user = auth('sanctum')->user() 
-            ?? $request->user() 
-            ?? User::where('role', 'host')->first() 
-            ?? User::first();
+        $user = $this->resolveHost($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
+
+        $hostId = $user->id;
+        $hostPropIds = Property::where(function ($q) use ($hostId) {
+            $q->where('host_id', $hostId)->orWhere('user_id', $hostId);
+        })->pluck('id')->toArray();
 
         $year = Carbon::now()->year;
 
         $bookings = Booking::with('property')
             ->whereNotNull('property_id')
+            ->where(function ($q) use ($hostId, $hostPropIds) {
+                $q->where('host_id', $hostId);
+                if (!empty($hostPropIds)) {
+                    $q->orWhereIn('property_id', $hostPropIds);
+                }
+            })
             ->whereIn('status', ['confirmed', 'completed', 'in_progress'])
             ->orderByDesc('arrival_date')
             ->get();
@@ -583,14 +625,25 @@ class ImmoDashboardController extends BaseApiController
      */
     public function attestation(Request $request)
     {
-        $user = auth('sanctum')->user() 
-            ?? $request->user() 
-            ?? User::where('role', 'host')->first() 
-            ?? User::first();
+        $user = $this->resolveHost($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
+
+        $hostId = $user->id;
+        $hostPropIds = Property::where(function ($q) use ($hostId) {
+            $q->where('host_id', $hostId)->orWhere('user_id', $hostId);
+        })->pluck('id')->toArray();
 
         $year = Carbon::now()->year;
 
         $bookings = Booking::whereNotNull('property_id')
+            ->where(function ($q) use ($hostId, $hostPropIds) {
+                $q->where('host_id', $hostId);
+                if (!empty($hostPropIds)) {
+                    $q->orWhereIn('property_id', $hostPropIds);
+                }
+            })
             ->whereIn('status', ['confirmed', 'completed', 'in_progress'])
             ->get();
 
@@ -653,12 +706,12 @@ class ImmoDashboardController extends BaseApiController
      */
     public function stats(Request $request): JsonResponse
     {
-        $user = auth('sanctum')->user() 
-            ?? $request->user() 
-            ?? User::where('role', 'host')->first() 
-            ?? User::first();
+        $user = $this->resolveHost($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
 
-        $userId = $user ? $user->id : auth()->id();
+        $userId = $user->id;
 
         // Récupérer uniquement les logements de cet hôte
         $myPropertyIds = Property::where('user_id', $userId)

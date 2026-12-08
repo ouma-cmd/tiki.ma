@@ -80,36 +80,35 @@ export const DashboardTopBar = ({
   const currentOption = effectiveOptions.find((opt) => opt.value === effectiveValue) || effectiveOptions[0];
 
   return (
-    <div className="w-full bg-white border border-slate-200/80 rounded-2xl px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-4 mt-6 mb-6 top-context-bar">
+    <div className="w-full max-w-full overflow-x-hidden bg-white border border-slate-200/80 rounded-2xl px-4 sm:px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3 sm:gap-4 mt-6 mb-6 top-context-bar">
       {/* Groupe de Gauche (Identité du Dashboard, Statut & Périmètre) */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap min-w-0 max-w-full">
         {/* Badge Rôle Principal (Pilule Sombre) */}
-        <span className="bg-[#0f172a] text-white rounded-full px-4 py-2 text-xs font-semibold flex items-center gap-2 badge-role-main shadow-xs">
+        <span className="bg-[#0f172a] text-white rounded-full px-3.5 sm:px-4 py-2 text-xs font-semibold inline-flex items-center gap-2 badge-role-main shadow-xs max-w-full">
           {roleIcon || (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="shrink-0">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
             </svg>
           )}
-          <span>{effectiveRoleLabel}</span>
+          <span className="break-words">{effectiveRoleLabel}</span>
         </span>
 
         {/* Badge Statut Système (Pilule Bleu Clair) */}
-        <span className="bg-blue-50/80 text-[#1353ef] rounded-full px-4 py-2 text-xs font-medium flex items-center gap-2 border border-blue-100/60 badge-status-sys">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 badge-status-dot" />
-          <span>{effectiveStatusLabel}</span>
+        <span className="bg-blue-50/80 text-[#1353ef] rounded-2xl sm:rounded-full px-3.5 sm:px-4 py-2 text-xs font-medium inline-flex items-center gap-2 border border-blue-100/60 badge-status-sys max-w-full">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 badge-status-dot shrink-0" />
+          <span className="break-words">{effectiveStatusLabel}</span>
         </span>
 
         {/* Sélecteur de Périmètre Élégant Tiki.ma (Design System Officiel .tiki-custom-select) */}
         {effectiveOptions && effectiveOptions.length > 0 && (
-          <div className="flex items-center gap-2 scope-wrap relative admin-scope-selector-wrap">
+          <div className="flex items-center flex-wrap gap-2 scope-wrap relative admin-scope-selector-wrap min-w-0 max-w-full w-full sm:w-auto">
             <span className="scope-label whitespace-nowrap">
               {effectiveScopeLabel}
             </span>
 
             <div
-              className={`tiki-custom-select ${isOpen ? 'open' : ''}`}
+              className={`tiki-custom-select ${isOpen ? 'open' : ''} w-full sm:w-auto sm:min-w-[240px] max-w-full`}
               ref={dropdownRef}
-              style={{ width: 'auto', minWidth: '260px' }}
             >
               <button
                 type="button"
@@ -221,7 +220,7 @@ export const DashboardTopBar = ({
       </div>
 
       {/* Groupe de Droite (Boutons d'Actions Rapides) */}
-      <div className="flex items-center gap-2.5 flex-wrap top-bar-actions-right">
+      <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap top-bar-actions-right min-w-0 max-w-full w-full lg:w-auto">
         {/* Bouton Rapports */}
         <button
           type="button"

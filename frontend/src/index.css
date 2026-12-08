@@ -6,6 +6,7 @@
 
 /* 1. Design Tokens, Variables & Typography */
 @import './styles/variables.css';
+@import './styles/brand.css';
 
 /* 2. Global Resets & Base Structural Layout */
 @import './styles/global.css';
@@ -20,3 +21,6 @@
 @import './styles/dashboard.css';
 @import './styles/dashboards-maquette.css';
 @import './styles/dashboard-saas.css';
+
+/* 6. Global Responsive Layer (Mobile / Tablet / Desktop) */
+@import './styles/responsive.css';

@@ -1,0 +1,306 @@
+/**
+ * ==========================================================================
+ * Tiki.ma — Couche Responsive Globale (Mobile / Tablette / Desktop)
+ * Sans altérer les couleurs, la hiérarchie visuelle ni la logique métier.
+ * ==========================================================================
+ */
+
+/* 1. Anti-débordement global & conteneurs flex/grid */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+.pg,
+main,
+.dash-main-content,
+.dash-tab-pane,
+.dash-split-layout > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+img,
+video,
+iframe {
+  max-width: 100%;
+}
+
+/* 2. Tableaux & calendriers scrollables proprement sur petit écran */
+.dash-table-wrapper,
+.dash-table-container,
+.admin-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ==========================================================================
+   TABLETTE & PETIT DESKTOP (<= 1024px)
+   ========================================================================== */
+@media (max-width: 1024px) {
+  /* Vue Recherche (Liste + Carte interactive) */
+  .search-split-layout {
+    grid-template-columns: 1fr !important;
+    gap: 20px !important;
+  }
+
+  .search-split-results-col {
+    max-height: none !important;
+    overflow-y: visible !important;
+    padding-right: 0 !important;
+  }
+
+  .search-split-map-col {
+    position: static !important;
+    height: 380px !important;
+    width: 100% !important;
+  }
+
+  .properties-3col-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  /* Pages Détails (Logement & Voiture) */
+  #p-prop [style*="2fr 1fr"],
+  #p-car-detail [style*="2fr 1fr"] {
+    grid-template-columns: 1fr !important;
+    gap: 24px !important;
+  }
+
+  #p-prop [style*="position: sticky"],
+  #p-car-detail [style*="position: sticky"] {
+    position: static !important;
+  }
+
+  #p-prop [style*="repeat(4, 1fr)"],
+  #p-car-detail [style*="repeat(4, 1fr)"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  /* Dashboards : grilles split & KPI 3-4 colonnes */
+  .dash-tab-pane [style*="minmax(280px, 320px)"],
+  .dash-tab-pane [style*="280px 1fr"],
+  .dash-tab-pane [style*="320px 1fr"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  .dash-tab-pane [style*="repeat(4, 1fr)"],
+  .dash-tab-pane [style*="repeat(3, 1fr)"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  /* Sidebar dashboards & Admin en barre horizontale scrollable sans coupure des badges */
+  .dash-sidebar,
+  .admin-sidebar {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .dash-sidebar-nav,
+  .admin-sidebar-nav {
+    display: flex;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    max-width: 100%;
+    gap: 8px;
+    padding-bottom: 8px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .dash-sidebar-nav::-webkit-scrollbar,
+  .admin-sidebar-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dash-side-link,
+  .admin-side-link {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    width: auto !important;
+  }
+
+  .admin-side-link-left {
+    white-space: nowrap;
+  }
+
+  .admin-count-pill {
+    flex-shrink: 0;
+  }
+}
+
+/* ==========================================================================
+   MOBILE & PETITE TABLETTE (<= 768px)
+   ========================================================================== */
+@media (max-width: 768px) {
+  /* En-tête des dashboards + boutons d'action (+ Déposer un bien, + Ajouter un véhicule, Favoris) */
+  .dash-main-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  .dash-main-header > button,
+  #btnQuickAddVehicle,
+  #btnHeaderFavorites {
+    align-self: flex-start;
+  }
+
+  /* Calendrier 7 jours scrollable horizontalement */
+  .host-cal-weekdays,
+  .host-cal-grid {
+    min-width: 540px;
+  }
+
+  .host-cal-weekdays,
+  .host-cal-grid {
+    overflow-x: auto;
+  }
+
+  /* Grilles 2 ou 3 colonnes dans onglets & modales -> 1 colonne */
+  .dash-tab-pane [style*="1fr 1fr"]:not([style*="repeat(6"]):not([style*="repeat(7"]),
+  .modal-card [style*="1fr 1fr"],
+  .modal-card [style*="1fr 1fr 1fr"],
+  .modal-card [style*="2fr 1fr"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Modales adaptées à la largeur mobile */
+  .modal-card {
+    width: calc(100vw - 24px) !important;
+    max-width: 100% !important;
+    max-height: 92vh !important;
+    overflow-y: auto !important;
+  }
+
+  /* Graphiques 6 mois */
+  .dash-barchart-container {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Filtres & toolbars */
+  .dash-toolbar-row,
+  .dash-toolbar-left,
+  .dash-toolbar-right {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dash-search-input,
+  .dash-status-select {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* Espace bas suffisant pour ne pas être masqué par la messagerie flottante */
+  #view-admin-dashboard,
+  #view-client-dashboard,
+  #view-host-dashboard,
+  #view-car-dashboard,
+  #view-mixed-dashboard {
+    padding-bottom: 88px !important;
+    overflow-x: hidden !important;
+  }
+
+  .admin-main-content,
+  .dash-main-content,
+  .admin-card-box,
+  .dash-table-card {
+    max-width: 100% !important;
+    overflow-x: hidden;
+  }
+
+  /* Widget flottant Messagerie compact sur mobile pour éviter le chevauchement */
+  .li-msg-dock {
+    right: 12px !important;
+    bottom: 8px !important;
+    width: auto !important;
+    min-width: 168px;
+    max-width: calc(100vw - 24px) !important;
+    border-radius: 9999px !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+  }
+
+  .li-msg-dock.expanded {
+    bottom: 0 !important;
+    width: calc(100vw - 24px) !important;
+    max-width: 340px !important;
+    border-radius: 12px 12px 0 0 !important;
+    border-bottom: none !important;
+  }
+}
+
+/* ==========================================================================
+   MOBILE COMPACT (<= 640px)
+   ========================================================================== */
+@media (max-width: 640px) {
+  /* Vue Recherche */
+  .properties-3col-grid {
+    grid-template-columns: 1fr !important;
+    gap: 16px !important;
+  }
+
+  .search-split-map-col {
+    height: 320px !important;
+  }
+
+  /* Pages Détails */
+  #p-prop [style*="repeat(4, 1fr)"],
+  #p-car-detail [style*="repeat(4, 1fr)"],
+  #p-car-detail [style*="1fr 1fr"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Dashboards KPIs -> 1 colonne */
+  .dash-tab-pane [style*="repeat(4, 1fr)"],
+  .dash-tab-pane [style*="repeat(3, 1fr)"],
+  .dash-tab-pane [style*="repeat(2, 1fr)"],
+  .modal-card [style*="repeat(3, 1fr)"],
+  .modal-card [style*="repeat(2, 1fr)"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Hero & Bannières publiques */
+  .hero,
+  .ban {
+    padding: 24px 18px !important;
+    border-radius: 20px !important;
+    gap: 20px !important;
+  }
+
+  .hero h1,
+  .ban h1 {
+    font-size: 1.75rem !important;
+    line-height: 1.2 !important;
+  }
+
+  /* Barre de recherche publique */
+  .sb {
+    width: calc(100% - 16px) !important;
+    margin: 14px auto 20px !important;
+  }
+
+  .sb .go {
+    width: 100% !important;
+    border-radius: 9999px !important;
+    margin-top: 6px;
+  }
+
+  /* Footer empilé sur mobile */
+  footer .fg {
+    grid-template-columns: 1fr !important;
+    gap: 22px !important;
+  }
+
+  /* Champ Immatriculation Marocaine (12345 - A - 67) sur petit écran */
+  #newCarPlatePart1 {
+    width: 58px !important;
+  }
+}

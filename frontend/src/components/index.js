@@ -1,4 +1,6 @@
 // Export centralisé et propre de tous les composants réutilisables
+export * from './BrandLogo';
+export * from './GoogleButton';
 export * from './Header';
 export * from './Navbar';
 export * from './Footer';

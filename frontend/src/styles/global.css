@@ -6,3 +6,26 @@
  */
 
 @import './layout.css';
+
+/* Couleur des textes / écritures en noir (#111827 / #000000) sans modifier cartes, fonds, bordures, badges, icônes ou boutons */
+body,
+h1, h2, h3, h4, h5, h6,
+p, label,
+.hero h1, .hero p,
+.ban h1, .ban p,
+.sec-h h2, .sec-h p,
+.cd h3, .cd p, .cd b, .cd strong,
+.dash-greeting-title, .dash-greeting-sub,
+.dash-card-val, .dash-card-lbl,
+.dash-box-title,
+.dash-table th, .dash-table td, .dash-table td strong,
+.admin-table th, .admin-table td {
+  color: #111827;
+}
+
+.au > div:first-child h1,
+.au > div:first-child h2,
+.au > div:first-child p,
+footer h1, footer h2, footer h3, footer h4, footer p, footer a {
+  color: inherit;
+}

@@ -88,8 +88,10 @@ export const BookingPage = ({ navigate: propNavigate }) => {
     : (prop?.price || 1000);
 
   // Dates et nuits nettoyées
-  const cleanArrival = location.state?.startDate || location.state?.start_date || location.state?.arrival_date || arrivalDate || '2026-11-13';
-  const cleanDeparture = location.state?.endDate || location.state?.end_date || location.state?.departure_date || departureDate || '2026-11-18';
+  const todayFallback = new Date().toISOString().split('T')[0];
+  const plus5Fallback = (() => { const d = new Date(); d.setDate(d.getDate() + 5); return d.toISOString().split('T')[0]; })();
+  const cleanArrival = location.state?.startDate || location.state?.start_date || location.state?.arrival_date || arrivalDate || todayFallback;
+  const cleanDeparture = location.state?.endDate || location.state?.end_date || location.state?.departure_date || departureDate || plus5Fallback;
   const cleanNights = location.state?.days || location.state?.nights || (
     cleanArrival && cleanDeparture
       ? Math.max(1, Math.round((new Date(cleanDeparture) - new Date(cleanArrival)) / 864e5))
@@ -109,8 +111,8 @@ export const BookingPage = ({ navigate: propNavigate }) => {
   }, [location.state?.pricing?.fee, basePrice]);
 
   const tva = useMemo(() => {
-    return Number(location.state?.pricing?.tva ?? Math.round(serviceFee * 0.1));
-  }, [location.state?.pricing?.tva, serviceFee]);
+    return Number(location.state?.pricing?.tva ?? Math.round((basePrice + serviceFee) * 0.1));
+  }, [location.state?.pricing?.tva, basePrice, serviceFee]);
 
   const totalAmount = useMemo(() => {
     if (location.state?.totalAmount) return Number(location.state.totalAmount);
@@ -317,7 +319,7 @@ export const BookingPage = ({ navigate: propNavigate }) => {
                   color: '#334155',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1353ef', fontWeight: 600, marginBottom: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#111827', fontWeight: 600, marginBottom: '6px' }}>
                   <Icon name="shield" style={{ width: '16px', height: '16px' }} />
                   Workflow de réservation sécurisé Tiki
                 </div>
@@ -406,7 +408,7 @@ export const BookingPage = ({ navigate: propNavigate }) => {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                   <span style={{ color: '#64748b' }}>Acompte après validation (30%) :</span>
-                  <b style={{ color: '#1353ef' }}>{fmt(depositAmount)} MAD</b>
+                  <b style={{ color: '#111827' }}>{fmt(depositAmount)} MAD</b>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: '#64748b' }}>Solde restant à l’arrivée (70%) :</span>
@@ -540,7 +542,7 @@ export const BookingPage = ({ navigate: propNavigate }) => {
           </div>
 
           <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px dashed #cbd5e1', fontSize: '12.5px' }}>
-            <div className="ln" style={{ color: '#1353ef', fontWeight: 600 }}>
+            <div className="ln" style={{ color: '#111827', fontWeight: 600 }}>
               <span>Acompte à validation (30%)</span>
               <span>{depositAmount.toLocaleString('fr-FR')} MAD</span>
             </div>

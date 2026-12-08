@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\ResolvesAuthenticatedUser;
 use App\Models\User;
 use App\Models\Car;
 use App\Models\Booking;
@@ -17,36 +18,14 @@ use Illuminate\Support\Facades\Validator;
 
 class FleetCrmController extends Controller
 {
+    use ResolvesAuthenticatedUser;
+
     /**
      * Résolution de l'utilisateur / loueur connecté avec isolation multi-tenant stricte
      */
     protected function resolveUser(Request $request): ?User
     {
-        $user = auth('sanctum')->user() ?: ($request->user() ?: null);
-        if ($user) {
-            return $user;
-        }
-
-        $token = $request->bearerToken();
-        if ($token) {
-            $tokenRecord = DB::table('personal_access_tokens')
-                ->where('token', hash('sha256', $token))
-                ->first();
-            if ($tokenRecord) {
-                return User::find($tokenRecord->tokenable_id);
-            }
-        }
-
-        $userId = $request->header('X-User-Id') ?: ($request->header('X-Host-Id') ?: $request->input('auth_user_id'));
-        if ($userId) {
-            $found = User::find($userId);
-            if ($found) return $found;
-        }
-
-        // Loueur auto par défaut (Atlas Rent Car / ID 13)
-        return User::whereIn('role', ['auto', 'loueur', 'mixte', 'fleet'])->find(13)
-            ?: User::find(13)
-            ?: User::first();
+        return $this->resolveAuthenticatedUser($request);
     }
 
     /**
@@ -61,47 +40,62 @@ class FleetCrmController extends Controller
         }
         $hostId = $user->id;
 
-        // Nombre de conducteurs et conducteurs VIP
+        // Nombre de conducteurs et conducteurs VIP (strictement filtré par loueur)
         $driversQuery = DB::table('fleet_drivers')->where('host_id', $hostId);
         $driversCount = $driversQuery->count();
-        if ($driversCount === 0 && $hostId !== 13) {
-            $driversQuery = DB::table('fleet_drivers')->where('host_id', 13);
-            $driversCount = $driversQuery->count();
-        }
         $vipCount = (clone $driversQuery)->where(function ($q) {
             $q->where('vip', 1)->orWhere('segment', 'vip');
         })->count();
-        $totalLtv = (float)(clone $driversQuery)->sum('total_spent');
+        $driversLtv = (float)(clone $driversQuery)->sum('total_spent');
+
+        // Revenus et rotation moyenne réels issus des réservations du loueur
+        $hostCarIds = Car::where('user_id', $hostId)->pluck('id')->toArray();
+        $hostBookings = Booking::where(function ($q) use ($hostId, $hostCarIds) {
+                $q->where('host_id', $hostId);
+                if (!empty($hostCarIds)) {
+                    $q->orWhereIn('car_id', $hostCarIds);
+                }
+            })
+            ->where(function ($q) {
+                $q->whereNotNull('car_id')->orWhereNotNull('car_name');
+            })
+            ->whereIn('status', ['confirmed', 'completed', 'in_progress'])
+            ->get();
+
+        $bookingsLtv = (float)$hostBookings->sum('total_price');
+        $totalLtv = $driversLtv > 0 ? $driversLtv : $bookingsLtv;
+        $avgDays = $hostBookings->count() > 0 ? round((float)$hostBookings->avg('nights'), 1) : 0;
 
         // Nombre de PV Radars actifs
         $radarsQuery = DB::table('fleet_radar_tickets')->where('host_id', $hostId);
-        if ($radarsQuery->count() === 0 && $hostId !== 13) {
-            $radarsQuery = DB::table('fleet_radar_tickets')->where('host_id', 13);
-        }
-        $pendingRadars = (clone $radarsQuery)->where('status', 'pending_imputation')->get();
+        $pendingRadars = (clone $radarsQuery)->whereIn('status', ['pending_imputation', 'en_attente'])->get();
         $radarsCount = $pendingRadars->count();
         $latestRadar = $pendingRadars->first() ?: (clone $radarsQuery)->first();
 
         // Cautions CMI en séquestre
         $cmiQuery = DB::table('fleet_cmi_deposits')->where('host_id', $hostId);
-        if ($cmiQuery->count() === 0 && $hostId !== 13) {
-            $cmiQuery = DB::table('fleet_cmi_deposits')->where('host_id', 13);
-        }
         $activeCmi = (clone $cmiQuery)->where('escrow_status', 'locked')->get();
         $cmiDepositsTotal = (float)$activeCmi->sum('deposit_amount');
         $activePreauthCount = $activeCmi->count();
 
+        $driversLabel = $driversCount > 1 ? "{$driversCount} Conducteurs" : "{$driversCount} Conducteur";
+        $vipLabel = $vipCount > 1 ? "{$vipCount} conducteurs VIP sans aucun sinistre" : "{$vipCount} conducteur VIP sans aucun sinistre";
+        $rotationLabel = $avgDays > 0 ? "Rotation moyenne : {$avgDays} jours / loc." : "Rotation moyenne : 0 jour / loc.";
+        $preauthLabel = $activePreauthCount > 1 ? "{$activePreauthCount} pré-autorisations actives" : "{$activePreauthCount} pré-autorisation active";
+
         return response()->json([
             'success' => true,
             'summary' => [
-                'drivers_count' => "{$driversCount} Conducteurs",
-                'drivers_sub' => "{$vipCount} conducteurs VIP sans aucun sinistre",
-                'total_ltv' => number_format($totalLtv > 0 ? $totalLtv : 142800, 0, ',', ' ') . ' MAD',
-                'rotation_sub' => 'Rotation moyenne : 6.8 jours / loc.',
-                'radars_count' => $radarsCount > 0 ? "{$radarsCount} PV Radar" : "0 PV Radar",
-                'radars_sub' => $latestRadar ? "Amende {$latestRadar->amount} MAD (" . (explode('·', $latestRadar->location)[0] ?? 'Autoroute A1') . ")" : "Aucune infraction en cours",
-                'cmi_deposits_total' => number_format($cmiDepositsTotal > 0 ? $cmiDepositsTotal : 71000, 0, ',', ' ') . ' MAD',
-                'cmi_deposits_sub' => "{$activePreauthCount} pré-autorisations actives",
+                'drivers_count' => $driversLabel,
+                'drivers_sub' => $vipLabel,
+                'total_ltv' => number_format($totalLtv, 0, ',', ' ') . ' MAD',
+                'rotation_sub' => $rotationLabel,
+                'rotation_avg' => $rotationLabel,
+                'radars_count' => "{$radarsCount} PV Radar",
+                'radars_sub' => $latestRadar ? "Amende {$latestRadar->amount} MAD (" . (explode('·', $latestRadar->location ?? '')[0] ?: 'NARSA') . ")" : "Aucune infraction en cours",
+                'cmi_deposits_total' => number_format($cmiDepositsTotal, 0, ',', ' ') . ' MAD',
+                'cmi_deposits_sub' => $preauthLabel,
+                'active_deposits_count' => $activePreauthCount,
             ],
             'kpis' => [
                 'total_drivers' => $driversCount,
@@ -127,9 +121,6 @@ class FleetCrmController extends Controller
         $hostId = $user->id;
 
         $query = DB::table('fleet_drivers')->where('host_id', $hostId);
-        if ($query->count() === 0 && $hostId !== 13) {
-            $query = DB::table('fleet_drivers')->where('host_id', 13);
-        }
 
         // Filtre par recherche
         if ($request->filled('search')) {
@@ -355,9 +346,6 @@ class FleetCrmController extends Controller
         $hostId = $user->id;
 
         $query = DB::table('fleet_radar_tickets')->where('host_id', $hostId);
-        if ($query->count() === 0 && $hostId !== 13) {
-            $query = DB::table('fleet_radar_tickets')->where('host_id', 13);
-        }
 
         $radars = $query->orderBy('flash_datetime', 'desc')->get();
 
@@ -655,9 +643,6 @@ class FleetCrmController extends Controller
         $hostId = $user->id;
 
         $query = DB::table('fleet_cmi_deposits')->where('host_id', $hostId);
-        if ($query->count() === 0 && $hostId !== 13) {
-            $query = DB::table('fleet_cmi_deposits')->where('host_id', 13);
-        }
 
         $deposits = $query->orderBy('created_at', 'desc')->get();
 
@@ -844,9 +829,6 @@ class FleetCrmController extends Controller
         $hostId = $user->id;
 
         $drivers = DB::table('fleet_drivers')->where('host_id', $hostId)->get();
-        if ($drivers->isEmpty() && $hostId !== 13) {
-            $drivers = DB::table('fleet_drivers')->where('host_id', 13)->get();
-        }
 
         $csvRows = [];
         $csvRows[] = ['Conducteur', 'Telephone', 'Email', 'Permis_CIN', 'Nationalite', 'Vehicule_Prefere', 'VIP', 'LTV_MAD', 'Scoring_Risque', 'Notes'];

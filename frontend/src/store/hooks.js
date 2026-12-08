@@ -113,11 +113,12 @@ export const useAuth = () => {
 export const useToast = () => {
   const dispatch = useDispatch();
   const toast = useSelector(selectToast);
+  const showToast = useCallback((message) => dispatch(triggerToast(message)), [dispatch]);
 
   return {
     toastMessage: toast.message,
     visible: toast.visible,
-    showToast: (message) => dispatch(triggerToast(message)),
+    showToast,
   };
 };
 

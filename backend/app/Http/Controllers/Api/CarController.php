@@ -29,6 +29,15 @@ class CarController extends BaseApiController
         ];
         $query->select($columns);
 
+        // Exclusion stricte du catalogue public des véhicules en attente de validation ou rejetés
+        $query->where(function ($q) {
+            $q->whereNull('status')
+              ->orWhereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(status))'), [
+                  'pending', 'en_attente', 'attente', 'en attente', 'en attente de validation', 'pending_approval',
+                  'rejected', 'rejetee', 'rejetée', 'refused', 'refuse', 'rejeté'
+              ]);
+        });
+
         // 1. Filtre par catégorie
         if ($request->filled('category') && $request->category !== 'Toutes catégories') {
             $cat = $request->category;
@@ -57,7 +66,7 @@ class CarController extends BaseApiController
 
         // 5. Véhicules disponibles uniquement (utilise l'index composite status, city)
         if ($request->boolean('onlyAvailable')) {
-            $query->where('status', 'Disponible');
+            $query->whereIn('status', ['Disponible', 'approved', 'active', 'actif', 'En ligne']);
         }
 
         $cars = $query->orderBy('id', 'asc')->get();
@@ -200,7 +209,10 @@ class CarController extends BaseApiController
             if ($u) $userId = $u->id;
         }
         if (!$userId) {
-            $userId = 13;
+            return response()->json([
+                'success' => false,
+                'message' => 'Non authentifié : veuillez vous connecter pour ajouter un véhicule.',
+            ], 401);
         }
 
         $car = Car::create([
@@ -238,7 +250,7 @@ class CarController extends BaseApiController
             'photos' => $photos,
             'plate' => $validated['plate'] ?? (rand(10, 80) . '-A-' . rand(10000, 99999)),
             'driver' => $validated['driver'] ?? 'Sans chauffeur (Location libre)',
-            'status' => $validated['status'] ?? 'Disponible',
+            'status' => 'En attente',
             'tier_price_1_3' => isset($validated['tier_price_1_3']) ? (float)$validated['tier_price_1_3'] : round($price * 1.1),
             'tier_price_4_7' => isset($validated['tier_price_4_7']) ? (float)$validated['tier_price_4_7'] : round($price),
             'tier_price_8_plus' => isset($validated['tier_price_8_plus']) ? (float)$validated['tier_price_8_plus'] : round($price * 0.9),
@@ -301,10 +313,22 @@ class CarController extends BaseApiController
      */
     public function update(Request $request, $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = \App\Models\User::find($request->header('X-User-Id'));
+        }
+        if (!$user) {
+            return $this->error("Non authentifié.", 401);
+        }
+
         $car = Car::find($id);
 
         if (!$car) {
             return $this->error("Véhicule introuvable", 404);
+        }
+
+        if ($car->user_id != $user->id && !in_array($user->role, ['admin', 'super_admin', 'superadmin'])) {
+            return $this->error("Accès refusé : vous n'êtes pas le propriétaire de ce véhicule.", 403);
         }
 
         $validated = $request->validate([
@@ -333,12 +357,24 @@ class CarController extends BaseApiController
      * Supprimer un véhicule de la flotte
      * DELETE /api/cars/{id}
      */
-    public function destroy($id): JsonResponse
+    public function destroy(Request $request, $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user && $request->header('X-User-Id')) {
+            $user = \App\Models\User::find($request->header('X-User-Id'));
+        }
+        if (!$user) {
+            return $this->error("Non authentifié.", 401);
+        }
+
         $car = Car::find($id);
 
         if (!$car) {
             return $this->error("Véhicule introuvable", 404);
+        }
+
+        if ($car->user_id != $user->id && !in_array($user->role, ['admin', 'super_admin', 'superadmin'])) {
+            return $this->error("Accès refusé : vous n'êtes pas le propriétaire de ce véhicule.", 403);
         }
 
         $car->delete();

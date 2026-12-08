@@ -43,13 +43,25 @@ return new class extends Migration
         DB::statement("UPDATE reviews SET property_id = reviewable_id WHERE reviewable_type = 'property' AND property_id IS NULL");
         DB::statement("UPDATE reviews SET car_id = reviewable_id WHERE reviewable_type = 'car' AND car_id IS NULL");
 
-        // Associer user_id aux auteurs connus dans la table users
-        DB::statement("
-            UPDATE reviews r
-            JOIN users u ON LOWER(TRIM(u.name)) = LOWER(TRIM(r.author))
-            SET r.user_id = u.id
-            WHERE r.user_id IS NULL
-        ");
+        // Associer user_id aux auteurs connus dans la table users (compatible MySQL & SQLite)
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("
+                UPDATE reviews r
+                JOIN users u ON LOWER(TRIM(u.name)) = LOWER(TRIM(r.author))
+                SET r.user_id = u.id
+                WHERE r.user_id IS NULL
+            ");
+        } else {
+            DB::statement("
+                UPDATE reviews
+                SET user_id = (
+                    SELECT u.id FROM users u
+                    WHERE LOWER(TRIM(u.name)) = LOWER(TRIM(reviews.author))
+                    LIMIT 1
+                )
+                WHERE user_id IS NULL
+            ");
+        }
     }
 
     /**

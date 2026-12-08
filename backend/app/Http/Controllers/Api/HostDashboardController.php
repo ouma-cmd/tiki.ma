@@ -21,14 +21,15 @@ class HostDashboardController extends BaseApiController
     {
         $user = auth('sanctum')->user() ?? $request->user();
 
-        if ($user && in_array(strtolower($user->role), ['host', 'mixte', 'admin', 'superadmin', 'super_admin'])) {
-            return $user;
+        if (!$user && $request->header('X-User-Id')) {
+            $user = User::find($request->header('X-User-Id'));
+        }
+        if (!$user && $request->header('X-User-Email')) {
+            $user = User::where('email', strtolower(trim($request->header('X-User-Email'))))->first();
         }
 
-        // En environnement local ou démonstration si aucun token sanctum actif
-        $fallback = User::whereIn('role', ['host', 'mixte'])->first();
-        if ($fallback) {
-            return $fallback;
+        if ($user && in_array(strtolower((string)$user->role), ['host', 'immo', 'hote', 'mixte', 'admin', 'superadmin', 'super_admin'])) {
+            return $user;
         }
 
         return null;
@@ -216,11 +217,7 @@ class HostDashboardController extends BaseApiController
                 return round($gross * $commFactor, 2);
             });
 
-            // Si aucune réservation en base pour les mois passés, assurer un palier représentatif
-            if ($mNet <= 0 && $i > 0) {
-                $simulatedAmounts = [5 => 18500, 4 => 21200, 3 => 29800, 2 => 34500, 1 => 28900];
-                $mNet = $simulatedAmounts[$i] ?? 15000;
-            } elseif ($mNet <= 0 && $i === 0 && $currentMonthNet > 0) {
+            if ($mNet <= 0 && $i === 0 && $currentMonthNet > 0) {
                 $mNet = $currentMonthNet;
             }
 
@@ -236,10 +233,15 @@ class HostDashboardController extends BaseApiController
             ];
         }
 
-        // Calculer les hauteurs proportionnelles des barres (40px à 130px)
+        // Calculer les hauteurs proportionnelles des barres (8px si 0, sinon 24px à 130px)
+        $hasAnyRevenue = collect($monthlyRevenues)->sum('amount') > 0;
         foreach ($monthlyRevenues as &$mr) {
-            $ratio = $maxMonthNet > 0 ? ($mr['amount'] / $maxMonthNet) : 0.5;
-            $heightPx = round(40 + ($ratio * 90));
+            if (!$hasAnyRevenue || $mr['amount'] <= 0) {
+                $heightPx = 8;
+            } else {
+                $ratio = $maxMonthNet > 0 ? ($mr['amount'] / $maxMonthNet) : 0;
+                $heightPx = round(24 + ($ratio * 106));
+            }
             $mr['height'] = "{$heightPx}px";
         }
         unset($mr);
@@ -315,8 +317,8 @@ class HostDashboardController extends BaseApiController
                 $statusLabel = 'En pause';
             }
 
-            $avgRating = round($p->reviews?->avg('rating') ?: 4.95, 2);
-            $reviewsCount = $p->reviews?->count() ?: 18;
+            $reviewsCount = $p->reviews ? $p->reviews->count() : 0;
+            $avgRating = $reviewsCount > 0 ? round((float)$p->reviews->avg('rating'), 2) : null;
 
             return [
                 'id' => $p->id,
@@ -342,8 +344,8 @@ class HostDashboardController extends BaseApiController
                 'id' => $host->id,
                 'name' => $host->name,
                 'email' => $host->email,
-                'phone' => $host->phone ?? '+212 6 12 34 56 78',
-                'city' => $host->city ?? 'Marrakech',
+                'phone' => $host->phone ?? '',
+                'city' => $host->city ?? '',
                 'role' => $host->role,
                 'is_verified' => (bool)($host->is_verified ?? true),
             ],

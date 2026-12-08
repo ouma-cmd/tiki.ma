@@ -46,6 +46,7 @@ export const ClientDashboard = () => {
   const [chartData, setChartData] = useState([]);
   const [userDocs, setUserDocs] = useState([]);
   const [favoritesList, setFavoritesList] = useState([]);
+  const [favoritesLoaded, setFavoritesLoaded] = useState(false);
   const [loadingFavorites, setLoadingFavorites] = useState(false);
 
   // Filtres
@@ -198,8 +199,9 @@ export const ClientDashboard = () => {
           }
         }
 
-        if (favsRes?.favorites) {
+        if (Array.isArray(favsRes?.favorites)) {
           setFavoritesList(favsRes.favorites);
+          setFavoritesLoaded(true);
         }
 
         if (docsRes?.documents && docsRes.documents.length > 0) {
@@ -225,7 +227,10 @@ export const ClientDashboard = () => {
     if (activeTab === 'favorites' || activeTab === 'overview') {
       favoritesApi.getFavorites()
         .then((res) => {
-          if (res?.favorites) setFavoritesList(res.favorites);
+          if (Array.isArray(res?.favorites)) {
+            setFavoritesList(res.favorites);
+            setFavoritesLoaded(true);
+          }
         })
         .catch(() => {});
     }
@@ -886,17 +891,6 @@ export const ClientDashboard = () => {
 
               <button
                 type="button"
-                className={`dash-side-link ${activeTab === 'favorites' ? 'active' : ''}`}
-                onClick={() => setActiveTab('favorites')}
-              >
-                <svg className="side-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                </svg>
-                <span>Favoris</span>
-              </button>
-
-              <button
-                type="button"
                 className={`dash-side-link ${activeTab === 'messages' ? 'active' : ''}`}
                 onClick={() => setActiveTab('messages')}
               >
@@ -935,22 +929,66 @@ export const ClientDashboard = () => {
           {/* Colonne Droite : Contenu Principal des Onglets Voyageur */}
           <main className="dash-main-content min-w-0 flex-1 overflow-x-hidden">
             
-            {/* En-tête Espace Voyageur (Minimaliste et fidèle à la maquette pour tous les onglets) */}
-            <div style={{ marginBottom: '24px' }}>
-              <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
-                {activeTab === 'overview' ? `Bonjour, ${(user?.name || profileName || 'Voyageur').split(' ')[0]}` : (tabTitles[activeTab]?.title || 'Mes séjours')}
-              </h1>
-              <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0 0' }}>
-                Espace voyageur · novembre 2026
-              </p>
+            {/* En-tête Espace Voyageur */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '24px' }}>
+              <div>
+                <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
+                  {activeTab === 'overview' ? `Bonjour, ${(user?.name || profileName || 'Voyageur').split(' ')[0]}` : (tabTitles[activeTab]?.title || 'Mes séjours')}
+                </h1>
+                <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0 0', textTransform: 'capitalize' }}>
+                  Espace voyageur · {new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+                </p>
+              </div>
+              <button
+                type="button"
+                id="btnHeaderFavorites"
+                onClick={() => setActiveTab('favorites')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '11px 22px',
+                  borderRadius: '9999px',
+                  background: activeTab === 'favorites' ? '#eff6ff' : '#ffffff',
+                  color: '#0f172a',
+                  border: activeTab === 'favorites' ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
+                  fontSize: '0.92rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" strokeWidth="1.8">
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+                <span>Favoris</span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minWidth: '24px',
+                    height: '24px',
+                    padding: '0 7px',
+                    borderRadius: '9999px',
+                    background: '#2563eb',
+                    color: '#ffffff',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                  }}
+                >
+                  {favoritesLoaded ? favoritesList.length : (stats.favorites_count ?? 0)}
+                </span>
+              </button>
             </div>
 
             {/* ================= ONGLET 1 : VUE D'ENSEMBLE ================= */}
             {activeTab === 'overview' && (
               <div className="dash-tab-pane active" id="pane-overview">
                 
-                {/* 4 Cartes KPIs Minimalistes et Élégantes (exactes à la maquette) */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '20px', marginBottom: '24px' }}>
+                {/* 3 Cartes KPIs Minimalistes */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px', marginBottom: '24px' }}>
                   
                   {/* Carte 1 : Séjours à venir */}
                   <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
@@ -988,23 +1026,7 @@ export const ClientDashboard = () => {
                     </div>
                   </div>
 
-                  {/* Carte 3 : Total dépensé */}
-                  <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
-                    <div style={{ marginBottom: '16px' }}>
-                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
-                        <rect x="2" y="5" width="20" height="14" rx="2" />
-                        <line x1="2" y1="10" x2="22" y2="10" />
-                      </svg>
-                    </div>
-                    <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#0f172a', lineHeight: 1, whiteSpace: 'nowrap' }}>
-                      {stats.total_spent || '0 MAD'}
-                    </div>
-                    <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '10px' }}>
-                      Total dépensé
-                    </div>
-                  </div>
-
-                  {/* Carte 4 : Favoris */}
+                  {/* Carte 3 : Favoris */}
                   <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
                     <div style={{ marginBottom: '16px' }}>
                       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
@@ -1012,7 +1034,7 @@ export const ClientDashboard = () => {
                       </svg>
                     </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>
-                      {favoritesList.length || favorites?.length || stats.favorites_count || 0}
+                      {favoritesLoaded ? favoritesList.length : (stats.favorites_count ?? 0)}
                     </div>
                     <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '10px' }}>
                       Favoris
@@ -1138,7 +1160,7 @@ export const ClientDashboard = () => {
                             <tr>
                               <td colSpan="6" style={{ textAlign: 'center', padding: '36px 16px', color: '#64748b' }}>
                                 <p style={{ margin: '0 0 10px 0', fontSize: '0.95rem' }}>Aucun séjour réservé pour le moment.</p>
-                                <button className="btn-dash-primary" onClick={() => navigate('/logements')} style={{ fontSize: '0.85rem', padding: '6px 16px' }}>
+                                <button className="btn-dash-primary" onClick={() => navigate('/search')} style={{ fontSize: '0.85rem', padding: '6px 16px' }}>
                                   Explorer les logements
                                 </button>
                               </td>
@@ -1217,12 +1239,12 @@ export const ClientDashboard = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/logements')}
+                      onClick={() => navigate('/search')}
                       style={{
                         padding: '8px 18px',
-                        border: '1px solid #1451f1',
+                        border: '1px solid #2563eb',
                         borderRadius: '8px',
-                        background: '#1451f1',
+                        background: '#2563eb',
                         color: '#ffffff',
                         fontWeight: 700,
                         fontSize: '0.85rem',
@@ -1274,7 +1296,7 @@ export const ClientDashboard = () => {
                               </p>
                               <button
                                 className="btn-dash-primary"
-                                onClick={() => navigate('/logements')}
+                                onClick={() => navigate('/search')}
                                 style={{ margin: '0 auto', display: 'inline-flex' }}
                               >
                                 Explorer les logements
@@ -1304,8 +1326,8 @@ export const ClientDashboard = () => {
                               <td style={{ padding: '18px 16px', color: '#0f172a' }}><strong>{amountStr}</strong></td>
                               <td style={{ padding: '18px 16px' }}>
                                 <span style={{
-                                  background: isConfirmed ? '#ecfdf5' : (isTerminated ? '#f1f5f9' : (isCancelled ? '#fee2e2' : '#eff6ff')),
-                                  color: isConfirmed ? '#059669' : (isTerminated ? '#475569' : (isCancelled ? '#dc2626' : '#1451f1')),
+                                  background: isConfirmed ? '#ecfdf5' : (isTerminated ? '#f1f5f9' : (isCancelled ? '#fee2e2' : '#f3f4f6')),
+                                  color: isConfirmed ? '#059669' : (isTerminated ? '#475569' : (isCancelled ? '#dc2626' : '#111827')),
                                   fontSize: '0.75rem',
                                   fontWeight: 700,
                                   padding: '4px 14px',
@@ -1327,7 +1349,7 @@ export const ClientDashboard = () => {
                                       borderRadius: '20px',
                                       fontSize: '0.78rem',
                                       fontWeight: 600,
-                                      color: '#1451f1',
+                                      color: '#111827',
                                       background: '#eff6ff',
                                       cursor: 'pointer',
                                       display: 'inline-flex',
@@ -1343,12 +1365,12 @@ export const ClientDashboard = () => {
                                     onClick={() => handleDownloadInvoice(s.reference || s.raw_id || s.id)}
                                     style={{
                                       padding: '4px 14px',
-                                      border: isConfirmed ? '1px solid #1451f1' : '1px solid #cbd5e1',
+                                      border: isConfirmed ? '1px solid #2563eb' : '1px solid #cbd5e1',
                                       borderRadius: '20px',
                                       fontSize: '0.78rem',
                                       fontWeight: 600,
-                                      color: isCancelled ? '#94a3b8' : (isConfirmed ? '#1451f1' : '#475569'),
-                                      background: isConfirmed ? '#eff6ff' : '#ffffff',
+                                      color: isCancelled ? '#94a3b8' : (isConfirmed ? '#111827' : '#475569'),
+                                      background: isConfirmed ? '#f3f4f6' : '#ffffff',
                                       cursor: 'pointer',
                                       opacity: isCancelled ? 0.6 : 1,
                                       transition: 'all 0.15s ease',
@@ -1418,7 +1440,7 @@ export const ClientDashboard = () => {
                     <button className="btn-dash-outline" onClick={() => handleExportCSV('mes_locations_auto_tiki.csv')}>
                       Exporter CSV
                     </button>
-                    <button className="btn-dash-primary" onClick={() => navigate('/voitures')}>
+                    <button className="btn-dash-primary" onClick={() => navigate('/cars')}>
                       Louer une voiture
                     </button>
                   </div>
@@ -1462,7 +1484,7 @@ export const ClientDashboard = () => {
                             </p>
                             <button
                               className="btn-dash-primary"
-                              onClick={() => navigate('/voitures')}
+                              onClick={() => navigate('/cars')}
                               style={{ margin: '0 auto', display: 'inline-flex' }}
                             >
                               Explorer les véhicules
@@ -1514,7 +1536,7 @@ export const ClientDashboard = () => {
                                   borderRadius: '20px',
                                   fontSize: '0.78rem',
                                   fontWeight: 600,
-                                  color: '#1451f1',
+                                  color: '#111827',
                                   background: '#eff6ff',
                                   cursor: 'pointer',
                                   display: 'inline-flex',
@@ -1571,10 +1593,10 @@ export const ClientDashboard = () => {
                       Aucun favori enregistré pour le moment. Touchez le cœur d'un hébergement ou d'un véhicule pour l'ajouter ici.
                     </p>
                     <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-                      <button className="btn-dash-primary" onClick={() => navigate('/logements')}>
+                      <button className="btn-dash-primary" onClick={() => navigate('/search')}>
                         Explorer les logements
                       </button>
-                      <button className="btn-dash-outline" onClick={() => navigate('/voitures')}>
+                      <button className="btn-dash-outline" onClick={() => navigate('/cars')}>
                         Explorer les véhicules
                       </button>
                     </div>
@@ -1638,7 +1660,7 @@ export const ClientDashboard = () => {
                               <h4 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', margin: '4px 0 8px 0', lineHeight: 1.3 }}>
                                 {title}
                               </h4>
-                              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#1451f1', marginBottom: '14px' }}>
+                              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#111827', marginBottom: '14px' }}>
                                 {fmt(price)} MAD <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748b' }}>{unit}</span>
                               </div>
                             </div>
@@ -1704,10 +1726,10 @@ export const ClientDashboard = () => {
                                 alignItems: 'center',
                                 gap: '12px',
                                 padding: '16px 18px',
-                                background: isSelected ? '#eff6ff' : '#ffffff',
+                                background: isSelected ? '#f3f4f6' : '#ffffff',
                                 cursor: 'pointer',
                                 borderBottom: '1px solid #f1f5f9',
-                                borderLeft: isSelected ? '3px solid #1451f1' : '3px solid transparent',
+                                borderLeft: isSelected ? '3px solid #111827' : '3px solid transparent',
                                 transition: 'background 0.15s ease',
                               }}
                             >
@@ -1811,7 +1833,7 @@ export const ClientDashboard = () => {
                                   key={msg.id || index}
                                   style={{
                                     alignSelf: isMe ? 'flex-end' : 'flex-start',
-                                    background: isMe ? '#1451f1' : '#f8fafc',
+                                    background: isMe ? '#111827' : '#f8fafc',
                                     color: isMe ? '#ffffff' : '#1e293b',
                                     padding: '12px 18px',
                                     borderRadius: '12px',
@@ -1819,7 +1841,7 @@ export const ClientDashboard = () => {
                                     maxWidth: '78%',
                                     border: isMe ? 'none' : '1px solid #f1f5f9',
                                     lineHeight: 1.5,
-                                    boxShadow: isMe ? '0 1px 2px rgba(20,81,241,0.2)' : 'none',
+                                    boxShadow: isMe ? '0 1px 2px rgba(37, 99, 235,0.2)' : 'none',
                                   }}
                                 >
                                   <div>{text}</div>
@@ -1865,7 +1887,7 @@ export const ClientDashboard = () => {
                             style={{
                               padding: '12px 26px',
                               borderRadius: '24px',
-                              background: sendingMessage || !chatInput.trim() ? '#93c5fd' : '#1451f1',
+                              background: sendingMessage || !chatInput.trim() ? '#9ca3af' : '#111827',
                               color: '#ffffff',
                               fontWeight: 700,
                               fontSize: '0.85rem',
@@ -1884,7 +1906,7 @@ export const ClientDashboard = () => {
                         <p style={{ color: '#64748b', fontSize: '0.92rem', marginBottom: '16px' }}>
                           Contactez un hôte depuis l'une de vos annonces ou réservations.
                         </p>
-                        <button className="btn-dash-primary" onClick={() => navigate('/logements')}>
+                        <button className="btn-dash-primary" onClick={() => navigate('/search')}>
                           Explorer les logements
                         </button>
                       </div>
@@ -1896,9 +1918,75 @@ export const ClientDashboard = () => {
             })()}
 
             {/* ================= ONGLET 6 : PAIEMENTS CMI ================= */}
-            {activeTab === 'payments' && (
+            {activeTab === 'payments' && (() => {
+              const computedPaymentsSum = payments.reduce((acc, p) => {
+                const st = String(p.status || p.cmi_status || '').toLowerCase();
+                if (st.includes('annul') || st.includes('refus') || st.includes('fail') || st.includes('cancel')) {
+                  return acc;
+                }
+                const raw = p.amount_mad ?? p.amount ?? 0;
+                const num = typeof raw === 'number' ? raw : parseFloat(String(raw).replace(/[^0-9.,-]/g, '').replace(',', '.')) || 0;
+                return acc + num;
+              }, 0);
+              const totalSpentDisplay = (stats.raw_total_spent && Number(stats.raw_total_spent) > 0)
+                ? `${Number(stats.raw_total_spent).toLocaleString('fr-FR')} MAD`
+                : `${Math.round(computedPaymentsSum).toLocaleString('fr-FR')} MAD`;
+
+              return (
               <div className="dash-tab-pane active" id="pane-payments">
-                <div className="dash-toolbar-row">
+                {/* Carte Montant total dépensé */}
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '16px',
+                    padding: '22px 24px',
+                    marginBottom: '22px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '16px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                    <div
+                      style={{
+                        width: '46px',
+                        height: '46px',
+                        borderRadius: '12px',
+                        background: '#eff6ff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#2563eb',
+                      }}
+                    >
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
+                        <rect x="2" y="5" width="20" height="14" rx="2" />
+                        <line x1="2" y1="10" x2="22" y2="10" />
+                      </svg>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 600 }}>
+                        Montant total dépensé
+                      </div>
+                      <div id="clientTotalSpentVal" style={{ fontSize: '1.85rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.15, marginTop: '4px' }}>
+                        {totalSpentDisplay}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 500 }}>
+                    {payments.length} transaction{payments.length > 1 ? 's' : ''} enregistrée{payments.length > 1 ? 's' : ''}
+                  </div>
+                </div>
+
+                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', margin: '0 0 12px 0' }}>
+                  Historique de paiement
+                </h3>
+
+                <div className="dash-toolbar-row" style={{ alignItems: 'flex-end', marginTop: '8px' }}>
                   <div className="dash-toolbar-left">
                     <input
                       type="text"
@@ -1908,7 +1996,7 @@ export const ClientDashboard = () => {
                       onChange={(e) => setSearchPayment(e.target.value)}
                     />
                   </div>
-                  <div className="dash-toolbar-right">
+                  <div className="dash-toolbar-right" style={{ marginTop: '6px' }}>
                     <button className="btn-dash-outline" onClick={() => handleExportCSV('paiements_cmi_tiki.csv')}>
                       Exporter CSV
                     </button>
@@ -1982,7 +2070,8 @@ export const ClientDashboard = () => {
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* ================= ONGLET 7 : PARAMÈTRES ================= */}
             {activeTab === 'settings' && (
@@ -2090,7 +2179,7 @@ export const ClientDashboard = () => {
                             type="checkbox"
                             checked={notifEmail}
                             onChange={(e) => setNotifEmail(e.target.checked)}
-                            style={{ accentColor: '#1451f1', width: '16px', height: '16px' }}
+                            style={{ accentColor: '#2563eb', width: '16px', height: '16px' }}
                           />
                           <span>Notifications par email</span>
                         </label>
@@ -2100,7 +2189,7 @@ export const ClientDashboard = () => {
                             type="checkbox"
                             checked={notifSms}
                             onChange={(e) => setNotifSms(e.target.checked)}
-                            style={{ accentColor: '#1451f1', width: '16px', height: '16px' }}
+                            style={{ accentColor: '#2563eb', width: '16px', height: '16px' }}
                           />
                           <span>Notifications SMS</span>
                         </label>
@@ -2112,7 +2201,7 @@ export const ClientDashboard = () => {
                         style={{
                           width: '100%',
                           padding: '12px',
-                          background: '#1451f1',
+                          background: '#2563eb',
                           color: '#ffffff',
                           border: 'none',
                           borderRadius: '10px',
@@ -2184,7 +2273,7 @@ export const ClientDashboard = () => {
                         style={{
                           width: '100%',
                           padding: '12px',
-                          background: '#1451f1',
+                          background: '#2563eb',
                           color: '#ffffff',
                           border: 'none',
                           borderRadius: '10px',
@@ -2456,7 +2545,7 @@ export const ClientDashboard = () => {
                       padding: '10px 22px',
                       borderRadius: '10px',
                       border: 'none',
-                      background: '#1451f1',
+                      background: '#2563eb',
                       color: '#fff',
                       fontWeight: 700,
                       fontSize: '0.85rem',

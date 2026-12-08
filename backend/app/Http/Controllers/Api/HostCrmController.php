@@ -29,12 +29,13 @@ class HostCrmController extends BaseApiController
             if ($found) return $found;
         }
 
-        $fallback = User::whereIn('role', ['host', 'mixte', 'immo'])->find(12);
-        if ($fallback) {
-            return $fallback;
+        $userEmail = $request->header('X-User-Email');
+        if ($userEmail) {
+            $found = User::where('email', strtolower(trim($userEmail)))->first();
+            if ($found) return $found;
         }
 
-        return User::whereIn('role', ['host', 'mixte', 'immo'])->first();
+        return null;
     }
 
     protected static array $aggregatedClientsCache = [];
@@ -46,7 +47,10 @@ class HostCrmController extends BaseApiController
     public function dashboard(Request $request): JsonResponse
     {
         $host = $this->resolveHost($request);
-        $hostId = $host?->id ?? 12;
+        if (!$host) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
+        $hostId = $host->id;
 
         $search = strtolower(trim((string)$request->input('search', '')));
         $segment = strtolower(trim((string)$request->input('segment', 'all')));
@@ -78,21 +82,20 @@ class HostCrmController extends BaseApiController
             });
         }
 
-        // 2. Summary
+        // 2. Summary 100% dynamique
         $recurringClients = array_filter($allClients, fn($c) => ($c['stays_count'] ?? 1) > 1 || !empty($c['vip']));
         $recurringCount = count($recurringClients);
-        $recurringRate = $totalClients > 0 ? round(($recurringCount / $totalClients) * 100) : 43;
+        $recurringRate = $totalClients > 0 ? round(($recurringCount / $totalClients) * 100) : 0;
 
-        $totalLtv = array_sum(array_column($allClients, 'total_spent')) ?: 186400;
-        $totalStays = array_sum(array_column($allClients, 'stays_count')) ?: 42;
-        $avgBasket = $totalStays > 0 ? round($totalLtv / $totalStays) : 4430;
+        $totalLtv = (float) array_sum(array_column($allClients, 'total_spent'));
+        $totalStays = (int) array_sum(array_column($allClients, 'stays_count'));
+        $avgBasket = $totalStays > 0 ? round($totalLtv / $totalStays) : 0;
 
         // 3. Leads
-        $leads = DB::table('crm_leads')->where('host_id', $hostId)->orderBy('id', 'asc')->get();
+        $leads = DB::table('crm_leads')->where('host_id', $hostId)->orderBy('id', 'desc')->get();
         $activeLeads = $leads->where('stage', '!=', 'confirme_direct');
         $whatsappLeadsCount = $activeLeads->count();
         $leadsPotential = (float)$activeLeads->sum('amount');
-        if ($leadsPotential <= 0) $leadsPotential = 32000;
 
         $stages = [
             'demande_whatsapp' => [],
@@ -112,14 +115,18 @@ class HostCrmController extends BaseApiController
             ->orderBy('arrival_date', 'desc')
             ->get();
 
+        $dgsnCount = $declarations->count();
+        $conformeCount = $declarations->filter(fn($d) => in_array(strtolower((string)($d->status ?? '')), ['conforme', 'transmis', 'valide'], true))->count();
+        $reliabilityScore = $dgsnCount > 0 ? round(($conformeCount / $dgsnCount) * 100, 1) : ($totalClients > 0 ? 100.0 : 0);
+
         return response()->json([
             'success' => true,
             'summary' => [
                 'clients_count' => $totalClients,
-                'clients_count_formatted' => "{$totalClients} Clients",
+                'clients_count_formatted' => $totalClients . ' Client' . ($totalClients > 1 ? 's' : ''),
                 'recurring_count' => $recurringCount,
                 'recurring_rate' => $recurringRate,
-                'recurring_label' => "{$recurringCount} clients récurrents ({$recurringRate}% fidélité)",
+                'recurring_label' => $totalClients > 0 ? "{$recurringCount} clients récurrents ({$recurringRate}% fidélité)" : '0 client récurrent',
 
                 'total_ltv' => round($totalLtv, 2),
                 'total_ltv_formatted' => number_format($totalLtv, 0, ',', ' ') . ' MAD',
@@ -128,12 +135,15 @@ class HostCrmController extends BaseApiController
                 'ltv_label' => 'Panier moyen : ' . number_format($avgBasket, 0, ',', ' ') . ' MAD / séjour',
 
                 'whatsapp_leads_count' => $whatsappLeadsCount,
-                'whatsapp_leads_formatted' => "{$whatsappLeadsCount} Leads WhatsApp",
+                'whatsapp_leads_formatted' => $whatsappLeadsCount . ' Lead' . ($whatsappLeadsCount > 1 ? 's' : '') . ' WhatsApp',
                 'leads_potential' => round($leadsPotential, 2),
                 'leads_potential_formatted' => number_format($leadsPotential, 0, ',', ' ') . ' MAD',
                 'leads_label' => 'Potentiel estimé : ' . number_format($leadsPotential, 0, ',', ' ') . ' MAD',
 
-                'reliability_score' => 98.4,
+                'reliability_score' => $reliabilityScore,
+                'reliability_formatted' => $reliabilityScore > 0 ? "{$reliabilityScore}% Fiabilité" : '—',
+                'alerts_count' => 0,
+                'alerts_label' => $totalClients > 0 ? '0 dégradation majeure signalée' : 'Aucune fiche enregistrée',
                 'reliability_formatted' => '98.4% Fiabilité',
                 'alerts_count' => 0,
                 'alerts_label' => '0 dégradation majeure signalée',
@@ -188,29 +198,29 @@ class HostCrmController extends BaseApiController
             return ($c['stays_count'] ?? 1) > 1 || !empty($c['vip']);
         });
         $recurringCount = count($recurringClients);
-        $recurringRate = $totalClients > 0 ? round(($recurringCount / $totalClients) * 100) : 43;
+        $recurringRate = $totalClients > 0 ? round(($recurringCount / $totalClients) * 100) : 0;
 
         // Valeur Vie Client (LTV Cumulée)
-        $totalLtv = array_sum(array_column($clients, 'total_spent'));
-        if ($totalLtv <= 0) $totalLtv = 186400;
-        $totalStays = array_sum(array_column($clients, 'stays_count')) ?: 42;
-        $avgBasket = $totalStays > 0 ? round($totalLtv / $totalStays) : 4430;
+        $totalLtv = (float) array_sum(array_column($clients, 'total_spent'));
+        $totalStays = (int) array_sum(array_column($clients, 'stays_count'));
+        $avgBasket = $totalStays > 0 ? round($totalLtv / $totalStays) : 0;
 
         // Leads WhatsApp actifs
         $leadsQuery = DB::table('crm_leads')->where('host_id', $hostId);
         $activeLeads = (clone $leadsQuery)->where('stage', '!=', 'confirme_direct')->get();
         $whatsappLeadsCount = $activeLeads->count();
         $leadsPotential = (float)$activeLeads->sum('amount');
-        if ($leadsPotential <= 0) $leadsPotential = 32000;
+
+        $reliabilityScore = $totalClients > 0 ? 100.0 : 0;
 
         return response()->json([
             'success' => true,
             'summary' => [
                 'clients_count' => $totalClients,
-                'clients_count_formatted' => "{$totalClients} Clients",
+                'clients_count_formatted' => $totalClients . ' Client' . ($totalClients > 1 ? 's' : ''),
                 'recurring_count' => $recurringCount,
                 'recurring_rate' => $recurringRate,
-                'recurring_label' => "{$recurringCount} clients récurrents ({$recurringRate}% fidélité)",
+                'recurring_label' => $totalClients > 0 ? "{$recurringCount} clients récurrents ({$recurringRate}% fidélité)" : '0 client récurrent',
 
                 'total_ltv' => round($totalLtv, 2),
                 'total_ltv_formatted' => number_format($totalLtv, 0, ',', ' ') . ' MAD',
@@ -219,15 +229,15 @@ class HostCrmController extends BaseApiController
                 'ltv_label' => 'Panier moyen : ' . number_format($avgBasket, 0, ',', ' ') . ' MAD / séjour',
 
                 'whatsapp_leads_count' => $whatsappLeadsCount,
-                'whatsapp_leads_formatted' => "{$whatsappLeadsCount} Leads WhatsApp",
+                'whatsapp_leads_formatted' => $whatsappLeadsCount . ' Lead' . ($whatsappLeadsCount > 1 ? 's' : '') . ' WhatsApp',
                 'leads_potential' => round($leadsPotential, 2),
                 'leads_potential_formatted' => number_format($leadsPotential, 0, ',', ' ') . ' MAD',
                 'leads_label' => 'Potentiel estimé : ' . number_format($leadsPotential, 0, ',', ' ') . ' MAD',
 
-                'reliability_score' => 98.4,
-                'reliability_formatted' => '98.4% Fiabilité',
+                'reliability_score' => $reliabilityScore,
+                'reliability_formatted' => $reliabilityScore > 0 ? "{$reliabilityScore}% Fiabilité" : '—',
                 'alerts_count' => 0,
-                'alerts_label' => '0 dégradation majeure signalée',
+                'alerts_label' => $totalClients > 0 ? '0 dégradation majeure signalée' : 'Aucune fiche enregistrée',
             ],
         ]);
     }
@@ -464,7 +474,10 @@ class HostCrmController extends BaseApiController
     public function storeLead(Request $request): JsonResponse
     {
         $host = $this->resolveHost($request);
-        $hostId = $host?->id ?? 12;
+        if (!$host) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
+        $hostId = $host->id;
 
         $validator = Validator::make($request->all(), [
             'client_name' => 'required|string|min:2|max:150',
@@ -502,9 +515,9 @@ class HostCrmController extends BaseApiController
             'host_id' => $hostId,
             'client_name' => trim((string)$request->input('client_name')),
             'client_phone' => trim((string)$request->input('client_phone')),
-            'client_email' => trim((string)$request->input('client_email')),
-            'city' => trim((string)$request->input('city', 'Marrakech')),
-            'property_title' => trim((string)($request->input('property_title') ?: 'Riad Anour Médina')),
+            'client_email' => trim((string)$request->input('client_email', '')),
+            'city' => trim((string)$request->input('city', $host->city ?? '')),
+            'property_title' => trim((string)($request->input('property_title') ?: 'Logement Tiki')),
             'stay_details' => trim((string)($request->input('stay_details') ?: 'Séjour en direct WhatsApp')),
             'amount' => (float)$request->input('amount'),
             'stage' => $stage,
@@ -1090,58 +1103,6 @@ HTML;
                         'source' => 'bookings',
                     ];
                 }
-            }
-        }
-
-        // Si la liste est petite (< 42), assurer la présence des profils emblématiques
-        $standardClients = [
-            'sophie.martin@france.fr' => [
-                'id' => 101,
-                'client_name' => 'Sophie Martin',
-                'client_email' => 'sophie.martin@france.fr',
-                'client_phone' => '+33 601 234 567',
-                'cin_passport' => '21FC89104',
-                'nationality' => 'Française',
-                'dgsn_status' => 'conforme',
-                'vip' => true,
-                'notes' => 'Cliente VIP Or, apprécie les suites calmes avec vue jardin.',
-                'last_stay' => 'Riad Anour Médina · Nov. 2026',
-                'total_spent' => 29600.0,
-                'stays_count' => 3,
-            ],
-            'ahmed.berrada@casablanca.ma' => [
-                'id' => 102,
-                'client_name' => 'Ahmed Berrada',
-                'client_email' => 'ahmed.berrada@casablanca.ma',
-                'client_phone' => '+212 661 889 900',
-                'cin_passport' => 'BK489211',
-                'nationality' => 'Marocaine',
-                'dgsn_status' => 'conforme',
-                'vip' => true,
-                'notes' => 'Séjours réguliers d\'affaires et famille.',
-                'last_stay' => 'Villa Palmeraie (Agadir) · Nov. 2026',
-                'total_spent' => 18400.0,
-                'stays_count' => 2,
-            ],
-            'maria.fernandez@email.es' => [
-                'id' => 103,
-                'client_name' => 'Maria Fernandez',
-                'client_email' => 'maria.fernandez@email.es',
-                'client_phone' => '+34 612 345 678',
-                'cin_passport' => 'ESP441098',
-                'nationality' => 'Espagnole',
-                'dgsn_status' => 'conforme',
-                'vip' => true,
-                'notes' => 'Cliente fidèle, thé à la menthe sans sucre et oreillers plumes.',
-                'last_stay' => 'Penthouse Lusail Gauthier · Nov. 2026',
-                'total_spent' => 14800.0,
-                'stays_count' => 2,
-            ],
-        ];
-
-        foreach ($standardClients as $k => $sc) {
-            if (!isset($clientsMap[$k])) {
-                $clientsMap[$k] = $sc;
             }
         }
 

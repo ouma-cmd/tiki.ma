@@ -17,6 +17,7 @@ if (class_exists('Illuminate\Foundation\Application')) {
             ['prefix' => 'api', 'middleware' => ['api', \App\Http\Middleware\AuthenticateBroadcast::class]]
         )
         ->withMiddleware(function (Middleware $middleware) {
+            $middleware->statefulApi();
             $middleware->validateCsrfTokens(except: [
                 'api/*',
                 'broadcasting/*',

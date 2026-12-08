@@ -52,11 +52,8 @@ class ConsolidatedDashboardController extends Controller
             if ($found) return $found;
         }
 
-        // Repli compte mixte par défaut
-        return User::where('role', 'mixte')->first()
-            ?: User::find(35)
-            ?: User::find(12)
-            ?: User::first();
+        // Aucune fuite vers un compte démo d'un autre utilisateur
+        return null;
     }
 
     /**

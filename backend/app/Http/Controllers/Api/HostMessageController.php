@@ -33,12 +33,13 @@ class HostMessageController extends BaseApiController
             if ($found) return $found;
         }
 
-        $fallback = User::whereIn('role', ['host', 'mixte', 'immo'])->find(12);
-        if ($fallback) {
-            return $fallback;
+        $userEmail = $request->header('X-User-Email');
+        if ($userEmail) {
+            $found = User::where('email', strtolower(trim($userEmail)))->first();
+            if ($found) return $found;
         }
 
-        return User::whereIn('role', ['host', 'mixte', 'immo'])->first();
+        return null;
     }
 
     /**

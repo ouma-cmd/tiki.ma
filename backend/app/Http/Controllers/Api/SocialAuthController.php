@@ -52,9 +52,15 @@ class SocialAuthController extends Controller
             return $this->errorRedirect($missingMsg);
         }
 
-        // Récupération dynamique du rôle sélectionné par l'utilisateur ("Je voyage" -> traveler, "Je loue mon bien" -> host)
-        $rawRole = strtolower(trim($request->query('role', 'traveler')));
-        $role = ($rawRole === 'host' || $rawRole === '1' || $rawRole === 'immo' || $rawRole === 'hote') ? 'host' : 'traveler';
+        // Récupération dynamique du rôle sélectionné ("Je voyage" -> traveler, "Je loue mon bien" -> host/immo)
+        $rawRole = strtolower(trim($request->query('role', 'voyageur')));
+        $selectedRole = in_array($rawRole, ['host', '1', 'immo', 'hote'], true) ? 'immo' : 'voyageur';
+        $role = $selectedRole === 'immo' ? 'host' : 'traveler';
+
+        // Stockage en session Laravel avant la redirection vers le provider OAuth
+        if ($request->hasSession()) {
+            $request->session()->put('oauth_selected_role', $role);
+        }
 
         // Transmission dynamique du choix via le paramètre standard OAuth `state`
         $stateData = [
@@ -110,17 +116,23 @@ class SocialAuthController extends Controller
             return $this->errorRedirect("Connexion annulée depuis " . ucfirst($provider) . ".");
         }
 
-        // Récupération dynamique du rôle sélectionné au départ
-        $role = 'traveler';
-        if ($request->has('state')) {
+        // Récupération dynamique du rôle sélectionné (session en priorité, puis state)
+        $role = null;
+        if ($request->hasSession()) {
+            $role = $request->session()->pull('oauth_selected_role');
+        }
+        if (!$role && $request->has('state')) {
             try {
                 $decoded = json_decode(base64_decode($request->input('state')), true);
-                if (isset($decoded['role']) && in_array($decoded['role'], ['traveler', 'host', 'auto', 'mixte'], true)) {
-                    $role = $decoded['role'];
+                if (isset($decoded['role']) && in_array($decoded['role'], ['traveler', 'voyageur', 'host', 'immo', 'auto', 'mixte'], true)) {
+                    $role = in_array($decoded['role'], ['host', 'immo'], true) ? 'host' : ($decoded['role'] === 'voyageur' ? 'traveler' : $decoded['role']);
                 }
             } catch (\Exception $e) {
                 Log::warning("Erreur décodage state OAuth [{$provider}]: " . $e->getMessage());
             }
+        }
+        if (!$role) {
+            $role = 'traveler';
         }
 
         try {

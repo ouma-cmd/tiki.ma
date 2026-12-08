@@ -32,6 +32,7 @@ const IS_REAL_BACKEND = Boolean(BASE_URL);
 export const apiClient = axios.create({
   baseURL: BASE_URL || '/api',
   timeout: 30000,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -89,21 +90,12 @@ apiClient.interceptors.request.use(
         }
       }
 
-      // 3. Fallback Sanctum token selon le rôle si aucun token en local
-      if (!token) {
-        let userRole = config.headers['X-User-Role'] || 'host';
-        if (userRole === 'user' || userRole === 'traveler') {
-          token = '65|nOEVWhBBRWFysp8h1Z51hH0a87ZgUuP9e4QoG04G64f0b094';
-        } else if (userRole === 'admin' || (config.url && config.url.includes('/admin'))) {
-          token = '178|U3ySGBQdkaL4g92T6NROgJD451bt0vMB66sSTMj4783e1700';
-        } else {
-          token = '66|nA2U3b09deHiXvXWz2qR92xOcmx7q7rXbE4qQeB8d7f0b094';
-        }
-      }
-
       if (token && typeof token === 'string') {
         const cleanToken = token.replace(/^Bearer\s+/i, '').trim();
-        config.headers.Authorization = `Bearer ${cleanToken}`;
+        // Ne pas envoyer un faux token Sanctum (ex: session cookie SPA ou mock) dans Authorization
+        if (cleanToken && cleanToken !== 'sanctum_cookie_session' && !cleanToken.startsWith('mock_')) {
+          config.headers.Authorization = `Bearer ${cleanToken}`;
+        }
       }
     } catch (e) {
       // Ignorer l'erreur de lecture localStorage
@@ -1283,6 +1275,10 @@ export const dashboardApi = {
     return apiClient.post(`/admin/moderation/listings/${id}/approve`);
   },
 
+  async setPendingModerationListing(id) {
+    return apiClient.post(`/admin/moderation/listings/${id}/pending`);
+  },
+
   async rejectModerationListing(id, reason) {
     return apiClient.post(`/admin/moderation/listings/${id}/reject`, { reason });
   },
@@ -2211,8 +2207,10 @@ export const authApi = {
    * Connexion utilisateur / hôte (100% MySQL via Laravel)
    * POST /api/login
    */
-  async login(email, password) {
-    const res = await apiClient.post('/login', { email, password });
+  async login(email, password, role = null) {
+    const payload = { email, password };
+    if (role) payload.role = role;
+    const res = await apiClient.post('/login', payload);
     const token = res?.token || res?.data?.token;
     if (token) {
       localStorage.setItem('token', token);

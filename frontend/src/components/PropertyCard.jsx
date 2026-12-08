@@ -2,6 +2,7 @@ import React from 'react';
 import { PROPERTY_TYPE_COLORS, fmt } from '../data/constants';
 import { Icon } from './Icons';
 import { useFavorites } from '../store';
+import { formatPropertyImageUrl } from '../utils/imageHelper';
 
 export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -20,7 +21,11 @@ export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
     ? Number(property.reviews_avg_rating).toFixed(1).replace('.', ',')
     : (property.rating ? String(property.rating).replace('.', ',') : 'Nouveau');
   const reviewCount = property.reviews_count ?? property.reviewsCount ?? 0;
-  const imageSrc = property.image || (Array.isArray(property.images) && property.images.length > 0 ? property.images[0] : null);
+  const rawImageSrc =
+    property.image ||
+    (Array.isArray(property.images) && property.images.length > 0 ? property.images[0] : null) ||
+    (Array.isArray(property.gallery) && property.gallery.length > 0 ? property.gallery[0] : null);
+  const imageSrc = formatPropertyImageUrl(rawImageSrc);
 
   return (
     <div className="cd" onClick={onClick}>
@@ -58,8 +63,11 @@ export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
         {property.type || 'Logement'} · {property.city || 'Maroc'}
       </b>
       <p>{title}</p>
-      <p>
-        {fmt(price)} MAD / nuit · ★ {ratingDisplay} {reviewCount > 0 ? `(${reviewCount})` : ''}
+      <p style={{ color: '#111827' }}>
+        <strong style={{ color: '#000000', fontWeight: 700 }}>{fmt(price)} MAD</strong>{' '}
+        <span style={{ color: '#4B5563' }}>/ nuit</span>{' '}
+        <span style={{ color: '#111827', fontWeight: 600 }}>· ★ {ratingDisplay}</span>{' '}
+        {reviewCount > 0 ? <span style={{ color: '#6B7280' }}>({reviewCount})</span> : ''}
       </p>
     </div>
   );

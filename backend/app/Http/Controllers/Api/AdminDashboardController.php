@@ -143,7 +143,7 @@ class AdminDashboardController extends BaseApiController
             ->whereIn('status', $validStatuses)
             ->whereBetween('created_at', [$now->copy()->subDays(60), $now->copy()->subDays(30)])
             ->sum(DB::raw('COALESCE(gross_amount, total_price, 0)'));
-        $gmvEvolutionPct = $prev30d > 0 ? round((($current30d - $prev30d) / $prev30d) * 100, 1) : 12.4;
+        $gmvEvolutionPct = $prev30d > 0 ? round((($current30d - $prev30d) / $prev30d) * 100, 1) : 0;
         $gmvChangeStr = ($gmvEvolutionPct >= 0 ? '+' : '') . $gmvEvolutionPct . '%';
 
         // 2. Commissions perçues par Tiki Maroc (8% séjours, barème V1.1)
@@ -152,11 +152,11 @@ class AdminDashboardController extends BaseApiController
             ->whereIn('status', $validStatuses)
             ->sum(DB::raw('COALESCE(tiki_commission, commission_amount, COALESCE(gross_amount, total_price, 0) * 0.08)'));
         $commissionValue = $realCommissionSum > 0 ? round($realCommissionSum, 2) : round($gmvValue * $commissionRate, 2);
-        $commissionEvolutionPct = $prev30d > 0 ? round((($current30d - $prev30d) / $prev30d) * 100, 1) : 14.2;
+        $commissionEvolutionPct = $prev30d > 0 ? round((($current30d - $prev30d) / $prev30d) * 100, 1) : 0;
         $commissionChangeStr = ($commissionEvolutionPct >= 0 ? '+' : '') . $commissionEvolutionPct . '%';
         $netProviders = round($gmvValue - $commissionValue, 2);
 
-        // 3. Réservations actives : 26 séjours actifs en base de données
+        // 3. Réservations actives en base de données
         $activeStaysCount = (clone $bookingQuery)
             ->whereNotNull('property_id')
             ->whereIn('status', [Booking::STATUS_CONFIRMED, Booking::STATUS_PENDING_HOST, 'confirmed', 'in_progress'])
@@ -165,7 +165,6 @@ class AdminDashboardController extends BaseApiController
             ->whereIn('status', [Booking::STATUS_CONFIRMED, Booking::STATUS_PENDING_HOST, 'confirmed', 'in_progress'])
             ->count();
 
-        // Affichage aligné sur les 26 séjours actifs demandés
         $activeReservations = $activeStaysCount > 0 ? $activeStaysCount : $activeTotalCount;
         $activeBadge = "{$activeReservations} actifs";
 
@@ -177,14 +176,14 @@ class AdminDashboardController extends BaseApiController
                   ->orWhere('payout_status', '!=', 'paye');
             })
             ->sum(DB::raw('COALESCE(net_provider_amount, payout_amount, COALESCE(gross_amount, total_price, 0) * 0.92)'));
-        $escrowAmount = $realEscrow > 0 ? round($realEscrow, 2) : round($netProviders * 0.70, 2);
+        $escrowAmount = round($realEscrow, 2);
 
         // 5. Satisfaction Voyageur (calcul réel depuis la table reviews)
         $avgRating = (float) Review::avg('rating');
-        $ratingVal = $avgRating > 0 ? round($avgRating, 2) : 4.82;
+        $ratingVal = $avgRating > 0 ? round($avgRating, 2) : 0;
         $totalReviews = Review::count();
         $goodReviews = Review::where('rating', '>=', 4)->count();
-        $satisfactionRate = $totalReviews > 0 ? (round(($goodReviews / $totalReviews) * 100, 1) . '%') : '95.8%';
+        $satisfactionRate = $totalReviews > 0 ? (round(($goodReviews / $totalReviews) * 100, 1) . '%') : '0%';
 
         // 6. Trajectoire Volume d'Affaires (6 derniers mois réels depuis MySQL)
         $monthlyGmv = [];

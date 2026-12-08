@@ -131,3 +131,30 @@ export function getCarMainImage(car) {
 
   return DEFAULT_CAR_FALLBACK;
 }
+
+/**
+ * Normalise l'URL d'une image de logement (résout /storage/... vers le backend Laravel,
+ * préserve les Data URLs et URLs externes, sans jamais écraser une photo valide).
+ */
+export function formatPropertyImageUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
+
+  if (trimmed.startsWith('data:image/')) return trimmed;
+
+  if (trimmed.includes('/storage/')) {
+    const storagePath = trimmed.substring(trimmed.indexOf('/storage/'));
+    return `${getBackendOrigin()}${storagePath}`;
+  }
+
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('/')) {
+    return `${getBackendOrigin()}${trimmed}`;
+  }
+
+  return `${getBackendOrigin()}/storage/${trimmed}`;
+}

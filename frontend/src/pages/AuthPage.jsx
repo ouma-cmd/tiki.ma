@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useAuth, useToast, DEMO_ACCOUNTS } from "../store";
 import { authApi, getSocialAuthRedirectUrl } from "../services";
+import { BrandLogo } from "../components/BrandLogo";
+import { GoogleButton } from "../components/GoogleButton";
 
 export const AuthPage = ({
   initialMode = "signup",
@@ -40,14 +42,18 @@ export const AuthPage = ({
     (searchParams.get("hideSeg") === "true" || urlRole === "host") &&
     mode === "login";
 
-  // Sync mode and role with URL / prop changes
+  const errorParam = searchParams.get("error");
+  const msgParam = searchParams.get("message");
+
+  // Afficher les éventuelles erreurs OAuth retournées dans l'URL
   useEffect(() => {
-    const errorParam = searchParams.get("error");
-    const msgParam = searchParams.get("message");
     if (msgParam || errorParam) {
       showToast(msgParam || "Erreur ou annulation lors de la connexion externe.");
     }
+  }, [errorParam, msgParam, showToast]);
 
+  // Sync mode and role ONLY when URL or route props change
+  useEffect(() => {
     const currentMode =
       urlMode ||
       (typeof initialMode === "object" ? initialMode.mode : initialMode) ||
@@ -60,7 +66,7 @@ export const AuthPage = ({
     } else {
       setSegActive(0);
     }
-  }, [urlMode, urlRole, initialMode, initialRole, searchParams, showToast]);
+  }, [urlMode, urlRole, initialMode, initialRole]);
 
   const s = mode === "signup";
 
@@ -106,7 +112,7 @@ export const AuthPage = ({
         return;
       }
 
-      const roleSelected = segActive === 1 ? "host" : "traveler";
+      const roleSelected = segActive === 1 ? "immo" : "voyageur";
 
       try {
         const apiResponse = await authApi.register({
@@ -170,8 +176,9 @@ export const AuthPage = ({
     // ==========================================
     // 2. Mode Connexion (Login) : 100% MySQL (Stricte)
     // ==========================================
+    const roleSelected = segActive === 1 ? "immo" : "voyageur";
     try {
-      const res = await authApi.login(normalizedEmail, cleanPassword);
+      const res = await authApi.login(normalizedEmail, cleanPassword, roleSelected);
 
       if (res && (res.token || res.user || res.success)) {
         const token = res.token || res.data?.token;
@@ -237,9 +244,9 @@ export const AuthPage = ({
   };
 
   const handleSocialLogin = async (provider) => {
-    // Rôle choisi à l'écran : 0 = "Je voyage" -> "traveler", 1 = "Je loue mon bien" -> "host"
-    const selectedRole = segActive === 1 ? "host" : "traveler";
-    const roleLabel = selectedRole === "host" ? "Je loue mon bien" : "Je voyage";
+    // Rôle choisi à l'écran : 0 = "Je voyage" -> "voyageur", 1 = "Je loue mon bien" -> "immo"
+    const selectedRole = segActive === 1 ? "immo" : "voyageur";
+    const roleLabel = selectedRole === "immo" ? "Je loue mon bien" : "Je voyage";
     const providerKey = String(provider).toLowerCase();
 
     showToast(`Connexion via ${provider} (${roleLabel})...`);
@@ -348,11 +355,7 @@ export const AuthPage = ({
         {/* Left column */}
         <div>
           <div className="lw">
-            <img
-              src="/logo.webp"
-              alt="tiki.ma"
-              style={{ height: "44px", width: "auto" }}
-            />
+            <BrandLogo variant="light" showTagline size="md" />
           </div>
 
           <ul>
@@ -413,13 +416,14 @@ export const AuthPage = ({
             </div>
           )}
 
-          <button
-            type="button"
-            className="sa"
-            onClick={() => handleSocialLogin("Google")}
-          >
-            Continuer avec Google
-          </button>
+          <GoogleButton
+            role={segActive === 1 ? "immo" : "voyageur"}
+            onBeforeRedirect={() =>
+              showToast(
+                `Redirection vers Google (${segActive === 1 ? "Je loue mon bien" : "Je voyage"})...`,
+              )
+            }
+          />
           <button
             type="button"
             className="sa"

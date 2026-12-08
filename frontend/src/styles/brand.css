@@ -1,0 +1,129 @@
+/**
+ * ==========================================================================
+ * Tiki.ma — Brand Design System (Charte Graphique Officielle)
+ * "Un clic. Une destination."
+ * ==========================================================================
+ */
+
+/* Boutons officiels */
+.tiki-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  background: var(--tiki-gradient-primary, linear-gradient(135deg, #0A6BFF 0%, #0052CC 100%));
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 14px;
+  border: 1.5px solid transparent;
+  box-shadow: 0 6px 18px rgba(10, 107, 255, 0.22);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.tiki-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(0, 82, 204, 0.28);
+  filter: brightness(1.03);
+}
+
+.tiki-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: var(--tiki-action, #0052CC);
+  font-weight: 600;
+  font-size: 14px;
+  border: 1.5px solid var(--tiki-primary, #0A6BFF);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.tiki-btn-secondary:hover {
+  background: var(--tiki-bg-ultra-light, #F5F9FF);
+}
+
+.tiki-btn-tertiary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  background: var(--tiki-light, #E6F0FF);
+  color: var(--tiki-deep, #0B2D6B);
+  font-weight: 600;
+  font-size: 14px;
+  border: 1.5px solid transparent;
+  transition: background-color 0.16s ease;
+}
+
+.tiki-btn-tertiary:hover {
+  background: var(--tiki-surface-soft, #DCE9FF);
+}
+
+/* Champs de saisie */
+.tiki-input {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--tiki-surface-soft, #DCE9FF);
+  background: var(--tiki-bg-ultra-light, #F5F9FF);
+  color: var(--tiki-deep, #0B2D6B);
+  font-size: 14px;
+  font-weight: 500;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.tiki-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: var(--tiki-primary, #0A6BFF);
+  box-shadow: 0 0 0 3px rgba(10, 107, 255, 0.14);
+}
+
+.tiki-input.is-error {
+  border-color: #DC2626;
+  background: #FEF2F2;
+  color: #991B1B;
+}
+
+/* Badges catégories Immobilier / Automobile */
+.tiki-badge-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: var(--tiki-light, #E6F0FF);
+  color: var(--tiki-deep, #0B2D6B);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Cartes officielles */
+.tiki-card {
+  background: #ffffff;
+  border: 1px solid var(--tiki-surface-soft, #DCE9FF);
+  border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(11, 45, 107, 0.06);
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.tiki-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(10, 107, 255, 0.12);
+}
+
+/* Motif de fond inspiré des courbes de l'oiseau */
+.tiki-wave-bg {
+  background-color: var(--tiki-bg-ultra-light, #F5F9FF);
+  background-image:
+    radial-gradient(ellipse 80% 55% at 100% 100%, rgba(169, 200, 255, 0.42) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 50% at 0% 0%, rgba(230, 240, 255, 0.85) 0%, transparent 70%);
+}

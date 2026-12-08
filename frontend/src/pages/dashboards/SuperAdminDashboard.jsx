@@ -118,20 +118,21 @@ export const SuperAdminDashboard = () => {
   };
 
   const displayedKpis = {
-    gmv: kpis.gmv || regionalData[scope]?.gmv || '384 734',
-    gmv_change: kpis.gmv_change || regionalData[scope]?.gmv_change || '+12.4%',
-    commission_8pct: kpis.commission_8pct || regionalData[scope]?.commission_8pct || '30 779',
-    commission_change: kpis.commission_change || regionalData[scope]?.commission_change || '+14.2%',
-    bookings_count: kpis.bookings_count ?? regionalData[scope]?.bookings_count ?? 26,
-    bookings_badge: kpis.bookings_badge || (kpis.bookings_count ? `${kpis.bookings_count} actifs` : regionalData[scope]?.bookings_badge || '26 actifs'),
-    escrow_amount: kpis.escrow_amount || regionalData[scope]?.escrow_amount || '265 217',
+    gmv: kpis.gmv ?? '0',
+    gmv_change: kpis.gmv_change ?? '0%',
+    commission_8pct: kpis.commission_8pct ?? '0',
+    commission_change: kpis.commission_change ?? '0%',
+    bookings_count: kpis.bookings_count ?? 0,
+    bookings_badge: kpis.bookings_badge || `${kpis.bookings_count ?? 0} actifs`,
+    escrow_amount: kpis.escrow_amount ?? '0',
     escrow_badge: kpis.escrow_badge || 'Séquestre CMI',
-    satisfaction: kpis.satisfaction || regionalData[scope]?.satisfaction || '4.82 / 5',
-    satisfaction_rate: kpis.satisfaction_rate || regionalData[scope]?.satisfaction_rate || '95.8%',
+    satisfaction: kpis.satisfaction ?? '0 / 5',
+    satisfaction_rate: kpis.satisfaction_rate ?? '0%',
   };
 
   // Modération Annonces (chargées dynamiquement depuis MySQL via /api/admin/dashboard)
   const [listings, setListings] = useState([]);
+  const [moderatingListingId, setModeratingListingId] = useState(null);
 
   // Dossiers KYC / KYB (chargés depuis MySQL via /api/admin/dashboard)
   const [kycRequests, setKycRequests] = useState([]);
@@ -601,14 +602,26 @@ export const SuperAdminDashboard = () => {
   };
 
   const handleApproveListing = async (id, title) => {
+    if (moderatingListingId === id) return;
+    setModeratingListingId(id);
     try {
       await dashboardApi.approveModerationListing(id);
-      showToast(`Annonce "${title}" validée et publiée avec succès sur Tiki.ma !`);
+      showToast(`Annonce "${title}" validée et publiée en ligne avec succès sur Tiki.ma !`);
       if (selectedListingForPreview && selectedListingForPreview.id === id) {
-        setSelectedListingForPreview((prev) => ({ ...prev, status: 'approved', statut: 'en_ligne' }));
+        setSelectedListingForPreview((prev) => ({
+          ...prev,
+          status: 'approved',
+          statut: 'en_ligne',
+          status_label: 'En ligne',
+          statut_label: 'En ligne',
+        }));
       }
       setListings((prev) =>
-        prev.map((l) => (l.id === id ? { ...l, status: 'approved', statut: 'en_ligne' } : l))
+        prev.map((l) =>
+          l.id === id
+            ? { ...l, status: 'approved', statut: 'en_ligne', status_label: 'En ligne', statut_label: 'En ligne' }
+            : l
+        )
       );
       await fetchDashboardData();
     } catch (e) {
@@ -616,6 +629,39 @@ export const SuperAdminDashboard = () => {
       const statusCode = e.response?.status ? ` [HTTP ${e.response.status}]` : '';
       showToast(`Échec de la validation de l'annonce : ${errMsg}${statusCode}`, 'error');
       console.error('Erreur approbation annonce:', e);
+    } finally {
+      setModeratingListingId(null);
+    }
+  };
+
+  const handleSetPendingListing = async (id, title) => {
+    if (moderatingListingId === id) return;
+    setModeratingListingId(id);
+    try {
+      await dashboardApi.setPendingModerationListing(id);
+      showToast(`Annonce "${title}" placée en attente de validation.`);
+      if (selectedListingForPreview && selectedListingForPreview.id === id) {
+        setSelectedListingForPreview((prev) => ({
+          ...prev,
+          status: 'pending',
+          statut: 'en_attente',
+          status_label: 'En attente',
+          statut_label: 'En attente',
+        }));
+      }
+      setListings((prev) =>
+        prev.map((l) =>
+          l.id === id
+            ? { ...l, status: 'pending', statut: 'en_attente', status_label: 'En attente', statut_label: 'En attente' }
+            : l
+        )
+      );
+      await fetchDashboardData();
+    } catch (e) {
+      const errMsg = e.response?.data?.message || e.message || 'Erreur lors de la mise en attente';
+      showToast(`Échec : ${errMsg}`, 'error');
+    } finally {
+      setModeratingListingId(null);
     }
   };
 
@@ -1086,12 +1132,12 @@ export const SuperAdminDashboard = () => {
               borderRadius: '9999px',
               fontSize: '0.82rem',
               fontWeight: listingsFilter === 'all' ? 700 : 600,
-              background: listingsFilter === 'all' ? '#1451f1' : '#ffffff',
+              background: listingsFilter === 'all' ? '#111827' : '#ffffff',
               color: listingsFilter === 'all' ? '#ffffff' : '#334155',
-              border: listingsFilter === 'all' ? '1px solid #1451f1' : '1px solid #cbd5e1',
+              border: listingsFilter === 'all' ? '1px solid #2563eb' : '1px solid #cbd5e1',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
-              boxShadow: listingsFilter === 'all' ? '0 2px 8px rgba(20, 81, 241, 0.25)' : 'none',
+              boxShadow: listingsFilter === 'all' ? '0 2px 8px rgba(37, 99, 235, 0.25)' : 'none',
             }}
           >
             Toutes ({listings.length})
@@ -1105,12 +1151,12 @@ export const SuperAdminDashboard = () => {
               borderRadius: '9999px',
               fontSize: '0.82rem',
               fontWeight: listingsFilter === 'pending' ? 700 : 600,
-              background: listingsFilter === 'pending' ? '#1451f1' : '#ffffff',
+              background: listingsFilter === 'pending' ? '#111827' : '#ffffff',
               color: listingsFilter === 'pending' ? '#ffffff' : '#334155',
-              border: listingsFilter === 'pending' ? '1px solid #1451f1' : '1px solid #cbd5e1',
+              border: listingsFilter === 'pending' ? '1px solid #2563eb' : '1px solid #cbd5e1',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
-              boxShadow: listingsFilter === 'pending' ? '0 2px 8px rgba(20, 81, 241, 0.25)' : 'none',
+              boxShadow: listingsFilter === 'pending' ? '0 2px 8px rgba(37, 99, 235, 0.25)' : 'none',
             }}
           >
             En attente ({pendingListings.length})
@@ -1124,12 +1170,12 @@ export const SuperAdminDashboard = () => {
               borderRadius: '9999px',
               fontSize: '0.82rem',
               fontWeight: listingsFilter === 'approved' ? 700 : 600,
-              background: listingsFilter === 'approved' ? '#1451f1' : '#ffffff',
+              background: listingsFilter === 'approved' ? '#111827' : '#ffffff',
               color: listingsFilter === 'approved' ? '#ffffff' : '#334155',
-              border: listingsFilter === 'approved' ? '1px solid #1451f1' : '1px solid #cbd5e1',
+              border: listingsFilter === 'approved' ? '1px solid #2563eb' : '1px solid #cbd5e1',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
-              boxShadow: listingsFilter === 'approved' ? '0 2px 8px rgba(20, 81, 241, 0.25)' : 'none',
+              boxShadow: listingsFilter === 'approved' ? '0 2px 8px rgba(37, 99, 235, 0.25)' : 'none',
             }}
           >
             En ligne ({approvedListings.length})
@@ -1181,6 +1227,9 @@ export const SuperAdminDashboard = () => {
               </th>
               <th style={{ width: '9%', minWidth: '115px', padding: '12px 14px', fontSize: '0.74rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'left', whiteSpace: 'nowrap' }}>
                 DÉCISION MODÉRATEUR
+              </th>
+              <th style={{ width: '16%', minWidth: '240px', padding: '12px 14px', fontSize: '0.74rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                ACTION
               </th>
             </tr>
           </thead>
@@ -1269,9 +1318,9 @@ export const SuperAdminDashboard = () => {
                         boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                       }}
                       onMouseEnter={(e) => {
-                        e.currentTarget.style.background = '#eff6ff';
-                        e.currentTarget.style.borderColor = '#93c5fd';
-                        e.currentTarget.style.color = '#1d4ed8';
+                        e.currentTarget.style.background = '#f3f4f6';
+                        e.currentTarget.style.borderColor = '#9ca3af';
+                        e.currentTarget.style.color = '#000000';
                       }}
                       onMouseLeave={(e) => {
                         e.currentTarget.style.background = '#f8fafc';
@@ -1357,124 +1406,115 @@ export const SuperAdminDashboard = () => {
 
                   {/* DÉCISION MODÉRATEUR */}
                   <td style={{ padding: '12px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                    {l.status === 'pending' ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenManageModal(l)}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '5px 12px',
-                              borderRadius: '10px',
-                              background: '#ffffff',
-                              border: '1px solid #cbd5e1',
-                              color: '#0a2540',
-                              fontSize: '0.78rem',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                              boxShadow: '0 1px 2px rgba(15, 23, 42, 0.03)',
-                            }}
-                            title="Voir l'annonce"
-                          >
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#475569" strokeWidth="2">
-                              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                              <circle cx="12" cy="12" r="3" />
-                            </svg>
-                            <span>Voir</span>
-                          </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenManageModal(l)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        padding: '6px 14px',
+                        borderRadius: '10px',
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        color: '#0a2540',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease',
+                        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                      }}
+                      title="Inspecter et gérer l'annonce"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#475569" strokeWidth="2">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                      <span>Voir / Gérer</span>
+                    </button>
+                  </td>
 
+                  {/* ACTION (3 boutons : Valider, En attente, Rejeter) */}
+                  <td style={{ padding: '12px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                    {(() => {
+                      const isApproved = l.status === 'approved' || l.statut === 'en_ligne';
+                      const isPending = l.status === 'pending' || l.statut === 'en_attente';
+                      const isRejected = l.status === 'rejected' || l.statut === 'rejetee';
+                      const isBusy = moderatingListingId === l.id;
+                      return (
+                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
                           <button
                             type="button"
+                            disabled={isApproved || isBusy}
                             onClick={() => handleApproveListing(l.id, l.title)}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '5px',
-                              padding: '5px 14px',
-                              borderRadius: '10px',
-                              background: '#ecfdf5',
-                              border: '1px solid #a7f3d0',
-                              color: '#059669',
-                              fontSize: '0.78rem',
+                              gap: '4px',
+                              padding: '5px 10px',
+                              borderRadius: '8px',
+                              background: isApproved ? '#059669' : '#ecfdf5',
+                              border: '1px solid #10b981',
+                              color: isApproved ? '#ffffff' : '#059669',
+                              fontSize: '0.75rem',
                               fontWeight: 700,
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                              boxShadow: '0 1px 2px rgba(5, 150, 105, 0.06)',
+                              cursor: isApproved || isBusy ? 'default' : 'pointer',
+                              opacity: isBusy ? 0.65 : 1,
                             }}
-                            title="Valider et publier"
+                            title={isApproved ? 'Annonce déjà validée et en ligne' : 'Valider et publier en ligne'}
                           >
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.5">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                            <span>Valider</span>
+                            <span>{isBusy ? 'En cours...' : (isApproved ? '✓ Validée' : 'Valider')}</span>
                           </button>
-                        </div>
 
-                        <div style={{ display: 'flex' }}>
                           <button
                             type="button"
+                            disabled={isPending || isBusy}
+                            onClick={() => handleSetPendingListing(l.id, l.title)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '5px 10px',
+                              borderRadius: '8px',
+                              background: isPending ? '#d97706' : '#fffbeb',
+                              border: '1px solid #f59e0b',
+                              color: isPending ? '#ffffff' : '#b45309',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              cursor: isPending || isBusy ? 'default' : 'pointer',
+                              opacity: isBusy ? 0.65 : 1,
+                            }}
+                            title={isPending ? 'Déjà en attente de validation' : 'Mettre en attente de validation'}
+                          >
+                            <span>En attente</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isRejected || isBusy}
                             onClick={() => handleOpenRejectModal(l)}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '5px',
-                              padding: '5px 14px',
-                              borderRadius: '10px',
-                              background: '#fef2f2',
-                              border: '1px solid #fecaca',
-                              color: '#ef4444',
-                              fontSize: '0.78rem',
+                              gap: '4px',
+                              padding: '5px 10px',
+                              borderRadius: '8px',
+                              background: isRejected ? '#dc2626' : '#fef2f2',
+                              border: '1px solid #ef4444',
+                              color: isRejected ? '#ffffff' : '#dc2626',
+                              fontSize: '0.75rem',
                               fontWeight: 700,
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                              boxShadow: '0 1px 2px rgba(239, 68, 68, 0.06)',
+                              cursor: isRejected || isBusy ? 'default' : 'pointer',
+                              opacity: isBusy ? 0.65 : 1,
                             }}
-                            title="Refuser l'annonce"
+                            title={isRejected ? 'Annonce déjà rejetée' : "Rejeter l'annonce avec motif"}
                           >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5">
-                              <line x1="18" y1="6" x2="6" y2="18" />
-                              <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
-                            <span>Refuser</span>
+                            <span>{isRejected ? '✕ Rejetée' : 'Rejeter'}</span>
                           </button>
                         </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenManageModal(l)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          padding: '6px 16px',
-                          borderRadius: '10px',
-                          background: '#ffffff',
-                          border: '1px solid #cbd5e1',
-                          color: '#0a2540',
-                          fontSize: '0.82rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = '#f8fafc';
-                          e.currentTarget.style.borderColor = '#94a3b8';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = '#ffffff';
-                          e.currentTarget.style.borderColor = '#cbd5e1';
-                        }}
-                        title="Inspecter et gérer l'annonce"
-                      >
-                        <span>Voir / Gérer</span>
-                      </button>
-                    )}
+                      );
+                    })()}
                   </td>
                 </tr>
               );
@@ -1717,7 +1757,7 @@ export const SuperAdminDashboard = () => {
                     <div className="admin-kpi-card">
                       <div className="admin-kpi-card-top">
                         <span className="admin-kpi-icon">
-                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1451f1" strokeWidth="2">
+                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2">
                             <rect x="2" y="4" width="20" height="16" rx="2" />
                             <line x1="12" y1="8" x2="12" y2="16" />
                             <line x1="8" y1="12" x2="16" y2="12" />
@@ -1739,7 +1779,7 @@ export const SuperAdminDashboard = () => {
                         </span>
                         <span className="admin-kpi-badge up">{displayedKpis.commission_change}</span>
                       </div>
-                      <div className="admin-kpi-num" style={{ color: '#1451f1' }}>{displayedKpis.commission_8pct} <small style={{ fontSize: '0.75rem' }}>MAD</small></div>
+                      <div className="admin-kpi-num" style={{ color: '#111827' }}>{displayedKpis.commission_8pct} <small style={{ fontSize: '0.75rem' }}>MAD</small></div>
                       <div className="admin-kpi-lbl">Commissions Tiki Maroc</div>
                     </div>
 
@@ -1803,7 +1843,7 @@ export const SuperAdminDashboard = () => {
                         {monthlyGmv && monthlyGmv.length > 0 ? (
                           monthlyGmv.map((m, idx) => (
                             <div className="barchart-col" key={m.key || idx}>
-                              <span className="barchart-top-val" style={{ fontSize: '0.68rem', color: m.active ? '#1451f1' : undefined, fontWeight: m.active ? 700 : 500 }}>
+                              <span className="barchart-top-val" style={{ fontSize: '0.68rem', color: m.active ? '#111827' : undefined, fontWeight: m.active ? 700 : 500 }}>
                                 {m.val}
                               </span>
                               <div className="barchart-bar-track">
@@ -1811,13 +1851,13 @@ export const SuperAdminDashboard = () => {
                                   className="barchart-bar-pill tall"
                                   style={{
                                     height: `${Math.max(14, m.height || 20)}px`,
-                                    background: m.active ? '#1451f1' : '#93c5fd',
+                                    background: m.active ? '#111827' : '#9ca3af',
                                     transition: 'height 0.4s ease',
                                   }}
                                   title={`${m.month} : ${m.val}`}
                                 ></div>
                               </div>
-                              <span className="barchart-month-lbl" style={{ fontWeight: m.active ? 700 : 500, color: m.active ? '#1451f1' : '#64748b' }}>
+                              <span className="barchart-month-lbl" style={{ fontWeight: m.active ? 700 : 500, color: m.active ? '#111827' : '#64748b' }}>
                                 {m.month}
                               </span>
                             </div>
@@ -1860,7 +1900,7 @@ export const SuperAdminDashboard = () => {
                                 className="city-progress-bar-fill"
                                 style={{
                                   width: `${Math.min(100, Math.max(2, ms.pct))}%`,
-                                  background: ms.color || '#1451f1',
+                                  background: ms.color || '#111827',
                                   transition: 'width 0.4s ease',
                                 }}
                               ></div>
@@ -2141,7 +2181,7 @@ export const SuperAdminDashboard = () => {
                                           style={{
                                             fontSize: '0.75rem',
                                             background: '#eff6ff',
-                                            color: '#1e40af',
+                                            color: '#111827',
                                             border: '1px solid #bfdbfe',
                                             padding: '2px 8px',
                                             borderRadius: '4px',
@@ -2237,7 +2277,7 @@ export const SuperAdminDashboard = () => {
                                       style={{
                                         border: '1px solid #bfdbfe',
                                         background: '#eff6ff',
-                                        color: '#1d4ed8',
+                                        color: '#000000',
                                         fontWeight: 700,
                                         borderRadius: '8px',
                                         padding: '6px 14px',
@@ -2276,9 +2316,9 @@ export const SuperAdminDashboard = () => {
                                         boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                                       }}
                                       onMouseEnter={(e) => {
-                                        e.currentTarget.style.background = '#eff6ff';
-                                        e.currentTarget.style.borderColor = '#93c5fd';
-                                        e.currentTarget.style.color = '#1d4ed8';
+                                        e.currentTarget.style.background = '#f3f4f6';
+                                        e.currentTarget.style.borderColor = '#9ca3af';
+                                        e.currentTarget.style.color = '#000000';
                                       }}
                                       onMouseLeave={(e) => {
                                         e.currentTarget.style.background = '#f8fafc';
@@ -2629,9 +2669,9 @@ export const SuperAdminDashboard = () => {
                                           boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                                         }}
                                         onMouseEnter={(e) => {
-                                          e.currentTarget.style.background = '#eff6ff';
-                                          e.currentTarget.style.borderColor = '#93c5fd';
-                                          e.currentTarget.style.color = '#1d4ed8';
+                                          e.currentTarget.style.background = '#f3f4f6';
+                                          e.currentTarget.style.borderColor = '#9ca3af';
+                                          e.currentTarget.style.color = '#000000';
                                         }}
                                         onMouseLeave={(e) => {
                                           e.currentTarget.style.background = '#f8fafc';
@@ -3018,7 +3058,7 @@ export const SuperAdminDashboard = () => {
                         className="btn-admin-sm primary"
                         onClick={handleSaveRbacMatrix}
                         style={{
-                          background: '#1451f1',
+                          background: '#2563eb',
                           color: '#ffffff',
                           border: 'none',
                           borderRadius: '8px',
@@ -3026,7 +3066,7 @@ export const SuperAdminDashboard = () => {
                           fontSize: '0.82rem',
                           fontWeight: 700,
                           cursor: 'pointer',
-                          boxShadow: '0 2px 6px rgba(20, 81, 241, 0.25)',
+                          boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)',
                         }}
                       >
                         Sauvegarder la Matrice RBAC
@@ -3090,7 +3130,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.regionalAdmin.users}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, regionalAdmin: { ...rbacMatrix.regionalAdmin, users: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3098,7 +3138,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.regionalAdmin.listings}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, regionalAdmin: { ...rbacMatrix.regionalAdmin, listings: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3106,7 +3146,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.regionalAdmin.contents}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, regionalAdmin: { ...rbacMatrix.regionalAdmin, contents: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3114,7 +3154,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.regionalAdmin.finances}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, regionalAdmin: { ...rbacMatrix.regionalAdmin, finances: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3122,7 +3162,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.regionalAdmin.settings}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, regionalAdmin: { ...rbacMatrix.regionalAdmin, settings: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3130,7 +3170,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.regionalAdmin.critical}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, regionalAdmin: { ...rbacMatrix.regionalAdmin, critical: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3138,7 +3178,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.regionalAdmin.audit}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, regionalAdmin: { ...rbacMatrix.regionalAdmin, audit: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                           </tr>
@@ -3158,7 +3198,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.contentModerator.users}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, contentModerator: { ...rbacMatrix.contentModerator, users: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3166,7 +3206,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.contentModerator.listings}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, contentModerator: { ...rbacMatrix.contentModerator, listings: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3174,7 +3214,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.contentModerator.contents}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, contentModerator: { ...rbacMatrix.contentModerator, contents: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3182,7 +3222,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.contentModerator.finances}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, contentModerator: { ...rbacMatrix.contentModerator, finances: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3190,7 +3230,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.contentModerator.settings}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, contentModerator: { ...rbacMatrix.contentModerator, settings: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3198,7 +3238,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.contentModerator.critical}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, contentModerator: { ...rbacMatrix.contentModerator, critical: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3206,7 +3246,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.contentModerator.audit}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, contentModerator: { ...rbacMatrix.contentModerator, audit: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                           </tr>
@@ -3226,7 +3266,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.disputeManager.users}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, disputeManager: { ...rbacMatrix.disputeManager, users: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3234,7 +3274,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.disputeManager.listings}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, disputeManager: { ...rbacMatrix.disputeManager, listings: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3242,7 +3282,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.disputeManager.contents}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, disputeManager: { ...rbacMatrix.disputeManager, contents: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3250,7 +3290,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.disputeManager.finances}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, disputeManager: { ...rbacMatrix.disputeManager, finances: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3258,7 +3298,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.disputeManager.settings}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, disputeManager: { ...rbacMatrix.disputeManager, settings: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3266,7 +3306,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.disputeManager.critical}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, disputeManager: { ...rbacMatrix.disputeManager, critical: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                             <td style={{ padding: '14px' }}>
@@ -3274,7 +3314,7 @@ export const SuperAdminDashboard = () => {
                                 type="checkbox"
                                 checked={rbacMatrix.disputeManager.audit}
                                 onChange={(e) => setRbacMatrix({ ...rbacMatrix, disputeManager: { ...rbacMatrix.disputeManager, audit: e.target.checked } })}
-                                style={{ accentColor: '#1451f1', width: '16px', height: '16px', cursor: 'pointer' }}
+                                style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: 'pointer' }}
                               />
                             </td>
                           </tr>
@@ -3500,9 +3540,9 @@ export const SuperAdminDashboard = () => {
                               const roleRaw = String(log.role_raw || log.user?.role || log.actorRole || '').toLowerCase();
                               
                               let roleBadge = 'Super-Admin';
-                              let roleBg = '#eef2ff';
+                              let roleBg = '#f3f4f6';
                               let roleColor = '#4338ca';
-                              let roleBorder = '#c7d2fe';
+                              let roleBorder = '#d1d5db';
 
                               if (roleRaw.includes('traveler') || roleRaw.includes('client') || roleRaw.includes('voyageur')) {
                                 roleBadge = 'Voyageur';
@@ -3511,14 +3551,14 @@ export const SuperAdminDashboard = () => {
                                 roleBorder = '#cbd5e1';
                               } else if (roleRaw.includes('host') || roleRaw.includes('immo')) {
                                 roleBadge = 'Hôte Immo';
-                                roleBg = '#eff6ff';
-                                roleColor = '#1e40af';
-                                roleBorder = '#bfdbfe';
+                                roleBg = '#f3f4f6';
+                                roleColor = '#111827';
+                                roleBorder = '#d1d5db';
                               } else if (roleRaw.includes('auto')) {
                                 roleBadge = 'Loueur Auto';
-                                roleBg = '#e0f2fe';
-                                roleColor = '#0369a1';
-                                roleBorder = '#bae6fd';
+                                roleBg = '#f3f4f6';
+                                roleColor = '#000000';
+                                roleBorder = '#d1d5db';
                               } else if (roleRaw.includes('system') || !log.user_id) {
                                 roleBadge = 'Système';
                                 roleBg = '#f8fafc';
@@ -3529,9 +3569,9 @@ export const SuperAdminDashboard = () => {
                               const eventName = log.event || log.action || 'ACTION_SYSTEME';
                               const ev = String(eventName).toUpperCase();
 
-                              let badgeBg = '#eff6ff';
-                              let badgeColor = '#1d4ed8';
-                              let badgeBorder = '#bfdbfe';
+                              let badgeBg = '#f3f4f6';
+                              let badgeColor = '#000000';
+                              let badgeBorder = '#d1d5db';
                               let badgeIcon = (
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
                               );
@@ -3686,7 +3726,7 @@ export const SuperAdminDashboard = () => {
                                           border: 'none',
                                           padding: 0,
                                           fontSize: '0.74rem',
-                                          color: '#1d4ed8',
+                                          color: '#000000',
                                           fontWeight: 700,
                                           cursor: 'pointer',
                                           display: 'inline-flex',
@@ -3816,7 +3856,7 @@ export const SuperAdminDashboard = () => {
                                   className="admin-badge-env"
                                   style={{
                                     background: '#eff6ff',
-                                    color: '#1d4ed8',
+                                    color: '#000000',
                                     border: '1px solid #bfdbfe',
                                     borderRadius: '8px',
                                     padding: '4px 10px',
@@ -4174,7 +4214,7 @@ export const SuperAdminDashboard = () => {
                           padding: '10px 24px',
                           fontSize: '0.88rem',
                           borderRadius: '10px',
-                          background: isSavingSettings ? '#93c5fd' : '#1451f1',
+                          background: isSavingSettings ? '#9ca3af' : '#111827',
                           color: '#ffffff',
                           cursor: isSavingSettings ? 'not-allowed' : 'pointer',
                           display: 'inline-flex',
@@ -4182,7 +4222,7 @@ export const SuperAdminDashboard = () => {
                           gap: '8px',
                           fontWeight: 700,
                           border: 'none',
-                          boxShadow: '0 4px 12px rgba(20, 81, 241, 0.25)',
+                          boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
                         }}
                       >
                         {isSavingSettings ? (
@@ -4380,10 +4420,10 @@ export const SuperAdminDashboard = () => {
                     {/* Fonction 5 : Scellement Cryptographique du Journal d'Audit */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', flexWrap: 'wrap', gap: '12px' }}>
                       <div style={{ maxWidth: '75%' }}>
-                        <strong style={{ fontSize: '0.95rem', color: '#1e40af', display: 'block', fontWeight: 700 }}>
+                        <strong style={{ fontSize: '0.95rem', color: '#111827', display: 'block', fontWeight: 700 }}>
                           Scellement Cryptographique SHA-256 du Journal d'Audit
                         </strong>
-                        <span style={{ fontSize: '0.8rem', color: '#1e3a8a' }}>
+                        <span style={{ fontSize: '0.8rem', color: '#111827' }}>
                           Génération d'un condensat de preuve d'intégrité pour dépôt légal auprès de la CNDP et de Bank Al-Maghrib.
                         </span>
                       </div>
@@ -4770,7 +4810,7 @@ export const SuperAdminDashboard = () => {
                 <button
                   type="submit"
                   style={{
-                    background: '#1451f1',
+                    background: '#2563eb',
                     color: '#ffffff',
                     border: 'none',
                     borderRadius: '12px',
@@ -4778,7 +4818,7 @@ export const SuperAdminDashboard = () => {
                     fontSize: '0.9rem',
                     fontWeight: 700,
                     cursor: 'pointer',
-                    boxShadow: '0 4px 14px rgba(20, 81, 241, 0.3)',
+                    boxShadow: '0 4px 14px rgba(37, 99, 235, 0.3)',
                     marginTop: '6px',
                   }}
                 >
@@ -4854,7 +4894,7 @@ export const SuperAdminDashboard = () => {
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px' }}>
                 <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Statut &amp; Séquestre</span>
-                <strong style={{ fontSize: '0.86rem', color: '#1d4ed8' }}>{selectedBookingForDetails.flux}</strong>
+                <strong style={{ fontSize: '0.86rem', color: '#000000' }}>{selectedBookingForDetails.flux}</strong>
               </div>
             </div>
 
@@ -4930,7 +4970,7 @@ export const SuperAdminDashboard = () => {
                     width: '44px',
                     height: '44px',
                     borderRadius: '12px',
-                    background: '#1451f1',
+                    background: '#2563eb',
                     color: '#ffffff',
                     fontWeight: 800,
                     fontSize: '1.1rem',
@@ -5055,13 +5095,13 @@ export const SuperAdminDashboard = () => {
                     style={{
                       padding: '9px 18px',
                       borderRadius: '10px',
-                      background: '#1451f1',
+                      background: '#2563eb',
                       color: '#ffffff',
                       border: 'none',
                       fontSize: '0.82rem',
                       fontWeight: 700,
                       cursor: 'pointer',
-                      boxShadow: '0 2px 6px rgba(20, 81, 241, 0.25)',
+                      boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)',
                       transition: 'all 0.15s ease',
                     }}
                   >
@@ -5209,12 +5249,12 @@ export const SuperAdminDashboard = () => {
                       width: '44px',
                       height: '44px',
                       borderRadius: '12px',
-                      background: 'rgba(20, 81, 241, 0.25)',
+                      background: 'rgba(37, 99, 235, 0.25)',
                       border: '1px solid rgba(147, 197, 253, 0.3)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#93c5fd',
+                      color: '#9ca3af',
                     }}
                   >
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -5270,7 +5310,7 @@ export const SuperAdminDashboard = () => {
                   </div>
                   <div>
                     <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Volume (GMV)</span>
-                    <strong style={{ fontSize: '0.92rem', color: '#1451f1' }}>{kpis.gmv} MAD</strong>
+                    <strong style={{ fontSize: '0.92rem', color: '#111827' }}>{kpis.gmv} MAD</strong>
                   </div>
                   <div>
                     <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Commissions 8%</span>
@@ -5292,8 +5332,8 @@ export const SuperAdminDashboard = () => {
                     <div
                       onClick={() => setSelectedReportType('finance')}
                       style={{
-                        border: selectedReportType === 'finance' ? '2px solid #1451f1' : '1px solid #e2e8f0',
-                        background: selectedReportType === 'finance' ? '#eff6ff' : '#fff',
+                        border: selectedReportType === 'finance' ? '2px solid #2563eb' : '1px solid #e2e8f0',
+                        background: selectedReportType === 'finance' ? '#f3f4f6' : '#fff',
                         borderRadius: '12px',
                         padding: '12px 14px',
                         cursor: 'pointer',
@@ -5312,8 +5352,8 @@ export const SuperAdminDashboard = () => {
                     <div
                       onClick={() => setSelectedReportType('users')}
                       style={{
-                        border: selectedReportType === 'users' ? '2px solid #1451f1' : '1px solid #e2e8f0',
-                        background: selectedReportType === 'users' ? '#eff6ff' : '#fff',
+                        border: selectedReportType === 'users' ? '2px solid #2563eb' : '1px solid #e2e8f0',
+                        background: selectedReportType === 'users' ? '#f3f4f6' : '#fff',
                         borderRadius: '12px',
                         padding: '12px 14px',
                         cursor: 'pointer',
@@ -5332,8 +5372,8 @@ export const SuperAdminDashboard = () => {
                     <div
                       onClick={() => setSelectedReportType('audit')}
                       style={{
-                        border: selectedReportType === 'audit' ? '2px solid #1451f1' : '1px solid #e2e8f0',
-                        background: selectedReportType === 'audit' ? '#eff6ff' : '#fff',
+                        border: selectedReportType === 'audit' ? '2px solid #2563eb' : '1px solid #e2e8f0',
+                        background: selectedReportType === 'audit' ? '#f3f4f6' : '#fff',
                         borderRadius: '12px',
                         padding: '12px 14px',
                         cursor: 'pointer',
@@ -5352,8 +5392,8 @@ export const SuperAdminDashboard = () => {
                     <div
                       onClick={() => setSelectedReportType('summary')}
                       style={{
-                        border: selectedReportType === 'summary' ? '2px solid #1451f1' : '1px solid #e2e8f0',
-                        background: selectedReportType === 'summary' ? '#eff6ff' : '#fff',
+                        border: selectedReportType === 'summary' ? '2px solid #2563eb' : '1px solid #e2e8f0',
+                        background: selectedReportType === 'summary' ? '#f3f4f6' : '#fff',
                         borderRadius: '12px',
                         padding: '12px 14px',
                         cursor: 'pointer',
@@ -5428,7 +5468,7 @@ export const SuperAdminDashboard = () => {
                       type="button"
                       onClick={handleOpenPdfReport}
                       style={{
-                        background: '#1451f1',
+                        background: '#2563eb',
                         color: '#ffffff',
                         border: 'none',
                         borderRadius: '10px',
@@ -5438,7 +5478,7 @@ export const SuperAdminDashboard = () => {
                         display: 'flex',
                         alignItems: 'center',
                         gap: '8px',
-                        boxShadow: '0 4px 12px rgba(20, 81, 241, 0.3)',
+                        boxShadow: '0 4px 12px rgba(37, 99, 235, 0.3)',
                       }}
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -5508,12 +5548,12 @@ export const SuperAdminDashboard = () => {
                       width: '40px',
                       height: '40px',
                       borderRadius: '10px',
-                      background: 'rgba(20, 81, 241, 0.2)',
+                      background: 'rgba(37, 99, 235, 0.2)',
                       border: '1px solid rgba(147, 197, 253, 0.3)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#93c5fd',
+                      color: '#9ca3af',
                     }}
                   >
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -5526,7 +5566,7 @@ export const SuperAdminDashboard = () => {
                       Inspection & Gestion de l'Annonce &middot; {selectedListingForPreview.id}
                     </h3>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '4px' }}>
-                      <span style={{ fontSize: '0.75rem', background: '#334155', color: '#93c5fd', padding: '2px 8px', borderRadius: '6px', fontWeight: 700 }}>
+                      <span style={{ fontSize: '0.75rem', background: '#334155', color: '#9ca3af', padding: '2px 8px', borderRadius: '6px', fontWeight: 700 }}>
                         {selectedListingForPreview.type}
                       </span>
                       <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
@@ -5627,7 +5667,7 @@ export const SuperAdminDashboard = () => {
 
                   <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '12px' }}>
                     <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Justificatif Déposé</span>
-                    <strong style={{ fontSize: '0.88rem', color: '#1451f1' }}>{selectedListingForPreview.proof || 'Titre foncier'}</strong>
+                    <strong style={{ fontSize: '0.88rem', color: '#111827' }}>{selectedListingForPreview.proof || 'Titre foncier'}</strong>
                     <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>Vérifié conforme</div>
                   </div>
 
@@ -5646,7 +5686,7 @@ export const SuperAdminDashboard = () => {
                           type="button"
                           onClick={handleSavePrice}
                           disabled={isSavingPrice}
-                          style={{ padding: '4px 10px', borderRadius: '6px', background: '#1451f1', color: '#fff', fontSize: '0.75rem', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                          style={{ padding: '4px 10px', borderRadius: '6px', background: '#2563eb', color: '#fff', fontSize: '0.75rem', fontWeight: 700, border: 'none', cursor: 'pointer' }}
                         >
                           {isSavingPrice ? '...' : 'OK'}
                         </button>
@@ -5667,7 +5707,7 @@ export const SuperAdminDashboard = () => {
                             setIsEditingPrice(true);
                             setEditedPriceValue(selectedListingForPreview.price ? String(selectedListingForPreview.price).replace(/[^0-9]/g, '') : '');
                           }}
-                          style={{ background: 'none', border: 'none', color: '#1451f1', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                          style={{ background: 'none', border: 'none', color: '#111827', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
                         >
                           Modifier
                         </button>
@@ -5691,11 +5731,11 @@ export const SuperAdminDashboard = () => {
 
                 {/* Liste de conformité Tiki Guard */}
                 <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '14px 16px', marginBottom: '24px' }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e40af', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#111827', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <span>🛡️</span>
                     <span>Audit Automatisé de Sécurité & Conformité Tiki Guard</span>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '0.78rem', color: '#1e3a8a' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '0.78rem', color: '#111827' }}>
                     <div>✓ Visuels certifiés haute résolution sans filigrane externe</div>
                     <div>✓ Aucune coordonnée personnelle détectée dans la description</div>
                     <div>✓ Justificatif de propriété / Registre conforme aux lois marocaines</div>
@@ -6100,7 +6140,7 @@ export const SuperAdminDashboard = () => {
                       height: '42px',
                       borderRadius: '12px',
                       background: '#eff6ff',
-                      color: '#1d4ed8',
+                      color: '#000000',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -6194,7 +6234,7 @@ export const SuperAdminDashboard = () => {
                         borderRadius: '8px',
                         border: isActive ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
                         background: isActive ? '#ffffff' : '#f8fafc',
-                        color: isActive ? '#1d4ed8' : '#475569',
+                        color: isActive ? '#000000' : '#475569',
                         fontSize: '0.78rem',
                         fontWeight: isActive ? 700 : 500,
                         cursor: 'pointer',
@@ -6922,7 +6962,7 @@ export const SuperAdminDashboard = () => {
                     <span style={{ fontSize: '0.70rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>
                       Payload Brut Consigné (JSON)
                     </span>
-                    <pre style={{ margin: 0, fontSize: '0.75rem', color: '#38bdf8', fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                    <pre style={{ margin: 0, fontSize: '0.75rem', color: '#6b7280', fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                       {selectedLogForModal.raw_details}
                     </pre>
                   </div>

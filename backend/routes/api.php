@@ -361,6 +361,7 @@ Route::middleware(['admin.2fa'])->group(function () {
     Route::get('/admin/moderation/listings', [AdminModerationController::class, 'index']);
     Route::get('/admin/moderation/listings/{id}', [AdminModerationController::class, 'show']);
     Route::match(['post', 'patch'], '/admin/moderation/listings/{id}/approve', [AdminModerationController::class, 'approve']);
+    Route::match(['post', 'patch'], '/admin/moderation/listings/{id}/pending', [AdminModerationController::class, 'pending']);
     Route::match(['post', 'patch'], '/admin/moderation/listings/{id}/reject', [AdminModerationController::class, 'reject']);
 
     Route::post('/admin/listings/{id}/approve', [AdminDashboardController::class, 'approveListing']);
