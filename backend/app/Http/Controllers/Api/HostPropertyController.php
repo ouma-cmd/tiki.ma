@@ -132,7 +132,8 @@ class HostPropertyController extends BaseApiController
         }
 
         // 4. Tri par ordre de création / mise à jour
-        $properties = $query->orderByDesc('updated_at')->orderByDesc('id')->get();
+        // 4. Tri chronologique décroissant (les plus récentes en premier)
+        $properties = $query->orderByDesc('created_at')->orderByDesc('id')->get();
 
         // 5. Formatage pour affichage complet et synchronisation frontend
         $formatted = $properties->map(function ($p) {

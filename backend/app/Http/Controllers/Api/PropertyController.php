@@ -114,7 +114,7 @@ class PropertyController extends BaseApiController
         } elseif ($request->sortBy === '2' || $request->sort_by === 'rating_desc') {
             $query->orderBy('rating', 'desc');
         } else {
-            $query->orderBy('id', 'asc');
+            $query->orderBy('created_at', 'desc')->orderBy('id', 'desc');
         }
 
         $properties = $query->get();

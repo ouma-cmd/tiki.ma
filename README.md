@@ -36,6 +36,12 @@ cd backend
 php artisan test
 ```
 
+### Réinitialisation des données de test (avant session QA)
+```bash
+cd backend
+php artisan tiki:reset-test-data --force
+```
+
 ## 3. Déploiement Docker
 
 ```bash

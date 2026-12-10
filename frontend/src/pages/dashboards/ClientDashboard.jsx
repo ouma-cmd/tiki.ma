@@ -49,6 +49,86 @@ export const ClientDashboard = () => {
   const [favoritesLoaded, setFavoritesLoaded] = useState(false);
   const [loadingFavorites, setLoadingFavorites] = useState(false);
 
+  // Dossiers séjour (Favoris organisés par séjour/ville)
+  const stayFoldersStorageKey = `tiki_stay_folders_${user?.id || 'guest'}`;
+  const [stayFolders, setStayFolders] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`tiki_stay_folders_${user?.id || 'guest'}`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [selectedFolderId, setSelectedFolderId] = useState(null);
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(stayFoldersStorageKey);
+      setStayFolders(saved ? JSON.parse(saved) : []);
+      setSelectedFolderId(null);
+    } catch {
+      setStayFolders([]);
+    }
+  }, [stayFoldersStorageKey]);
+
+  const persistStayFolders = (nextFolders) => {
+    setStayFolders(nextFolders);
+    try {
+      localStorage.setItem(stayFoldersStorageKey, JSON.stringify(nextFolders));
+    } catch {}
+  };
+
+  const handleCreateStayFolder = (e) => {
+    if (e) e.preventDefault();
+    const clean = newFolderName.trim();
+    if (!clean) {
+      showToast('Veuillez saisir un nom pour le dossier séjour (ex: Dossier Marrakech)');
+      return;
+    }
+    const newFolder = {
+      id: `folder_${Date.now()}`,
+      name: clean,
+      itemKeys: [],
+      notes: '',
+      createdAt: new Date().toISOString(),
+    };
+    persistStayFolders([...stayFolders, newFolder]);
+    setSelectedFolderId(newFolder.id);
+    setNewFolderName('');
+    setIsCreatingFolder(false);
+    showToast(`"${clean}" créé avec succès !`);
+  };
+
+  const getFavUniqueKey = (fav) => (fav.car_id ? `car-${fav.car_id}` : `prop-${fav.property_id || fav.id}`);
+
+  const handleToggleItemInFolder = (folderId, itemKey) => {
+    const next = stayFolders.map((folder) => {
+      if (folder.id !== folderId) return folder;
+      const exists = (folder.itemKeys || []).includes(itemKey);
+      return {
+        ...folder,
+        itemKeys: exists
+          ? folder.itemKeys.filter((k) => k !== itemKey)
+          : [...(folder.itemKeys || []), itemKey],
+      };
+    });
+    persistStayFolders(next);
+  };
+
+  const handleUpdateFolderNotes = (folderId, notes) => {
+    persistStayFolders(
+      stayFolders.map((f) => (f.id === folderId ? { ...f, notes } : f))
+    );
+  };
+
+  const handleDeleteStayFolder = (folderId) => {
+    persistStayFolders(stayFolders.filter((f) => f.id !== folderId));
+    if (selectedFolderId === folderId) setSelectedFolderId(null);
+    showToast('Dossier séjour supprimé.');
+  };
+
   // Filtres
   const [searchStay, setSearchStay] = useState('');
   const [filterStayStatus, setFilterStayStatus] = useState('all');
@@ -1568,10 +1648,245 @@ export const ClientDashboard = () => {
               </div>
             )}
 
-            {/* ================= ONGLET 4 : FAVORIS ================= */}
-            {activeTab === 'favorites' && (
+            {/* ================= ONGLET 4 : FAVORIS & DOSSIERS SÉJOUR ================= */}
+            {activeTab === 'favorites' && (() => {
+              const activeFolder = stayFolders.find((f) => f.id === selectedFolderId) || null;
+              const folderItems = activeFolder
+                ? favoritesList.filter((fav) => (activeFolder.itemKeys || []).includes(getFavUniqueKey(fav)))
+                : [];
+              const folderProps = folderItems.filter((fav) => !(fav.car_id && fav.car));
+              const folderCars = folderItems.filter((fav) => Boolean(fav.car_id && fav.car));
+              const folderPropsTotal = folderProps.reduce((sum, fav) => {
+                const it = fav.property || {};
+                return sum + Number(it.price_per_night ?? it.price ?? 0);
+              }, 0);
+              const folderCarsTotal = folderCars.reduce((sum, fav) => {
+                const it = fav.car || {};
+                return sum + Number(it.price_per_day ?? it.pricePerDay ?? it.daily_rate ?? 0);
+              }, 0);
+              const folderGrandTotal = folderPropsTotal + folderCarsTotal;
+
+              return (
               <div className="dash-tab-pane active" id="pane-favorites">
-                {loadingFavorites && favoritesList.length === 0 ? (
+                {/* Barre Dossiers Séjour */}
+                <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '16px 20px', marginBottom: '20px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFolderId(null)}
+                        style={{
+                          padding: '7px 14px',
+                          borderRadius: '9999px',
+                          fontSize: '0.82rem',
+                          fontWeight: 700,
+                          border: !activeFolder ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                          background: !activeFolder ? '#eff6ff' : '#ffffff',
+                          color: !activeFolder ? '#2563eb' : '#334155',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Tous mes favoris ({favoritesList.length})
+                      </button>
+
+                      {stayFolders.map((folder) => {
+                        const isSel = selectedFolderId === folder.id;
+                        return (
+                          <button
+                            key={folder.id}
+                            type="button"
+                            onClick={() => setSelectedFolderId(folder.id)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '7px 14px',
+                              borderRadius: '9999px',
+                              fontSize: '0.82rem',
+                              fontWeight: 700,
+                              border: isSel ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                              background: isSel ? '#eff6ff' : '#ffffff',
+                              color: isSel ? '#2563eb' : '#334155',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                            </svg>
+                            <span>{folder.name} ({(folder.itemKeys || []).length})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      id="btnCreateStayFolder"
+                      onClick={() => setIsCreatingFolder((prev) => !prev)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        padding: '8px 16px',
+                        borderRadius: '9999px',
+                        background: '#2563eb',
+                        color: '#ffffff',
+                        border: 'none',
+                        fontSize: '0.84rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <line x1="12" y1="5" x2="12" y2="19" />
+                        <line x1="5" y1="12" x2="19" y2="12" />
+                      </svg>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                      </svg>
+                      <span>Dossier séjour</span>
+                    </button>
+                  </div>
+
+                  {isCreatingFolder && (
+                    <form onSubmit={handleCreateStayFolder} style={{ display: 'flex', gap: '10px', marginTop: '14px', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        placeholder="Ex: Dossier Marrakech, Dossier Agadir..."
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        style={{ flex: 1, minWidth: '220px', padding: '9px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.86rem' }}
+                        required
+                      />
+                      <button type="submit" className="btn-dash-primary" style={{ padding: '9px 18px' }}>
+                        Créer le dossier
+                      </button>
+                      <button type="button" className="btn-dash-outline" onClick={() => setIsCreatingFolder(false)} style={{ padding: '9px 14px' }}>
+                        Annuler
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                {/* Vue Dossier Séjour à 4 sections */}
+                {activeFolder ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
+                          {activeFolder.name}
+                        </h3>
+                        <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: '#64748b' }}>
+                          Organisez vos hébergements, véhicules, notes et budget prévisionnel pour ce séjour.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteStayFolder(activeFolder.id)}
+                        style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Supprimer ce dossier
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
+                      {/* Bloc 1 : Hébergements */}
+                      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '18px' }}>
+                        <h4 style={{ margin: '0 0 12px', fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                          1. Hébergements ({folderProps.length})
+                        </h4>
+                        {folderProps.length === 0 ? (
+                          <p style={{ margin: 0, fontSize: '0.82rem', color: '#64748b' }}>
+                            Aucun hébergement dans ce dossier. Ajoutez-en depuis « Tous mes favoris ».
+                          </p>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {folderProps.map((fav, idx) => {
+                              const it = fav.property || {};
+                              const k = getFavUniqueKey(fav);
+                              return (
+                                <div key={fav.id || idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '10px', borderRadius: '10px', border: '1px solid #f1f5f9', background: '#f8fafc' }}>
+                                  <div>
+                                    <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a' }}>{it.title || it.name || 'Logement'}</div>
+                                    <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{it.city || 'Maroc'} · {fmt(it.price_per_night ?? it.price ?? 0)} MAD / nuit</div>
+                                  </div>
+                                  <button type="button" onClick={() => handleToggleItemInFolder(activeFolder.id, k)} style={{ border: 'none', background: 'none', color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
+                                    Retirer
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bloc 2 : Véhicules */}
+                      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '18px' }}>
+                        <h4 style={{ margin: '0 0 12px', fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                          2. Véhicules ({folderCars.length})
+                        </h4>
+                        {folderCars.length === 0 ? (
+                          <p style={{ margin: 0, fontSize: '0.82rem', color: '#64748b' }}>
+                            Aucun véhicule dans ce dossier. Ajoutez-en depuis « Tous mes favoris ».
+                          </p>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {folderCars.map((fav, idx) => {
+                              const it = fav.car || {};
+                              const k = getFavUniqueKey(fav);
+                              return (
+                                <div key={fav.id || idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '10px', borderRadius: '10px', border: '1px solid #f1f5f9', background: '#f8fafc' }}>
+                                  <div>
+                                    <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a' }}>{it.name || `${it.brand || ''} ${it.model || ''}`}</div>
+                                    <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{it.city || 'Maroc'} · {fmt(it.price_per_day ?? it.pricePerDay ?? it.daily_rate ?? 0)} MAD / jour</div>
+                                  </div>
+                                  <button type="button" onClick={() => handleToggleItemInFolder(activeFolder.id, k)} style={{ border: 'none', background: 'none', color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
+                                    Retirer
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bloc 3 : Notes & Programme */}
+                      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '18px' }}>
+                        <h4 style={{ margin: '0 0 10px', fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                          3. Notes & Programme du séjour
+                        </h4>
+                        <textarea
+                          rows={4}
+                          placeholder="Dates souhaitées, nombre de voyageurs, quartiers préférés..."
+                          value={activeFolder.notes || ''}
+                          onChange={(e) => handleUpdateFolderNotes(activeFolder.id, e.target.value)}
+                          style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.84rem', fontFamily: 'inherit' }}
+                        />
+                      </div>
+
+                      {/* Bloc 4 : Récapitulatif des prix */}
+                      <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '14px', padding: '18px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                        <div>
+                          <h4 style={{ margin: '0 0 12px', fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
+                            4. Récapitulatif des prix du dossier
+                          </h4>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', color: '#334155', marginBottom: '6px' }}>
+                            <span>Hébergements ({folderProps.length}) :</span>
+                            <strong>{fmt(folderPropsTotal)} MAD / nuit</strong>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', color: '#334155', marginBottom: '12px' }}>
+                            <span>Véhicules ({folderCars.length}) :</span>
+                            <strong>{fmt(folderCarsTotal)} MAD / jour</strong>
+                          </div>
+                        </div>
+                        <div style={{ borderTop: '1px solid #bfdbfe', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontWeight: 700, color: '#0f172a' }}>Total indicatif ({folderItems.length} élément{folderItems.length > 1 ? 's' : ''}) :</span>
+                          <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#2563eb' }}>{fmt(folderGrandTotal)} MAD</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : loadingFavorites && favoritesList.length === 0 ? (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
                     {[1, 2, 3].map((n) => (
                       <div key={n} className="animate-pulse" style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '14px', overflow: 'hidden', height: '300px' }}>
@@ -1660,9 +1975,34 @@ export const ClientDashboard = () => {
                               <h4 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', margin: '4px 0 8px 0', lineHeight: 1.3 }}>
                                 {title}
                               </h4>
-                              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#111827', marginBottom: '14px' }}>
+                              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#111827', marginBottom: '10px' }}>
                                 {fmt(price)} MAD <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748b' }}>{unit}</span>
                               </div>
+                              {stayFolders.length > 0 && (
+                                <div style={{ marginBottom: '12px' }}>
+                                  <select
+                                    value=""
+                                    onChange={(e) => {
+                                      if (e.target.value) {
+                                        const targetFolder = stayFolders.find((f) => f.id === e.target.value);
+                                        handleToggleItemInFolder(e.target.value, getFavUniqueKey(fav));
+                                        showToast(`Favori mis à jour dans "${targetFolder?.name}"`);
+                                      }
+                                    }}
+                                    style={{ width: '100%', padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem', background: '#f8fafc' }}
+                                  >
+                                    <option value="">+ Organiser dans un dossier séjour...</option>
+                                    {stayFolders.map((f) => {
+                                      const inFolder = (f.itemKeys || []).includes(getFavUniqueKey(fav));
+                                      return (
+                                        <option key={f.id} value={f.id}>
+                                          {inFolder ? `✓ Retirer de ${f.name}` : `+ Ajouter à ${f.name}`}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                </div>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -1679,7 +2019,8 @@ export const ClientDashboard = () => {
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* ================= ONGLET 5 : MESSAGES ================= */}
             {activeTab === 'messages' && (() => {

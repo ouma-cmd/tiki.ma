@@ -2224,6 +2224,10 @@ export const authApi = {
    * Inscription d'un nouvel utilisateur dans MySQL
    * POST /api/register
    */
+  async sendOtp(email) {
+    return apiClient.post('/auth/send-otp', { email });
+  },
+
   async register(userData) {
     const res = await apiClient.post('/register', userData);
     const token = res?.token || res?.data?.token;

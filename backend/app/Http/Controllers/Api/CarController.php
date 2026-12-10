@@ -69,7 +69,7 @@ class CarController extends BaseApiController
             $query->whereIn('status', ['Disponible', 'approved', 'active', 'actif', 'En ligne']);
         }
 
-        $cars = $query->orderBy('id', 'asc')->get();
+        $cars = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->get();
 
         return response()->json($cars);
     }

@@ -124,6 +124,47 @@ class AuthController extends BaseApiController
     }
 
     /**
+     * Envoi du code de vérification OTP par e-mail avant création de compte
+     * POST /api/auth/send-otp
+     */
+    public function sendRegistrationOtp(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => 'required|email|unique:users,email',
+        ], [
+            'email.unique' => 'Un compte existe déjà avec cette adresse e-mail.',
+        ]);
+
+        $email = strtolower(trim($request->email));
+        $code = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+        \Illuminate\Support\Facades\Cache::put("tiki_reg_otp_{$email}", $code, now()->addMinutes(15));
+
+        \Illuminate\Support\Facades\Log::info("[Tiki.ma OTP] Code de vérification pour {$email} : {$code}");
+
+        try {
+            \Illuminate\Support\Facades\Mail::raw(
+                "Votre code de vérification Tiki.ma est : {$code} (valable 15 minutes).",
+                function ($msg) use ($email) {
+                    $msg->to($email)->subject('Code de vérification Tiki.ma');
+                }
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[Tiki.ma OTP] Envoi SMTP ignoré : ' . $e->getMessage());
+        }
+
+        $payload = [
+            'success' => true,
+            'message' => "Un code de vérification à 6 chiffres a été envoyé à {$email}.",
+        ];
+
+        if (app()->environment(['local', 'testing'])) {
+            $payload['dev_otp'] = $code;
+        }
+
+        return response()->json($payload);
+    }
+
+    /**
      * Inscription d'un nouveau voyageur ou hôte
      * POST /api/auth/register
      */
@@ -131,25 +172,60 @@ class AuthController extends BaseApiController
     {
         $request->validate([
             'email' => 'required|email|unique:users,email',
-            'password' => 'required|string|min:8',
+            'password' => 'required|string|min:8' . ($request->has('password_confirmation') ? '|confirmed' : ''),
             'name' => 'nullable|string|max:120',
             'fullName' => 'nullable|string|max:120',
-            'role' => 'nullable|string|in:traveler,voyageur,host,auto,admin,user,immo',
+            'role' => 'nullable|string|in:traveler,voyageur,host,auto,mixte,admin,user,immo',
+            'roles' => 'nullable|array',
+            'otp_code' => 'nullable|string|size:6',
             'phone' => 'nullable|string|max:30',
         ]);
 
-        $name = $request->fullName ?? $request->name ?? explode('@', $request->email)[0];
+        $email = strtolower(trim($request->email));
+
+        $cachedOtp = \Illuminate\Support\Facades\Cache::get("tiki_reg_otp_{$email}");
+        if ($cachedOtp !== null || $request->filled('otp_code')) {
+            if (!$request->filled('otp_code') || (string) $request->input('otp_code') !== (string) $cachedOtp) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Code de vérification OTP invalide ou expiré.',
+                ], 422);
+            }
+            \Illuminate\Support\Facades\Cache::forget("tiki_reg_otp_{$email}");
+        }
+
+        $name = $request->fullName ?? $request->name ?? explode('@', $email)[0];
         $role = strtolower(trim((string)($request->role ?? 'traveler')));
         if ($role === 'user' || $role === 'voyageur') $role = 'traveler';
         if ($role === 'immo' || $role === 'hote') $role = 'host';
 
+        $roles = [$role];
+        if ($role === 'mixte') {
+            $roles = ['host', 'auto', 'traveler'];
+        } elseif (is_array($request->roles) && !empty($request->roles)) {
+            $normalizedRoles = array_values(array_unique(array_map(function ($r) {
+                $r = strtolower(trim((string) $r));
+                if ($r === 'immo' || $r === 'hote') return 'host';
+                if ($r === 'voyageur' || $r === 'user') return 'traveler';
+                return $r;
+            }, $request->roles)));
+            if (in_array('host', $normalizedRoles, true) && in_array('auto', $normalizedRoles, true)) {
+                $role = 'mixte';
+                $roles = array_values(array_unique(array_merge($normalizedRoles, ['traveler'])));
+            } elseif (!empty($normalizedRoles)) {
+                $roles = $normalizedRoles;
+                $role = $normalizedRoles[0];
+            }
+        }
+
         $user = User::create([
             'name' => $name,
-            'email' => strtolower($request->email),
+            'email' => $email,
             'password' => Hash::make($request->password),
             'role' => $role,
-            'roles' => [$role],
+            'roles' => $roles,
             'active_role' => $role,
+            'email_verified_at' => $cachedOtp !== null ? now() : null,
             'phone' => $request->phone,
         ]);
 
@@ -158,10 +234,11 @@ class AuthController extends BaseApiController
             : base64_encode(Str::random(40));
 
         $redirectUrl = match ($role) {
-            'host' => '/immo',
-            'auto' => '/auto',
-            'admin' => '/admin',
-            default => '/traveler',
+            'host' => '/dashboard/host-immo',
+            'auto' => '/dashboard/host-auto',
+            'mixte' => '/dashboard/mixte',
+            'admin' => '/dashboard/admin',
+            default => '/dashboard/client',
         };
 
         return response()->json([

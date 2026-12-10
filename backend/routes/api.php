@@ -178,6 +178,7 @@ Route::get('/host/mixte/account-settings/export', [ConsolidatedAccountSettingsCo
 // ==========================================
 Route::post('/login', [AuthController::class, 'login'])->name('login');
 Route::post('/register', [AuthController::class, 'register']);
+Route::post('/auth/send-otp', [AuthController::class, 'sendRegistrationOtp']);
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 Route::get('/me', [AuthController::class, 'me']);
 Route::get('/auth/me', [AuthController::class, 'me']);

@@ -1521,7 +1521,9 @@ export const HosterImmoDashboard = () => {
         const isActif = ['actif', 'active', 'approved', 'en ligne', 'online', 'published'].includes(st);
         if (!isActif && !p.is_online) return false;
       } else if (propertyStatusFilter === 'attente') {
-        const isPending = ['attente', 'en_attente', 'pending', 'pending_approval', 'en attente'].includes(st);
+        const isPending =
+          ['attente', 'en_attente', 'pending', 'pending_approval', 'en attente', 'en attente de validation'].includes(st) ||
+          (p.moderation_status || '').toLowerCase() === 'pending';
         if (!isPending) return false;
       } else if (propertyStatusFilter === 'pause') {
         const isPaused = ['pause', 'en pause', 'paused'].includes(st);
