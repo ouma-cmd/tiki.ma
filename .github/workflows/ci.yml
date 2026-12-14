@@ -10,6 +10,8 @@ jobs:
   backend:
     name: Backend Laravel (Lint & Tests)
     runs-on: ubuntu-latest
+    env:
+      BROADCAST_CONNECTION: 'null'
     defaults:
       run:
         working-directory: backend
@@ -22,6 +24,10 @@ jobs:
           php-version: '8.2'
           extensions: mbstring, pdo_sqlite, pdo_mysql, gd, zip
 
+      - name: Prepare environment
+        run: |
+          cp .env.example .env || true
+
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
@@ -31,7 +37,6 @@ jobs:
 
       - name: Run PHPUnit feature tests
         run: |
-          cp .env.example .env || true
           php artisan key:generate --force || true
           php artisan test
 
