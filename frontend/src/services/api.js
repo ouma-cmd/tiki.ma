@@ -2228,6 +2228,14 @@ export const authApi = {
     return apiClient.post('/auth/send-otp', { email });
   },
 
+  async forgotPassword(email) {
+    return apiClient.post('/auth/forgot-password', { email });
+  },
+
+  async resetPassword(payload) {
+    return apiClient.post('/auth/reset-password', payload);
+  },
+
   async register(userData) {
     const res = await apiClient.post('/register', userData);
     const token = res?.token || res?.data?.token;

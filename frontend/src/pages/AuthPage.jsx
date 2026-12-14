@@ -41,8 +41,12 @@ export const AuthPage = ({
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [otpStep, setOtpStep] = useState(false);
   const [otpCode, setOtpCode] = useState("");
-  const [devOtpHint, setDevOtpHint] = useState("");
   const [otpLoading, setOtpLoading] = useState(false);
+  const [forgotStep, setForgotStep] = useState(null); // null | 'request' | 'reset'
+  const [resetOtp, setResetOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
 
   // When coming from "Devenir hôte" -> "Connexion", hide the segment selector
   const hideSeg =
@@ -79,6 +83,12 @@ export const AuthPage = ({
 
   const toggleMode = (e) => {
     e.preventDefault();
+    setOtpStep(false);
+    setOtpCode("");
+    setForgotStep(null);
+    setResetOtp("");
+    setNewPassword("");
+    setConfirmNewPassword("");
     setMode((prev) => {
       const nextMode = prev === "signup" ? "login" : "signup";
       // When switching to signup: default to "Je loue mon bien" (1)
@@ -86,6 +96,71 @@ export const AuthPage = ({
       setSegActive(nextMode === "login" ? 0 : 1);
       return nextMode;
     });
+  };
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      showToast("Veuillez saisir votre adresse e-mail.");
+      return;
+    }
+
+    if (forgotStep === "request") {
+      setForgotLoading(true);
+      try {
+        const res = await authApi.forgotPassword(normalizedEmail);
+        setForgotStep("reset");
+        showToast(
+          res?.message ||
+            `Si un compte existe avec ${normalizedEmail}, un code a été envoyé.`,
+        );
+      } catch (err) {
+        showToast(
+          err?.response?.data?.message ||
+            "Impossible d'envoyer le code de réinitialisation.",
+        );
+      } finally {
+        setForgotLoading(false);
+      }
+      return;
+    }
+
+    if (!/^\d{6}$/.test(resetOtp.trim())) {
+      showToast("Veuillez saisir le code à 6 chiffres reçu par e-mail.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      showToast("Le nouveau mot de passe doit comporter au moins 8 caractères.");
+      return;
+    }
+    if (newPassword.trim() !== confirmNewPassword.trim()) {
+      showToast("Les mots de passe ne sont pas identiques.");
+      return;
+    }
+
+    setForgotLoading(true);
+    try {
+      const res = await authApi.resetPassword({
+        email: normalizedEmail,
+        otp_code: resetOtp.trim(),
+        password: newPassword.trim(),
+        password_confirmation: confirmNewPassword.trim(),
+      });
+      showToast(res?.message || "Mot de passe réinitialisé avec succès !");
+      setForgotStep(null);
+      setResetOtp("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setPassword("");
+    } catch (err) {
+      showToast(
+        err?.response?.data?.message ||
+          "Code invalide ou expiré. Veuillez réessayer.",
+      );
+    } finally {
+      setForgotLoading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -149,7 +224,6 @@ export const AuthPage = ({
         try {
           const otpRes = await authApi.sendOtp(normalizedEmail);
           setOtpStep(true);
-          setDevOtpHint(otpRes?.dev_otp ? String(otpRes.dev_otp) : "");
           showToast(otpRes?.message || `Code de vérification envoyé à ${normalizedEmail}`);
         } catch (err) {
           const errorMsg =
@@ -543,7 +617,7 @@ export const AuthPage = ({
             </div>
           )}
 
-          {!otpStep && (
+          {!otpStep && !forgotStep && (
             <>
               <GoogleButton
                 role={
@@ -566,8 +640,135 @@ export const AuthPage = ({
             </>
           )}
 
-          <form onSubmit={handleSubmit}>
-            {s && otpStep ? (
+          <form onSubmit={forgotStep ? handleForgotSubmit : handleSubmit}>
+            {forgotStep ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
+                <div
+                  style={{
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    borderRadius: "10px",
+                    padding: "12px 14px",
+                    fontSize: "0.84rem",
+                    color: "#1e3a8a",
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {forgotStep === "request"
+                    ? "Saisissez votre adresse e-mail pour recevoir un code de réinitialisation à 6 chiffres (valable 10 minutes)."
+                    : (
+                      <>
+                        Un code à 6 chiffres a été envoyé à <strong>{email.trim().toLowerCase()}</strong> si un compte y est associé.
+                      </>
+                    )}
+                </div>
+
+                <label>Email</label>
+                <input
+                  type="email"
+                  placeholder="vous@exemple.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={forgotStep === "reset"}
+                  required
+                />
+
+                {forgotStep === "reset" && (
+                  <>
+                    <label>Code de réinitialisation (OTP) *</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Ex: 123456"
+                      value={resetOtp}
+                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      style={{ textAlign: "center", fontSize: "1.2rem", fontWeight: 800, letterSpacing: "0.25em" }}
+                      required
+                    />
+
+                    <label>Nouveau mot de passe *</label>
+                    <input
+                      type="password"
+                      placeholder="8 caractères minimum"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      required
+                    />
+
+                    <label>Confirmer le nouveau mot de passe *</label>
+                    <input
+                      type="password"
+                      placeholder="Retapez le nouveau mot de passe"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      required
+                    />
+                    {confirmNewPassword && newPassword !== confirmNewPassword && (
+                      <div style={{ color: "#dc2626", fontSize: "0.78rem", fontWeight: 600 }}>
+                        Les mots de passe ne sont pas identiques.
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <button className="bt w" type="submit" disabled={forgotLoading}>
+                  {forgotLoading
+                    ? "Traitement..."
+                    : forgotStep === "request"
+                      ? "Envoyer le code"
+                      : "Réinitialiser le mot de passe"}
+                </button>
+
+                {forgotStep === "reset" && (
+                  <button
+                    type="button"
+                    disabled={forgotLoading}
+                    onClick={async () => {
+                      setForgotLoading(true);
+                      try {
+                        const r = await authApi.forgotPassword(email.trim().toLowerCase());
+                        showToast(r?.message || "Nouveau code envoyé !");
+                      } catch (err) {
+                        showToast(err?.response?.data?.message || "Impossible de renvoyer le code.");
+                      } finally {
+                        setForgotLoading(false);
+                      }
+                    }}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--r)",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    Renvoyer le code
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotStep(null);
+                    setResetOtp("");
+                    setNewPassword("");
+                    setConfirmNewPassword("");
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#64748b",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontSize: "0.8rem",
+                  }}
+                >
+                  ← Retour à la connexion
+                </button>
+              </div>
+            ) : s && otpStep ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
                 <div
                   style={{
@@ -579,12 +780,7 @@ export const AuthPage = ({
                     color: "#0f172a",
                   }}
                 >
-                  Un code de vérification à 6 chiffres a été envoyé à <strong>{email.trim().toLowerCase()}</strong>.
-                  {devOtpHint && (
-                    <div style={{ marginTop: "6px", color: "#059669", fontWeight: 700 }}>
-                      Code de test (dev) : {devOtpHint}
-                    </div>
-                  )}
+                  Un code de vérification à 6 chiffres a été envoyé à <strong>{email.trim().toLowerCase()}</strong> (valable 10 minutes).
                 </div>
 
                 <label>Code de vérification (OTP) *</label>
@@ -610,8 +806,7 @@ export const AuthPage = ({
                       setOtpLoading(true);
                       try {
                         const r = await authApi.sendOtp(email.trim().toLowerCase());
-                        setDevOtpHint(r?.dev_otp ? String(r.dev_otp) : "");
-                        showToast("Nouveau code OTP envoyé !");
+                        showToast(r?.message || "Nouveau code OTP envoyé !");
                       } catch (err) {
                         showToast(err?.response?.data?.message || "Erreur lors du renvoi");
                       } finally {
@@ -662,6 +857,31 @@ export const AuthPage = ({
               onChange={(e) => setPassword(e.target.value)}
               required
             />
+
+            {!s && (
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "6px" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotStep("request");
+                    setResetOtp("");
+                    setNewPassword("");
+                    setConfirmNewPassword("");
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    padding: 0,
+                    color: "var(--r)",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Mot de passe oublié ?
+                </button>
+              </div>
+            )}
 
             {s && (
               <>

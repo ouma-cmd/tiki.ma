@@ -178,7 +178,9 @@ Route::get('/host/mixte/account-settings/export', [ConsolidatedAccountSettingsCo
 // ==========================================
 Route::post('/login', [AuthController::class, 'login'])->name('login');
 Route::post('/register', [AuthController::class, 'register']);
-Route::post('/auth/send-otp', [AuthController::class, 'sendRegistrationOtp']);
+Route::post('/auth/send-otp', [AuthController::class, 'sendRegistrationOtp'])->middleware('throttle:10,1');
+Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:10,1');
+Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 Route::get('/me', [AuthController::class, 'me']);
 Route::get('/auth/me', [AuthController::class, 'me']);

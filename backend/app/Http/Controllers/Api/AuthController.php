@@ -137,31 +137,135 @@ class AuthController extends BaseApiController
 
         $email = strtolower(trim($request->email));
         $code = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
-        \Illuminate\Support\Facades\Cache::put("tiki_reg_otp_{$email}", $code, now()->addMinutes(15));
-
-        \Illuminate\Support\Facades\Log::info("[Tiki.ma OTP] Code de vérification pour {$email} : {$code}");
+        \Illuminate\Support\Facades\Cache::put("tiki_reg_otp_{$email}", $code, now()->addMinutes(10));
+        \Illuminate\Support\Facades\Cache::forget("tiki_reg_otp_attempts_{$email}");
 
         try {
-            \Illuminate\Support\Facades\Mail::raw(
-                "Votre code de vérification Tiki.ma est : {$code} (valable 15 minutes).",
-                function ($msg) use ($email) {
-                    $msg->to($email)->subject('Code de vérification Tiki.ma');
-                }
+            \Illuminate\Support\Facades\Mail::to($email)->send(
+                new \App\Mail\OtpVerificationMail($code, 10, 'registration')
             );
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('[Tiki.ma OTP] Envoi SMTP ignoré : ' . $e->getMessage());
+            \Illuminate\Support\Facades\Log::error('[Tiki.ma OTP] Échec envoi SMTP : ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => "Impossible d'envoyer l'e-mail de vérification. Vérifiez la configuration SMTP ou réessayez.",
+            ], 500);
         }
 
-        $payload = [
+        return response()->json([
             'success' => true,
             'message' => "Un code de vérification à 6 chiffres a été envoyé à {$email}.",
-        ];
+        ]);
+    }
 
-        if (app()->environment(['local', 'testing'])) {
-            $payload['dev_otp'] = $code;
+    /**
+     * Envoi d'un code OTP de réinitialisation de mot de passe
+     * POST /api/auth/forgot-password
+     */
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        $email = strtolower(trim($request->email));
+        $user = User::where('email', $email)->first();
+
+        if ($user) {
+            $code = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+            \Illuminate\Support\Facades\Cache::put("tiki_pwd_reset_otp_{$email}", $code, now()->addMinutes(10));
+            \Illuminate\Support\Facades\Cache::forget("tiki_pwd_reset_otp_attempts_{$email}");
+
+            try {
+                \Illuminate\Support\Facades\Mail::to($email)->send(
+                    new \App\Mail\OtpVerificationMail($code, 10, 'password_reset')
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error('[Tiki.ma Password Reset] Échec envoi SMTP : ' . $e->getMessage());
+
+                return response()->json([
+                    'success' => false,
+                    'message' => "Impossible d'envoyer l'e-mail de réinitialisation. Vérifiez la configuration SMTP ou réessayez.",
+                ], 500);
+            }
         }
 
-        return response()->json($payload);
+        return response()->json([
+            'success' => true,
+            'message' => "Si un compte existe avec cette adresse e-mail, un code de réinitialisation à 6 chiffres vient d'être envoyé.",
+        ]);
+    }
+
+    /**
+     * Réinitialisation du mot de passe via code OTP e-mail
+     * POST /api/auth/reset-password
+     */
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => 'required|email',
+            'otp_code' => 'required|string|size:6',
+            'password' => 'required|string|min:8|confirmed',
+        ], [
+            'password.min' => 'Le mot de passe doit contenir au moins 8 caractères.',
+            'password.confirmed' => 'La confirmation du mot de passe ne correspond pas.',
+        ]);
+
+        $email = strtolower(trim($request->email));
+        $otpError = $this->verifyOtpCode('tiki_pwd_reset_otp', $email, (string) $request->input('otp_code'));
+        if ($otpError !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $otpError,
+            ], 422);
+        }
+
+        $user = User::where('email', $email)->first();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Code de réinitialisation invalide ou expiré.',
+            ], 422);
+        }
+
+        $user->password = Hash::make($request->password);
+        $user->save();
+
+        if (method_exists($user, 'tokens')) {
+            $user->tokens()->delete();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Mot de passe réinitialisé avec succès. Vous pouvez maintenant vous connecter.',
+        ]);
+    }
+
+    private function verifyOtpCode(string $prefix, string $email, string $submittedCode): ?string
+    {
+        $cacheKey = "{$prefix}_{$email}";
+        $attemptsKey = "{$prefix}_attempts_{$email}";
+        $cachedOtp = \Illuminate\Support\Facades\Cache::get($cacheKey);
+
+        if ($cachedOtp === null) {
+            return 'Code de vérification OTP invalide ou expiré.';
+        }
+
+        if (!hash_equals((string) $cachedOtp, trim($submittedCode))) {
+            $attempts = (int) \Illuminate\Support\Facades\Cache::get($attemptsKey, 0) + 1;
+            if ($attempts >= 5) {
+                \Illuminate\Support\Facades\Cache::forget($cacheKey);
+                \Illuminate\Support\Facades\Cache::forget($attemptsKey);
+                return 'Trop de tentatives incorrectes. Veuillez demander un nouveau code OTP.';
+            }
+            \Illuminate\Support\Facades\Cache::put($attemptsKey, $attempts, now()->addMinutes(10));
+            return 'Code de vérification OTP invalide ou expiré.';
+        }
+
+        \Illuminate\Support\Facades\Cache::forget($cacheKey);
+        \Illuminate\Support\Facades\Cache::forget($attemptsKey);
+        return null;
     }
 
     /**
@@ -184,14 +288,16 @@ class AuthController extends BaseApiController
         $email = strtolower(trim($request->email));
 
         $cachedOtp = \Illuminate\Support\Facades\Cache::get("tiki_reg_otp_{$email}");
+        $otpVerified = false;
         if ($cachedOtp !== null || $request->filled('otp_code')) {
-            if (!$request->filled('otp_code') || (string) $request->input('otp_code') !== (string) $cachedOtp) {
+            $otpError = $this->verifyOtpCode('tiki_reg_otp', $email, (string) $request->input('otp_code', ''));
+            if ($otpError !== null) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Code de vérification OTP invalide ou expiré.',
+                    'message' => $otpError,
                 ], 422);
             }
-            \Illuminate\Support\Facades\Cache::forget("tiki_reg_otp_{$email}");
+            $otpVerified = true;
         }
 
         $name = $request->fullName ?? $request->name ?? explode('@', $email)[0];
@@ -225,7 +331,7 @@ class AuthController extends BaseApiController
             'role' => $role,
             'roles' => $roles,
             'active_role' => $role,
-            'email_verified_at' => $cachedOtp !== null ? now() : null,
+            'email_verified_at' => $otpVerified ? now() : null,
             'phone' => $request->phone,
         ]);
 
