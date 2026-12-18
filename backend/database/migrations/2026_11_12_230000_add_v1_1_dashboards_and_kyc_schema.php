@@ -28,13 +28,15 @@ return new class extends Migration
             }
         });
 
-        // Synchroniser les valeurs existantes de bookings
-        DB::statement("UPDATE bookings SET 
-            gross_amount = IF(total_amount > 0, total_amount, IF(total_price > 0, total_price, 0)),
-            balance_due = IF(balance_amount > 0, balance_amount, 0),
-            tiki_commission = IF(commission_amount > 0, commission_amount, ROUND(IF(total_amount > 0, total_amount, total_price) * 0.08, 2)),
-            net_provider_amount = IF(payout_amount > 0, payout_amount, ROUND(IF(total_amount > 0, total_amount, total_price) * 0.92, 2))
-        ");
+        // Synchroniser les valeurs existantes de bookings (SQL standard compatible MySQL & SQLite)
+        if (Schema::hasColumn('bookings', 'total_amount') && Schema::hasColumn('bookings', 'total_price')) {
+            DB::statement("UPDATE bookings SET
+                gross_amount = CASE WHEN total_amount > 0 THEN total_amount WHEN total_price > 0 THEN total_price ELSE 0 END,
+                balance_due = CASE WHEN balance_amount > 0 THEN balance_amount ELSE 0 END,
+                tiki_commission = CASE WHEN commission_amount > 0 THEN commission_amount ELSE ROUND((CASE WHEN total_amount > 0 THEN total_amount ELSE total_price END) * 0.08, 2) END,
+                net_provider_amount = CASE WHEN payout_amount > 0 THEN payout_amount ELSE ROUND((CASE WHEN total_amount > 0 THEN total_amount ELSE total_price END) * 0.92, 2) END
+            ");
+        }
 
         // 2. Table KYC / KYB pour la modération SuperAdmin
         if (!Schema::hasTable('kyc_requests')) {
@@ -50,8 +52,8 @@ return new class extends Migration
                 $table->timestamps();
             });
 
-            // Initialiser quelques dossiers KYC pour test & démo
-            DB::table('kyc_requests')->insert([
+            // Initialiser quelques dossiers KYC pour test & démo (idempotent)
+            foreach ([
                 [
                     'reference' => 'KYC-501',
                     'entity' => 'Atlas Auto Fleet SARL',
@@ -79,7 +81,12 @@ return new class extends Migration
                     'created_at' => now()->subHours(12),
                     'updated_at' => now()->subHours(12),
                 ],
-            ]);
+            ] as $kycRow) {
+                DB::table('kyc_requests')->updateOrInsert(
+                    ['reference' => $kycRow['reference']],
+                    $kycRow
+                );
+            }
         }
 
         // 3. Table des logs d'audit pour le SuperAdmin
