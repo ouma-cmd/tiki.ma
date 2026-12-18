@@ -1,10 +1,12 @@
 import React from 'react';
 import { PROPERTY_TYPE_COLORS, fmt } from '../data/constants';
 import { Icon } from './Icons';
-import { useFavorites } from '../store';
+import { useAuth, useFavorites } from '../store';
 import { formatPropertyImageUrl } from '../utils/imageHelper';
+import { openAuthModalForFavorite, openFolderPicker } from '../utils/stayFolders';
 
 export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
+  const { user, isAuthenticated } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const colors = PROPERTY_TYPE_COLORS[property.type] || PROPERTY_TYPE_COLORS.Riad;
   const fav = isFavorite(property.id);
@@ -52,11 +54,60 @@ export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
           aria-label="Favori"
           onClick={(e) => {
             e.stopPropagation();
+            const folderItem = {
+              itemKey: `prop-${property.id}`,
+              title: title,
+              city: property.city,
+              image: imageSrc || '',
+            };
+            if (!isAuthenticated || !user?.id) {
+              openAuthModalForFavorite({ payload: property.id, folderItem });
+              return;
+            }
+            const wasFav = fav;
             toggleFavorite(property.id, e);
+            if (!wasFav) {
+              openFolderPicker(folderItem);
+            }
           }}
         >
           <Icon name="heart" />
         </button>
+        {fav && (
+          <button
+            type="button"
+            aria-label="Ajouter à un dossier séjour"
+            title="Classer dans un dossier séjour"
+            onClick={(e) => {
+              e.stopPropagation();
+              openFolderPicker({
+                itemKey: `prop-${property.id}`,
+                title: title,
+                city: property.city,
+                image: imageSrc || '',
+              });
+            }}
+            style={{
+              position: 'absolute',
+              top: '12px',
+              right: '50px',
+              width: '32px',
+              height: '32px',
+              borderRadius: '50%',
+              background: 'rgba(255,255,255,0.92)',
+              border: 'none',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '14px',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.16)',
+              zIndex: 5,
+            }}
+          >
+            📁
+          </button>
+        )}
       </div>
 
       <b>

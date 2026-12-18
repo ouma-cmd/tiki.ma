@@ -150,12 +150,11 @@ class ConsolidatedFinancesController extends Controller
             })
             ->whereNotIn('status', ['cancelled', 'refused', 'rejected']);
 
-        // Chiffres étalonnés November 2026 : Immo 58 530 MAD | Auto 32 450 MAD => Total 90 980 MAD
         $immoNovCalc = (float) (clone $immoBookings)->where('arrival_date', 'like', '2026-11%')->sum('total_price');
         $autoNovCalc = (float) (clone $autoBookings)->where('arrival_date', 'like', '2026-11%')->sum('total_price');
 
-        $immoGrossNov = ($immoNovCalc > 0 && $immoNovCalc <= 70000) ? $immoNovCalc : 58530.00;
-        $autoGrossNov = ($autoNovCalc > 0 && $autoNovCalc <= 45000) ? $autoNovCalc : 32450.00;
+        $immoGrossNov = $immoNovCalc;
+        $autoGrossNov = $autoNovCalc;
 
         // Virements enregistrés dans la table payouts
         $payouts = DB::table('payouts')
@@ -369,41 +368,19 @@ class ConsolidatedFinancesController extends Controller
             ->orderBy('id', 'desc')
             ->get();
 
-        $rows = [
-            [
-                'month' => 'Novembre 2026 (En cours)',
-                'immo' => 58530.00,
-                'auto' => 32450.00,
-                'total' => 90980.00,
-                'comm' => -7880.00,
-                'net' => 83100.00,
-                'status' => 'En cours (Lundi 16)',
-                'ref' => 'VIR-PROG-202611-16',
-                'date' => '16/11/2026',
-            ],
-            [
-                'month' => 'Octobre 2026',
-                'immo' => 48200.00,
-                'auto' => 26300.00,
-                'total' => 74500.00,
-                'comm' => -6450.00,
-                'net' => 68050.00,
-                'status' => 'Virement Exécuté',
-                'ref' => 'VIR-CMI-202610-0982',
-                'date' => '15/10/2026',
-            ],
-            [
-                'month' => 'Septembre 2026',
-                'immo' => 45100.00,
-                'auto' => 23800.00,
-                'total' => 68900.00,
-                'comm' => -5960.00,
-                'net' => 62940.00,
-                'status' => 'Virement Exécuté',
-                'ref' => 'VIR-CMI-202609-0841',
-                'date' => '15/09/2026',
-            ],
-        ];
+        $rows = $payouts->map(function ($p) {
+            return [
+                'month' => $p->period ?? ($p->month ?? 'Période'),
+                'immo' => (float) ($p->immo_amount ?? 0),
+                'auto' => (float) ($p->auto_amount ?? 0),
+                'total' => (float) (($p->amount ?? 0) + ($p->commission ?? 0)),
+                'comm' => -1 * abs((float) ($p->commission ?? 0)),
+                'net' => (float) ($p->amount ?? 0),
+                'status' => $p->status ?? 'En attente',
+                'ref' => $p->reference ?? ('VIR-' . $p->id),
+                'date' => $p->created_at ? date('d/m/Y', strtotime($p->created_at)) : date('d/m/Y'),
+            ];
+        })->values()->all();
 
         if ($format === 'csv') {
             $fileName = "Finances_Consolidees_Tiki_Maroc_{$user->id}_" . date('Ymd_His') . ".csv";

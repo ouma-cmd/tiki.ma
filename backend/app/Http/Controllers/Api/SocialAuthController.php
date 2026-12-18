@@ -157,11 +157,14 @@ class SocialAuthController extends Controller
 
         $email = strtolower(trim($email));
 
-        // Recherche dans MySQL (tiki_ma) par (provider, provider_id) OU par email
-        $user = User::where(function ($query) use ($provider, $providerId, $email) {
+        // Recherche anti-doublon par (provider, provider_id), google_id OU email insensible à la casse
+        $user = User::where(function ($query) use ($provider, $providerId) {
             $query->where('provider', $provider)
                   ->where('provider_id', $providerId);
-        })->orWhere('email', $email)->first();
+        })
+            ->when($provider === 'google', fn($q) => $q->orWhere('google_id', $providerId))
+            ->orWhereRaw('LOWER(TRIM(email)) = ?', [$email])
+            ->first();
 
         if ($user) {
             // ============================================================

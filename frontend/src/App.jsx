@@ -15,23 +15,49 @@ import {
   FloatingChatWidget,
   FloatingViewMode,
 } from './components';
+import { FolderPickerModal } from './components/FolderPickerModal';
+import { AuthModal } from './components/AuthModal';
+import { AUTH_MODAL_EVENT, consumePendingFavorite, openFolderPicker } from './utils/stayFolders';
 import { AppRoutes, ScrollToTop } from './router';
 
 const AppContent = () => {
   const { selectPropertyForBooking } = useBooking();
-  const { user, isAuthenticated } = useAuth();
-  const { setAllFavorites } = useFavorites();
+  const { user, isAuthenticated, logout } = useAuth();
+  const { setAllFavorites, isFavorite, toggleFavorite } = useFavorites();
   const routerNavigate = useNavigate();
   const location = useLocation();
   const isDashboard = location.pathname.startsWith('/dashboard');
+  const [favAuthModalOpen, setFavAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    const onOpenAuth = () => setFavAuthModalOpen(true);
+    window.addEventListener(AUTH_MODAL_EVENT, onOpenAuth);
+    return () => window.removeEventListener(AUTH_MODAL_EVENT, onOpenAuth);
+  }, []);
 
   // Synchronisation globale des Favoris MySQL pour l'utilisateur connecté (survie F5 & isolation stricte)
   useEffect(() => {
     let isMounted = true;
-    if (isAuthenticated && user?.id) {
+    let isLoggingOut = false;
+    let hasSession = false;
+    try {
+      isLoggingOut = sessionStorage.getItem('tiki_logging_out') === '1';
+      hasSession = Boolean(
+        localStorage.getItem('tiki_auth_user') ||
+          localStorage.getItem('token') ||
+          localStorage.getItem('auth_token')
+      );
+    } catch {}
+
+    if (isAuthenticated && user?.id && !isLoggingOut && hasSession) {
       favoritesApi.getFavorites()
         .then((res) => {
           if (!isMounted) return;
+          if (res?.unauthorized) {
+            setAllFavorites([]);
+            logout();
+            return;
+          }
           if (Array.isArray(res?.favorite_ids)) {
             setAllFavorites(res.favorite_ids);
           } else if (Array.isArray(res?.favorites)) {
@@ -39,6 +65,19 @@ const AppContent = () => {
             (res.property_ids || []).forEach(pid => keys.push(Number(pid), String(pid), `prop-${pid}`, `property-${pid}`));
             (res.car_ids || []).forEach(cid => keys.push(`car-${cid}`, `vehicle-${cid}`));
             setAllFavorites(keys);
+          }
+          const pending = consumePendingFavorite();
+          if (pending) {
+            if (pending.payload) {
+              const isCar = typeof pending.payload === 'object' && (pending.payload.type === 'car' || pending.payload.car_id);
+              const rawId = typeof pending.payload === 'object' ? (pending.payload.car_id || pending.payload.id) : pending.payload;
+              if (!isFavorite(rawId, isCar ? 'car' : null)) {
+                toggleFavorite(pending.payload);
+              }
+            }
+            if (pending.folderItem) {
+              setTimeout(() => openFolderPicker(pending.folderItem), 120);
+            }
           }
         })
         .catch((err) => {
@@ -139,6 +178,14 @@ const AppContent = () => {
 
       {/* Global Modals & Notifications */}
       <CookieBanner />
+      <FolderPickerModal />
+      <AuthModal
+        isOpen={favAuthModalOpen}
+        onClose={() => setFavAuthModalOpen(false)}
+        onSuccess={() => setFavAuthModalOpen(false)}
+        title="Connectez-vous pour enregistrer vos favoris"
+        subtitle="Retrouvez vos séjours, véhicules et dossiers sur tous vos appareils"
+      />
       <InfoModal modalKey={infoModalKey} onClose={() => setInfoModalKey(null)} />
       <LightboxModal
         isOpen={lightboxState.isOpen}

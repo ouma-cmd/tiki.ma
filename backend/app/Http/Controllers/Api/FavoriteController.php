@@ -16,24 +16,7 @@ class FavoriteController extends BaseApiController
      */
     protected function getAuthUser(Request $request): ?User
     {
-        $user = auth('sanctum')->user() ?: ($request->user() ?: null);
-        if ($user) {
-            return $user;
-        }
-
-        $userId = $request->header('X-User-Id') ?? $request->input('user_id');
-        if ($userId) {
-            $found = User::find($userId);
-            if ($found) return $found;
-        }
-
-        $email = $request->header('X-User-Email') ?? $request->input('user_email');
-        if ($email) {
-            $found = User::where('email', strtolower(trim($email)))->first();
-            if ($found) return $found;
-        }
-
-        return auth()->user();
+        return auth('sanctum')->user() ?: ($request->user() ?: auth()->user());
     }
 
     /**
@@ -64,16 +47,9 @@ class FavoriteController extends BaseApiController
         $user = $this->getAuthUser($request);
         if (!$user) {
             return response()->json([
-                'success' => true,
-                'favorites' => [],
-                'properties' => [],
-                'cars' => [],
-                'property_ids' => [],
-                'car_ids' => [],
-                'favorite_ids' => [],
-                'total' => 0,
-                'data' => [],
-            ]);
+                'success' => false,
+                'message' => 'Authentification requise.',
+            ], 401);
         }
 
         $favorites = Favorite::where('user_id', $user->id)
@@ -219,9 +195,9 @@ class FavoriteController extends BaseApiController
         $user = $this->getAuthUser($request);
         if (!$user) {
             return response()->json([
-                'success' => true,
-                'is_favorite' => false,
-            ]);
+                'success' => false,
+                'message' => 'Authentification requise.',
+            ], 401);
         }
 
         $propertyId = $request->query('property_id') ?: ($request->query('type') === 'property' ? $request->query('id') : null);

@@ -111,4 +111,154 @@ class AuthOtpAndResetTest extends TestCase
         $user->refresh();
         $this->assertTrue(Hash::check('NewPass123!', $user->password));
     }
+
+    public function test_google_oauth_blocks_host_when_account_is_already_traveler(): void
+    {
+        $googleUser = new \Laravel\Socialite\Two\User();
+        $googleUser->map([
+            'id' => 'google-uid-12345',
+            'name' => 'Oumaima Test',
+            'email' => 'samegmail@gmail.com',
+            'avatar' => 'https://example.com/avatar.jpg',
+        ]);
+        $googleUser->user = ['email_verified' => true];
+
+        $provider = \Mockery::mock(\Laravel\Socialite\Contracts\Provider::class);
+        $provider->shouldReceive('stateless')->andReturnSelf();
+        $provider->shouldReceive('user')->andReturn($googleUser);
+        \Laravel\Socialite\Facades\Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+
+        // 1. Connexion Google en mode voyageur -> crée 1 utilisateur traveler
+        $stateVoyageur = base64_encode(json_encode(['role' => 'voyageur']));
+        $this->get('/auth/google/callback?state=' . urlencode($stateVoyageur))->assertRedirect();
+
+        $this->assertSame(1, User::where('email', 'samegmail@gmail.com')->count());
+        $user = User::where('email', 'samegmail@gmail.com')->first();
+        $this->assertSame('traveler', $user->effective_role);
+
+        // Déconnexion de la session courante avant tentative hôte
+        auth()->logout();
+
+        // 2. Tentative Google avec le même Gmail en mode immo (hôte) -> BLOQUÉE avec message clair
+        $stateImmo = base64_encode(json_encode(['role' => 'immo']));
+        $blocked = $this->get('/auth/google/callback?state=' . urlencode($stateImmo));
+        $blocked->assertRedirect();
+        $location = (string) $blocked->headers->get('Location');
+        $this->assertStringContainsString('/auth/callback', $location);
+        $this->assertStringContainsString('error=role_conflict', $location);
+        $this->assertStringContainsString(urlencode('Ce compte existe déjà en tant que voyageur'), $location);
+
+        // Toujours 1 seul compte, non connecté en host, et sans rôle host ajouté
+        $this->assertGuest();
+        $this->assertSame(1, User::whereRaw('LOWER(email) = ?', ['samegmail@gmail.com'])->count());
+        $user->refresh();
+        $this->assertSame('traveler', $user->effective_role);
+        $this->assertNotContains('host', $user->all_roles);
+    }
+
+    public function test_classic_duplicate_registration_and_classic_then_google_never_create_two_users(): void
+    {
+        // 1. Inscription classique
+        $this->postJson('/api/register', [
+            'name' => 'Premier Compte',
+            'email' => 'unique@tiki.ma',
+            'password' => 'Secret1234!',
+            'password_confirmation' => 'Secret1234!',
+            'role' => 'traveler',
+        ])->assertStatus(201);
+
+        // 2. Deuxième inscription classique avec même e-mail (casse différente) -> 422
+        $dup = $this->postJson('/api/register', [
+            'name' => 'Doublon',
+            'email' => '  UNIQUE@tiki.ma ',
+            'password' => 'Secret1234!',
+            'password_confirmation' => 'Secret1234!',
+            'role' => 'host',
+        ]);
+        $dup->assertStatus(422)->assertJsonValidationErrors(['email']);
+        $this->assertSame(1, User::whereRaw('LOWER(email) = ?', ['unique@tiki.ma'])->count());
+
+        // 3. Connexion Google ultérieure en mode voyageur avec le même e-mail -> associe google_id sur le même compte
+        $googleUser = new \Laravel\Socialite\Two\User();
+        $googleUser->map([
+            'id' => 'google-unique-999',
+            'name' => 'Premier Compte',
+            'email' => 'Unique@tiki.ma',
+        ]);
+        $googleUser->user = ['email_verified' => true];
+
+        $provider = \Mockery::mock(\Laravel\Socialite\Contracts\Provider::class);
+        $provider->shouldReceive('stateless')->andReturnSelf();
+        $provider->shouldReceive('user')->andReturn($googleUser);
+        \Laravel\Socialite\Facades\Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+
+        $stateVoyageur = base64_encode(json_encode(['role' => 'voyageur']));
+        $this->get('/auth/google/callback?state=' . urlencode($stateVoyageur))->assertRedirect();
+
+        $this->assertSame(1, User::whereRaw('LOWER(email) = ?', ['unique@tiki.ma'])->count());
+        $user = User::where('email', 'unique@tiki.ma')->first();
+        $this->assertSame('google-unique-999', $user->google_id);
+        $this->assertSame('traveler', $user->effective_role);
+    }
+
+    public function test_logout_works_for_both_sanctum_spa_session_and_bearer_token(): void
+    {
+        $user = User::create([
+            'name' => 'Logout User',
+            'email' => 'logout@tiki.ma',
+            'password' => Hash::make('Secret1234!'),
+            'role' => 'traveler',
+            'roles' => ['traveler'],
+            'active_role' => 'traveler',
+        ]);
+
+        // 1. Session SPA (TransientToken, comme après Google OAuth)
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/logout')
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        // 2. Token Bearer Sanctum (PersonalAccessToken)
+        auth()->forgetGuards();
+        $plainTextToken = $user->createToken('test-device')->plainTextToken;
+        $this->withHeader('Authorization', 'Bearer ' . $plainTextToken)
+            ->postJson('/api/logout')
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertSame(0, $user->tokens()->count());
+    }
+
+    public function test_google_oauth_creates_mixte_and_auto_accounts_without_falling_back_to_traveler(): void
+    {
+        $googleUserMixte = new \Laravel\Socialite\Two\User();
+        $googleUserMixte->map([
+            'id' => 'google-mixte-111',
+            'name' => 'Mixte Google',
+            'email' => 'mixtegoogle@gmail.com',
+        ]);
+        $googleUserMixte->user = ['email_verified' => true];
+
+        $provider = \Mockery::mock(\Laravel\Socialite\Contracts\Provider::class);
+        $provider->shouldReceive('stateless')->andReturnSelf();
+        $provider->shouldReceive('user')->andReturn($googleUserMixte);
+        \Laravel\Socialite\Facades\Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
+
+        $stateMixte = base64_encode(json_encode(['role' => 'mixte']));
+        $this->get('/auth/google/callback?state=' . urlencode($stateMixte))->assertRedirect();
+
+        $mixteUser = User::where('email', 'mixtegoogle@gmail.com')->firstOrFail();
+        $this->assertSame('mixte', $mixteUser->role);
+        $this->assertSame('mixte', $mixteUser->effective_role);
+        $this->assertContains('host', $mixteUser->all_roles);
+        $this->assertContains('auto', $mixteUser->all_roles);
+        $this->assertContains('traveler', $mixteUser->all_roles);
+
+        // Vérifier /api/me conserve mixte
+        $this->actingAs($mixteUser, 'sanctum')
+            ->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.role', 'mixte')
+            ->assertJsonPath('user.active_role', 'mixte');
+    }
 }

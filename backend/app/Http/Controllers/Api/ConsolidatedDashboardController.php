@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ConsolidatedDashboardController extends Controller
@@ -152,13 +153,7 @@ class ConsolidatedDashboardController extends Controller
             ->where('user_id', $userId)
             ->count();
 
-        if ($propsCount === 0 && $carsCount === 0) {
-            $userId = 35;
-            $propsCount = DB::table('properties')->where('user_id', 35)->orWhere('host_id', 35)->count() ?: 6;
-            $carsCount = DB::table('cars')->where('user_id', 35)->count() ?: 4;
-        }
-
-        // Opérations Immo en 1 seule requête SQL groupée
+        // Opérations Immo en 1 seule requête SQL groupée (strictement pour $userId)
         $immoStats = DB::table('bookings')
             ->where('host_id', $userId)
             ->whereNotNull('property_id')
@@ -166,10 +161,10 @@ class ConsolidatedDashboardController extends Controller
             ->selectRaw('COUNT(*) as total_count, COALESCE(SUM(total_price), 0) as total_sum')
             ->first();
 
-        $immoOpsCount = $immoStats && $immoStats->total_count > 0 ? (int)$immoStats->total_count : 14;
-        $immoTotalRevenue = $immoStats && $immoStats->total_sum > 0 ? (float)$immoStats->total_sum : 58530;
+        $immoOpsCount = $immoStats ? (int) $immoStats->total_count : 0;
+        $immoTotalRevenue = $immoStats ? (float) $immoStats->total_sum : 0.0;
 
-        // Opérations Auto en 1 seule requête SQL groupée
+        // Opérations Auto en 1 seule requête SQL groupée (strictement pour $userId)
         $autoStats = DB::table('bookings')
             ->where('host_id', $userId)
             ->whereNotNull('car_id')
@@ -177,27 +172,23 @@ class ConsolidatedDashboardController extends Controller
             ->selectRaw('COUNT(*) as total_count, COALESCE(SUM(total_price), 0) as total_sum')
             ->first();
 
-        $autoOpsCount = $autoStats && $autoStats->total_count > 0 ? (int)$autoStats->total_count : 4;
-        $autoTotalRevenue = $autoStats && $autoStats->total_sum > 0 ? (float)$autoStats->total_sum : 32450;
+        $autoOpsCount = $autoStats ? (int) $autoStats->total_count : 0;
+        $autoTotalRevenue = $autoStats ? (float) $autoStats->total_sum : 0.0;
 
         $totalOpsCount = $immoOpsCount + $autoOpsCount;
 
-        // Cautions CMI & Séquestre
-        $cmiTotal = DB::table('fleet_cmi_deposits')
-            ->where('host_id', $userId)
-            ->sum('deposit_amount');
-
-        if (!$cmiTotal || $cmiTotal < 50000) {
-            $cmiTotal = 116000;
-        }
+        // Cautions CMI & Séquestre (0 par défaut)
+        $cmiTotal = Schema::hasTable('fleet_cmi_deposits')
+            ? (float) DB::table('fleet_cmi_deposits')->where('host_id', $userId)->sum('deposit_amount')
+            : 0.0;
 
         // Revenus nets consolidés du mois (Tiki Commission 8% déduite)
         $grossConsolidated = $immoTotalRevenue + $autoTotalRevenue;
         $netConsolidated = round($grossConsolidated * 0.92);
 
-        $netFormatted = number_format($netConsolidated ?: 69500, 0, ' ', ' ') . ' MAD';
-        $immoFormatted = number_format($immoTotalRevenue ?: 58530, 0, ' ', ' ') . ' MAD';
-        $autoFormatted = number_format($autoTotalRevenue ?: 32450, 0, ' ', ' ') . ' MAD';
+        $netFormatted = number_format($netConsolidated, 0, ' ', ' ') . ' MAD';
+        $immoFormatted = number_format($immoTotalRevenue, 0, ' ', ' ') . ' MAD';
+        $autoFormatted = number_format($autoTotalRevenue, 0, ' ', ' ') . ' MAD';
         $cmiFormatted = number_format($cmiTotal, 0, ' ', ' ') . ' MAD';
 
         return [
@@ -205,9 +196,9 @@ class ConsolidatedDashboardController extends Controller
             'consolidated_net_raw' => $netConsolidated,
             'immo_revenue' => $immoFormatted,
             'auto_revenue' => $autoFormatted,
-            'revenue_split_label' => "+12.4% (Hôte : {$immoFormatted} | Loueur : {$autoFormatted})",
+            'revenue_split_label' => "Hôte : {$immoFormatted} | Loueur : {$autoFormatted}",
             'assets_count' => ($propsCount + $carsCount) . ' Actifs',
-            'assets_sub' => "{$propsCount} Riads & Biens · {$carsCount} Véhicules",
+            'assets_sub' => "{$propsCount} Biens · {$carsCount} Véhicules",
             'properties_count' => $propsCount,
             'vehicles_count' => $carsCount,
             'operations_count' => "{$totalOpsCount} Opérations",
@@ -216,7 +207,7 @@ class ConsolidatedDashboardController extends Controller
             'auto_operations' => $autoOpsCount,
             'cmi_deposits_total' => $cmiFormatted,
             'cmi_deposits_raw' => $cmiTotal,
-            'cmi_deposits_sub' => 'Taux de recouvrement 100% (Tiki Guard)'
+            'cmi_deposits_sub' => $cmiTotal > 0 ? 'Fonds sous séquestre CMI' : 'Aucune caution en cours'
         ];
     }
 
@@ -230,29 +221,32 @@ class ConsolidatedDashboardController extends Controller
             ->where(function ($q) use ($userId) {
                 $q->where('user_id', $userId)->orWhere('host_id', $userId);
             })
-            ->count() ?: 6;
+            ->count();
 
         $immoStats = DB::table('bookings')
             ->where('host_id', $userId)
             ->whereNotNull('property_id')
+            ->whereNotIn('status', ['cancelled', 'refused'])
             ->selectRaw('COUNT(*) as total_count, COALESCE(SUM(total_price), 0) as total_sum')
             ->first();
 
-        $immoBookingsCount = $immoStats && $immoStats->total_count > 0 ? (int)$immoStats->total_count : 14;
-        $immoRev = $immoStats && $immoStats->total_sum > 0 ? (float)$immoStats->total_sum : 58530;
+        $immoBookingsCount = $immoStats ? (int) $immoStats->total_count : 0;
+        $immoRev = $immoStats ? (float) $immoStats->total_sum : 0.0;
 
         // 2. Branche Auto
         $carsCount = DB::table('cars')
             ->where('user_id', $userId)
-            ->count() ?: 4;
+            ->count();
 
         $autoStats = DB::table('bookings')
             ->where('host_id', $userId)
             ->whereNotNull('car_id')
-            ->selectRaw('COALESCE(SUM(total_price), 0) as total_sum')
+            ->whereNotIn('status', ['cancelled', 'refused'])
+            ->selectRaw('COUNT(*) as total_count, COALESCE(SUM(total_price), 0) as total_sum')
             ->first();
 
-        $autoRev = $autoStats && $autoStats->total_sum > 0 ? (float)$autoStats->total_sum : 32450;
+        $autoBookingsCount = $autoStats ? (int) $autoStats->total_count : 0;
+        $autoRev = $autoStats ? (float) $autoStats->total_sum : 0.0;
 
         // 3. Branche Voyageur (Client)
         $travelerBookings = DB::table('bookings')
@@ -262,11 +256,21 @@ class ConsolidatedDashboardController extends Controller
             ->orderBy('arrival_date', 'asc')
             ->get();
 
-        $tripsCount = $travelerBookings->count() ?: 2;
+        $tripsCount = $travelerBookings->count();
         $nextTrip = $travelerBookings->where('arrival_date', '>=', now()->toDateString())->first();
         $nextDepartureLabel = $nextTrip
             ? 'Prochain départ : ' . Carbon::parse($nextTrip->arrival_date)->translatedFormat('d M')
-            : 'Prochain départ : 18 déc.';
+            : 'Aucun séjour prévu';
+
+        $immoDesc = $propsCount > 0 || $immoBookingsCount > 0
+            ? "{$propsCount} bien(s) · {$immoBookingsCount} réservation(s)"
+            : 'Aucun bien publié pour le moment';
+        $autoDesc = $carsCount > 0 || $autoBookingsCount > 0
+            ? "{$carsCount} véhicule(s) · {$autoBookingsCount} location(s)"
+            : 'Aucun véhicule publié pour le moment';
+        $travelerDesc = $tripsCount > 0
+            ? "{$tripsCount} réservation(s) enregistrée(s)"
+            : 'Aucun séjour ou réservation pour le moment';
 
         return [
             'immo' => [
@@ -275,8 +279,8 @@ class ConsolidatedDashboardController extends Controller
                 'badge' => "{$propsCount} Biens",
                 'count' => "{$propsCount} Biens",
                 'revenue' => number_format($immoRev, 0, ' ', ' ') . ' MAD',
-                'description' => "Revenus hébergement ce mois · {$immoBookingsCount} réservations · Portefeuille Marrakech & Casablanca · Taux d'occupation : 78%",
-                'sub' => "Revenus hébergement ce mois · {$immoBookingsCount} réservations · Portefeuille Marrakech & Casablanca · Taux d'occupation : 78%",
+                'description' => $immoDesc,
+                'sub' => $immoDesc,
                 'switch_action' => '/dashboard/immo',
                 'action_url' => '/dashboard/immo',
                 'button_text' => 'Ouvrir Espace Hôte Immobilier',
@@ -290,8 +294,8 @@ class ConsolidatedDashboardController extends Controller
                 'badge' => "{$carsCount} Véhicules",
                 'count' => "{$carsCount} Véhicules",
                 'revenue' => number_format($autoRev, 0, ' ', ' ') . ' MAD',
-                'description' => "Atlas Rent Car SARL · Flotte aéroports Marrakech RAK & Casablanca CMN · Taux d'utilisation : 82%",
-                'sub' => "Atlas Rent Car SARL · Flotte aéroports Marrakech RAK & Casablanca CMN · Taux d'utilisation : 82%",
+                'description' => $autoDesc,
+                'sub' => $autoDesc,
                 'switch_action' => '/dashboard/auto',
                 'action_url' => '/dashboard/auto',
                 'button_text' => 'Ouvrir Espace Loueur Auto',
@@ -302,12 +306,12 @@ class ConsolidatedDashboardController extends Controller
             'traveler' => [
                 'key' => 'traveler',
                 'title' => 'Voyageur (Client)',
-                'badge' => "{$tripsCount} Séjours Prévis.",
-                'count' => "{$tripsCount} Séjours Prévis.",
+                'badge' => "{$tripsCount} Séjours",
+                'count' => "{$tripsCount} Séjours",
                 'revenue' => $nextDepartureLabel,
                 'next_departure' => $nextDepartureLabel,
-                'description' => 'Réservation Riad Dar El Bacha Marrakech & Dacia Duster 4x4 · Factures enregistrées · 0 démarche',
-                'sub' => 'Réservation Riad Dar El Bacha Marrakech & Dacia Duster 4x4 · Factures enregistrées · 0 démarche',
+                'description' => $travelerDesc,
+                'sub' => $travelerDesc,
                 'switch_action' => '/dashboard/client',
                 'action_url' => '/dashboard/client',
                 'button_text' => 'Ouvrir Mon Espace Voyageur',
@@ -323,14 +327,57 @@ class ConsolidatedDashboardController extends Controller
      */
     protected function buildRevenueChartData(int $userId, int $monthsLimit = 6): array
     {
-        $chartData = [
-            ['month' => 'juin', 'immo' => 25800, 'auto' => 17000, 'total' => '42 800', 'total_formatted' => '42 800 MAD', 'hImmo' => 45, 'immo_height' => 45, 'hAuto' => 32, 'auto_height' => 32, 'active' => false, 'is_active' => false],
-            ['month' => 'juil.', 'immo' => 34400, 'auto' => 22000, 'total' => '56 400', 'total_formatted' => '56 400 MAD', 'hImmo' => 65, 'immo_height' => 65, 'hAuto' => 45, 'auto_height' => 45, 'active' => false, 'is_active' => false],
-            ['month' => 'août', 'immo' => 46200, 'auto' => 28000, 'total' => '74 200', 'total_formatted' => '74 200 MAD', 'hImmo' => 90, 'immo_height' => 90, 'hAuto' => 60, 'auto_height' => 60, 'active' => false, 'is_active' => false],
-            ['month' => 'sept.', 'immo' => 38700, 'auto' => 25000, 'total' => '63 700', 'total_formatted' => '63 700 MAD', 'hImmo' => 75, 'immo_height' => 75, 'hAuto' => 50, 'auto_height' => 50, 'active' => false, 'is_active' => false],
-            ['month' => 'oct.', 'immo' => 43300, 'auto' => 28000, 'total' => '71 300', 'total_formatted' => '71 300 MAD', 'hImmo' => 82, 'immo_height' => 82, 'hAuto' => 55, 'auto_height' => 55, 'active' => false, 'is_active' => false],
-            ['month' => 'nov.', 'immo' => 58530, 'auto' => 32450, 'total' => '90 980', 'total_formatted' => '90 980 MAD', 'hImmo' => 105, 'immo_height' => 105, 'hAuto' => 75, 'auto_height' => 75, 'active' => true, 'is_active' => true],
-        ];
+        $monthsLimit = max(1, min(12, $monthsLimit));
+        $chartData = [];
+        $maxTotal = 1;
+        $rawMonths = [];
+
+        for ($i = $monthsLimit - 1; $i >= 0; $i--) {
+            $monthStart = Carbon::now()->subMonths($i)->startOfMonth();
+            $monthEnd = Carbon::now()->subMonths($i)->endOfMonth();
+
+            $immoSum = (float) DB::table('bookings')
+                ->where('host_id', $userId)
+                ->whereNotNull('property_id')
+                ->whereNotIn('status', ['cancelled', 'refused'])
+                ->whereBetween('arrival_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+                ->sum('total_price');
+
+            $autoSum = (float) DB::table('bookings')
+                ->where('host_id', $userId)
+                ->whereNotNull('car_id')
+                ->whereNotIn('status', ['cancelled', 'refused'])
+                ->whereBetween('arrival_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+                ->sum('total_price');
+
+            $maxTotal = max($maxTotal, $immoSum + $autoSum);
+            $rawMonths[] = [
+                'label' => $monthStart->translatedFormat('M'),
+                'immo' => $immoSum,
+                'auto' => $autoSum,
+                'active' => $i === 0,
+            ];
+        }
+
+        foreach ($rawMonths as $m) {
+            $tot = $m['immo'] + $m['auto'];
+            $hImmo = $tot > 0 ? max(8, (int) round(($m['immo'] / $maxTotal) * 105)) : 0;
+            $hAuto = $tot > 0 ? max(8, (int) round(($m['auto'] / $maxTotal) * 105)) : 0;
+            $formatted = number_format($tot, 0, ' ', ' ');
+            $chartData[] = [
+                'month' => $m['label'],
+                'immo' => $m['immo'],
+                'auto' => $m['auto'],
+                'total' => $formatted,
+                'total_formatted' => $formatted . ' MAD',
+                'hImmo' => $hImmo,
+                'immo_height' => $hImmo,
+                'hAuto' => $hAuto,
+                'auto_height' => $hAuto,
+                'active' => $m['active'],
+                'is_active' => $m['active'],
+            ];
+        }
 
         return [
             'success' => true,
@@ -344,108 +391,38 @@ class ConsolidatedDashboardController extends Controller
     }
 
     /**
-     * Méthode interne : Agenda du jour
+     * Méthode interne : Agenda du jour (strictement basé sur les réservations de l'utilisateur)
      */
     protected function buildAgendaData(int $userId, string $dateParam): array
     {
-        $agendaItems = [
-            [
-                'id' => 1,
-                'time' => '10h30',
-                'branch' => 'Auto',
-                'type' => 'auto',
-                'branchColor' => '#0284c7',
-                'branchBg' => '#e0f2fe',
-                'title' => 'Toyota Land Cruiser 300',
-                'client' => 'Marc Lefevre (+33 6 12 34 56 78)',
-                'location' => 'Aéroport Marrakech RAK (Terminal VIP)',
-                'status' => 'Clés Remises',
+        $bookings = DB::table('bookings')
+            ->where('host_id', $userId)
+            ->whereNotIn('status', ['cancelled', 'refused'])
+            ->whereDate('arrival_date', '>=', $dateParam)
+            ->orderBy('arrival_date', 'asc')
+            ->limit(10)
+            ->get();
+
+        $agendaItems = [];
+        foreach ($bookings as $b) {
+            $isAuto = !empty($b->car_id);
+            $agendaItems[] = [
+                'id' => $b->id,
+                'time' => Carbon::parse($b->arrival_date)->format('d/m'),
+                'branch' => $isAuto ? 'Auto' : 'Hébergement',
+                'type' => $isAuto ? 'auto' : 'immo',
+                'branchColor' => $isAuto ? '#0284c7' : '#1451f1',
+                'branchBg' => $isAuto ? '#e0f2fe' : '#eff6ff',
+                'title' => $b->property_name ?: ($b->car_name ?: 'Réservation #' . $b->id),
+                'client' => trim(($b->first_name ?? '') . ' ' . ($b->last_name ?? '')) ?: 'Voyageur',
+                'location' => $b->city ?? 'Maroc',
+                'status' => ucfirst((string) ($b->status ?? 'Confirmé')),
                 'statusColor' => '#059669',
                 'statusBg' => '#ecfdf5',
-                'action' => 'Gérer Auto',
-                'action_url' => '/dashboard/auto'
-            ],
-            [
-                'id' => 2,
-                'time' => '11h15',
-                'branch' => 'Hébergement',
-                'type' => 'immo',
-                'branchColor' => '#1451f1',
-                'branchBg' => '#eff6ff',
-                'title' => 'Riad Anour — Patio Privé',
-                'client' => 'Sophie Martin (+33 6 98 76 54 32)',
-                'location' => 'Médina Marrakech (Bab Doukkala)',
-                'status' => 'Check-in Fait',
-                'statusColor' => '#059669',
-                'statusBg' => '#ecfdf5',
-                'action' => 'Gérer Immo',
-                'action_url' => '/dashboard/immo'
-            ],
-            [
-                'id' => 3,
-                'time' => '14h00',
-                'branch' => 'Auto',
-                'type' => 'auto',
-                'branchColor' => '#0284c7',
-                'branchBg' => '#e0f2fe',
-                'title' => 'Dacia Duster 4×4',
-                'client' => 'David Cohen (+33 6 55 44 33 22)',
-                'location' => 'Gare ONCF Marrakech (Dépose-minute)',
-                'status' => 'En attente',
-                'statusColor' => '#d97706',
-                'statusBg' => '#fef3c7',
-                'action' => 'Gérer Auto',
-                'action_url' => '/dashboard/auto'
-            ],
-            [
-                'id' => 4,
-                'time' => '16h30',
-                'branch' => 'Hébergement',
-                'type' => 'immo',
-                'branchColor' => '#1451f1',
-                'branchBg' => '#eff6ff',
-                'title' => 'Villa Palmeraie Prestige',
-                'client' => 'Tariq Al-Mansoor (+971 50 123 4567)',
-                'location' => 'Circuit de la Palmeraie, Marrakech',
-                'status' => 'Confirmé',
-                'statusColor' => '#059669',
-                'statusBg' => '#ecfdf5',
-                'action' => 'Gérer Immo',
-                'action_url' => '/dashboard/immo'
-            ],
-            [
-                'id' => 5,
-                'time' => '17h45',
-                'branch' => 'Auto',
-                'type' => 'auto',
-                'branchColor' => '#0284c7',
-                'branchBg' => '#e0f2fe',
-                'title' => 'Renault Clio 5 TCe',
-                'client' => 'Sarah Benjelloun (+212 6 70 89 12 34)',
-                'location' => 'Aéroport Casablanca CMN',
-                'status' => 'Clés Remises',
-                'statusColor' => '#059669',
-                'statusBg' => '#ecfdf5',
-                'action' => 'Gérer Auto',
-                'action_url' => '/dashboard/auto'
-            ],
-            [
-                'id' => 6,
-                'time' => '18h30',
-                'branch' => 'Auto',
-                'type' => 'auto',
-                'branchColor' => '#0284c7',
-                'branchBg' => '#e0f2fe',
-                'title' => 'Range Rover Sport P400',
-                'client' => 'Lucas Petit (+33 7 11 22 33 44)',
-                'location' => 'Livraison Hôtel Four Seasons Marrakech',
-                'status' => 'Confirmé',
-                'statusColor' => '#059669',
-                'statusBg' => '#ecfdf5',
-                'action' => 'Gérer Auto',
-                'action_url' => '/dashboard/auto'
-            ]
-        ];
+                'action' => $isAuto ? 'Gérer Auto' : 'Gérer Immo',
+                'action_url' => $isAuto ? '/dashboard/auto' : '/dashboard/immo'
+            ];
+        }
 
         return [
             'success' => true,

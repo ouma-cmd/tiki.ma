@@ -26,11 +26,18 @@ export const AuthPage = ({
     (typeof initialMode === "object" ? initialMode.mode : initialMode) ||
     "signup";
   // "Créer un compte" / signup -> 0 (Je voyage / traveler) par défaut, 1 uniquement si urlRole === "host"
-  const targetRole = urlRole || (typeof initialRole === "string" ? initialRole : "traveler");
+  const targetRole =
+    urlRole || (typeof initialRole === "string" ? initialRole : "traveler");
   const defaultSegForMode = targetRole === "host" ? 1 : 0;
   const initialRoleSeg = defaultSegForMode;
 
   const [mode, setMode] = useState(parsedMode);
+  const [identifierStep, setIdentifierStep] = useState(
+    () => !urlMode && location.pathname === "/auth",
+  );
+  const [identifier, setIdentifier] = useState("");
+  const [identifierLoading, setIdentifierLoading] = useState(false);
+  const [phone, setPhone] = useState("");
   const [segActive, setSegActive] = useState(initialRoleSeg);
   const [rentImmo, setRentImmo] = useState(true);
   const [rentAuto, setRentAuto] = useState(false);
@@ -59,7 +66,9 @@ export const AuthPage = ({
   // Afficher les éventuelles erreurs OAuth retournées dans l'URL
   useEffect(() => {
     if (msgParam || errorParam) {
-      showToast(msgParam || "Erreur ou annulation lors de la connexion externe.");
+      showToast(
+        msgParam || "Erreur ou annulation lors de la connexion externe.",
+      );
     }
   }, [errorParam, msgParam, showToast]);
 
@@ -86,6 +95,7 @@ export const AuthPage = ({
     setOtpStep(false);
     setOtpCode("");
     setForgotStep(null);
+    setIdentifierStep(false);
     setResetOtp("");
     setNewPassword("");
     setConfirmNewPassword("");
@@ -96,6 +106,47 @@ export const AuthPage = ({
       setSegActive(nextMode === "login" ? 0 : 1);
       return nextMode;
     });
+  };
+
+  const handleIdentifierContinue = async (e) => {
+    e.preventDefault();
+    const cleanId = identifier.trim();
+    if (!cleanId) {
+      showToast("Veuillez saisir votre numéro de téléphone ou adresse e-mail.");
+      return;
+    }
+
+    setIdentifierLoading(true);
+    try {
+      const res = await authApi.checkIdentifier(cleanId);
+      if (res?.type === "phone") {
+        setPhone(res.identifier || cleanId);
+        if (res?.exists) {
+          setEmail(res.identifier || cleanId);
+        } else {
+          setEmail("");
+        }
+      } else {
+        setEmail(res?.identifier || cleanId.toLowerCase());
+      }
+
+      setMode(res?.exists ? "login" : "signup");
+      setIdentifierStep(false);
+      if (res?.exists) {
+        showToast(
+          "Compte trouvé ! Saisissez votre mot de passe pour continuer.",
+        );
+      } else {
+        showToast("Nouveau compte — complétez votre inscription.");
+      }
+    } catch (err) {
+      showToast(
+        err?.response?.data?.message ||
+          "Veuillez saisir une adresse e-mail ou un numéro de téléphone valide.",
+      );
+    } finally {
+      setIdentifierLoading(false);
+    }
   };
 
   const handleForgotSubmit = async (e) => {
@@ -131,7 +182,9 @@ export const AuthPage = ({
       return;
     }
     if (newPassword.length < 8) {
-      showToast("Le nouveau mot de passe doit comporter au moins 8 caractères.");
+      showToast(
+        "Le nouveau mot de passe doit comporter au moins 8 caractères.",
+      );
       return;
     }
     if (newPassword.trim() !== confirmNewPassword.trim()) {
@@ -198,7 +251,9 @@ export const AuthPage = ({
         return;
       }
       if (segActive === 1 && !rentImmo && !rentAuto) {
-        showToast("Veuillez sélectionner au moins une activité (Bien immobilier ou Auto)");
+        showToast(
+          "Veuillez sélectionner au moins une activité (Bien immobilier ou Auto)",
+        );
         return;
       }
 
@@ -213,10 +268,7 @@ export const AuthPage = ({
       const resolvedRoles =
         segActive === 0
           ? ["traveler"]
-          : [
-              ...(rentImmo ? ["host"] : []),
-              ...(rentAuto ? ["auto"] : []),
-            ];
+          : [...(rentImmo ? ["host"] : []), ...(rentAuto ? ["auto"] : [])];
 
       // Étape 1 : Envoi du code OTP par e-mail avant création du compte
       if (!otpStep) {
@@ -224,7 +276,10 @@ export const AuthPage = ({
         try {
           const otpRes = await authApi.sendOtp(normalizedEmail);
           setOtpStep(true);
-          showToast(otpRes?.message || `Code de vérification envoyé à ${normalizedEmail}`);
+          showToast(
+            otpRes?.message ||
+              `Code de vérification envoyé à ${normalizedEmail}`,
+          );
         } catch (err) {
           const errorMsg =
             err?.response?.data?.message ||
@@ -248,6 +303,7 @@ export const AuthPage = ({
           fullName: fullName.trim(),
           name: fullName.trim(),
           email: normalizedEmail,
+          phone: phone.trim() || undefined,
           password: cleanPassword,
           password_confirmation: confirmPassword.trim(),
           role: resolvedRole,
@@ -286,8 +342,10 @@ export const AuthPage = ({
 
         let targetRoute = "/dashboard/client";
         if (normalizedRole === "mixte") targetRoute = "/dashboard/mixte";
-        else if (normalizedRole === "host" || normalizedRole === "immo") targetRoute = "/dashboard/host-immo";
-        else if (normalizedRole === "auto") targetRoute = "/dashboard/host-auto";
+        else if (normalizedRole === "host" || normalizedRole === "immo")
+          targetRoute = "/dashboard/host-immo";
+        else if (normalizedRole === "auto")
+          targetRoute = "/dashboard/host-auto";
         else if (normalizedRole === "admin") targetRoute = "/dashboard/admin";
 
         const destination = location.state?.from || targetRoute;
@@ -314,7 +372,11 @@ export const AuthPage = ({
     // ==========================================
     const roleSelected = segActive === 1 ? "immo" : "voyageur";
     try {
-      const res = await authApi.login(normalizedEmail, cleanPassword, roleSelected);
+      const res = await authApi.login(
+        normalizedEmail,
+        cleanPassword,
+        roleSelected,
+      );
 
       if (res && (res.token || res.user || res.success)) {
         const token = res.token || res.data?.token;
@@ -331,12 +393,17 @@ export const AuthPage = ({
 
         // Redirection instantanée selon le rôle réel stocké en base
         let targetRoute = "/dashboard/client";
-        if (rawRole === "host" || rawRole === "immo") targetRoute = "/dashboard/host-immo";
+        if (rawRole === "host" || rawRole === "immo")
+          targetRoute = "/dashboard/host-immo";
         else if (rawRole === "auto") targetRoute = "/dashboard/partner-auto";
         else if (rawRole === "traveler" || rawRole === "user")
           targetRoute = "/dashboard/client";
         else if (rawRole === "admin") targetRoute = "/dashboard/admin";
-        else if (rawRole === "mixte" || rawRole === "mixed" || rawRole === "profile")
+        else if (
+          rawRole === "mixte" ||
+          rawRole === "mixed" ||
+          rawRole === "profile"
+        )
           targetRoute = "/dashboard/mixte";
         else if (res.redirect_to || res.redirect_url)
           targetRoute = res.redirect_to || res.redirect_url;
@@ -382,7 +449,8 @@ export const AuthPage = ({
   const handleSocialLogin = async (provider) => {
     // Rôle choisi à l'écran : 0 = "Je voyage" -> "voyageur", 1 = "Je loue mon bien" -> "immo"
     const selectedRole = segActive === 1 ? "immo" : "voyageur";
-    const roleLabel = selectedRole === "immo" ? "Je loue mon bien" : "Je voyage";
+    const roleLabel =
+      selectedRole === "immo" ? "Je loue mon bien" : "Je voyage";
     const providerKey = String(provider).toLowerCase();
 
     showToast(`Connexion via ${provider} (${roleLabel})...`);
@@ -528,10 +596,42 @@ export const AuthPage = ({
 
         {/* Right column: Form */}
         <div className="f">
-          <h2 id="rt">{s ? "Créer un compte" : "Connexion"}</h2>
+          <div style={{ marginBottom: "10px" }}>
+            <BrandLogo size="sm" />
+          </div>
+          <h2 id="rt">
+            {identifierStep
+              ? "Bienvenue sur tiki.ma"
+              : s
+                ? "Créer un compte"
+                : "Connexion"}
+          </h2>
           <span style={{ color: "var(--m)" }} id="rs">
-            {s ? "Rejoignez 80 000+ membres Tiki" : "Heureux de vous revoir"}
+            {identifierStep
+              ? "Connectez-vous ou créez votre compte en quelques secondes"
+              : s
+                ? "Rejoignez 80 000+ membres Tiki"
+                : "Heureux de vous revoir"}
           </span>
+
+          {(msgParam || errorParam) && (
+            <div
+              role="alert"
+              style={{
+                marginTop: "12px",
+                padding: "10px 14px",
+                borderRadius: "10px",
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                color: "#b91c1c",
+                fontSize: "0.84rem",
+                fontWeight: 600,
+                lineHeight: 1.45,
+              }}
+            >
+              {msgParam || "Erreur ou annulation lors de la connexion externe."}
+            </div>
+          )}
 
           {!hideSeg && (
             <div className="seg">
@@ -568,7 +668,9 @@ export const AuthPage = ({
                   gap: "8px",
                   padding: "10px 12px",
                   borderRadius: "10px",
-                  border: rentImmo ? "1.5px solid #0A6BFF" : "1px solid #cbd5e1",
+                  border: rentImmo
+                    ? "1.5px solid #0A6BFF"
+                    : "1px solid #cbd5e1",
                   background: rentImmo ? "#eff6ff" : "#ffffff",
                   cursor: "pointer",
                   fontSize: "0.84rem",
@@ -592,7 +694,9 @@ export const AuthPage = ({
                   gap: "8px",
                   padding: "10px 12px",
                   borderRadius: "10px",
-                  border: rentAuto ? "1.5px solid #0A6BFF" : "1px solid #cbd5e1",
+                  border: rentAuto
+                    ? "1.5px solid #0A6BFF"
+                    : "1px solid #cbd5e1",
                   background: rentAuto ? "#eff6ff" : "#ffffff",
                   cursor: "pointer",
                   fontSize: "0.84rem",
@@ -612,7 +716,14 @@ export const AuthPage = ({
           )}
 
           {s && segActive === 1 && rentImmo && rentAuto && !otpStep && (
-            <div style={{ fontSize: "0.78rem", color: "#059669", fontWeight: 700, marginBottom: "10px" }}>
+            <div
+              style={{
+                fontSize: "0.78rem",
+                color: "#059669",
+                fontWeight: 700,
+                marginBottom: "10px",
+              }}
+            >
               ✓ Profil mixte sélectionné (Immobilier + Automobile)
             </div>
           )}
@@ -640,9 +751,49 @@ export const AuthPage = ({
             </>
           )}
 
-          <form onSubmit={forgotStep ? handleForgotSubmit : handleSubmit}>
-            {forgotStep ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
+          <form
+            onSubmit={
+              identifierStep
+                ? handleIdentifierContinue
+                : forgotStep
+                  ? handleForgotSubmit
+                  : handleSubmit
+            }
+          >
+            {identifierStep ? (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  marginTop: "8px",
+                }}
+              >
+                <label>Téléphone ou adresse e-mail</label>
+                <input
+                  type="text"
+                  placeholder="Ex: +212 6 12 34 56 78 ou vous@exemple.com"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  required
+                />
+                <button
+                  className="bt w"
+                  type="submit"
+                  disabled={identifierLoading}
+                >
+                  {identifierLoading ? "Vérification..." : "Continuer"}
+                </button>
+              </div>
+            ) : forgotStep ? (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  marginTop: "8px",
+                }}
+              >
                 <div
                   style={{
                     background: "#eff6ff",
@@ -654,13 +805,15 @@ export const AuthPage = ({
                     lineHeight: 1.5,
                   }}
                 >
-                  {forgotStep === "request"
-                    ? "Saisissez votre adresse e-mail pour recevoir un code de réinitialisation à 6 chiffres (valable 10 minutes)."
-                    : (
-                      <>
-                        Un code à 6 chiffres a été envoyé à <strong>{email.trim().toLowerCase()}</strong> si un compte y est associé.
-                      </>
-                    )}
+                  {forgotStep === "request" ? (
+                    "Saisissez votre adresse e-mail pour recevoir un code de réinitialisation à 6 chiffres (valable 10 minutes)."
+                  ) : (
+                    <>
+                      Un code à 6 chiffres a été envoyé à{" "}
+                      <strong>{email.trim().toLowerCase()}</strong> si un compte
+                      y est associé.
+                    </>
+                  )}
                 </div>
 
                 <label>Email</label>
@@ -682,8 +835,17 @@ export const AuthPage = ({
                       maxLength={6}
                       placeholder="Ex: 123456"
                       value={resetOtp}
-                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                      style={{ textAlign: "center", fontSize: "1.2rem", fontWeight: 800, letterSpacing: "0.25em" }}
+                      onChange={(e) =>
+                        setResetOtp(
+                          e.target.value.replace(/\D/g, "").slice(0, 6),
+                        )
+                      }
+                      style={{
+                        textAlign: "center",
+                        fontSize: "1.2rem",
+                        fontWeight: 800,
+                        letterSpacing: "0.25em",
+                      }}
                       required
                     />
 
@@ -704,11 +866,18 @@ export const AuthPage = ({
                       onChange={(e) => setConfirmNewPassword(e.target.value)}
                       required
                     />
-                    {confirmNewPassword && newPassword !== confirmNewPassword && (
-                      <div style={{ color: "#dc2626", fontSize: "0.78rem", fontWeight: 600 }}>
-                        Les mots de passe ne sont pas identiques.
-                      </div>
-                    )}
+                    {confirmNewPassword &&
+                      newPassword !== confirmNewPassword && (
+                        <div
+                          style={{
+                            color: "#dc2626",
+                            fontSize: "0.78rem",
+                            fontWeight: 600,
+                          }}
+                        >
+                          Les mots de passe ne sont pas identiques.
+                        </div>
+                      )}
                   </>
                 )}
 
@@ -727,10 +896,15 @@ export const AuthPage = ({
                     onClick={async () => {
                       setForgotLoading(true);
                       try {
-                        const r = await authApi.forgotPassword(email.trim().toLowerCase());
+                        const r = await authApi.forgotPassword(
+                          email.trim().toLowerCase(),
+                        );
                         showToast(r?.message || "Nouveau code envoyé !");
                       } catch (err) {
-                        showToast(err?.response?.data?.message || "Impossible de renvoyer le code.");
+                        showToast(
+                          err?.response?.data?.message ||
+                            "Impossible de renvoyer le code.",
+                        );
                       } finally {
                         setForgotLoading(false);
                       }
@@ -769,7 +943,14 @@ export const AuthPage = ({
                 </button>
               </div>
             ) : s && otpStep ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  marginTop: "8px",
+                }}
+              >
                 <div
                   style={{
                     background: "#eff6ff",
@@ -780,7 +961,9 @@ export const AuthPage = ({
                     color: "#0f172a",
                   }}
                 >
-                  Un code de vérification à 6 chiffres a été envoyé à <strong>{email.trim().toLowerCase()}</strong> (valable 10 minutes).
+                  Un code de vérification à 6 chiffres a été envoyé à{" "}
+                  <strong>{email.trim().toLowerCase()}</strong> (valable 10
+                  minutes).
                 </div>
 
                 <label>Code de vérification (OTP) *</label>
@@ -790,30 +973,62 @@ export const AuthPage = ({
                   maxLength={6}
                   placeholder="Ex: 123456"
                   value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  style={{ textAlign: "center", letterSpacing: "6px", fontWeight: 800, fontSize: "1.1rem" }}
+                  onChange={(e) =>
+                    setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  style={{
+                    textAlign: "center",
+                    letterSpacing: "6px",
+                    fontWeight: 800,
+                    fontSize: "1.1rem",
+                  }}
                   required
                 />
 
-                <button className="bt w" id="rb" type="submit" disabled={otpLoading}>
-                  {otpLoading ? "Vérification en cours..." : "Vérifier et créer mon compte"}
+                <button
+                  className="bt w"
+                  id="rb"
+                  type="submit"
+                  disabled={otpLoading}
+                >
+                  {otpLoading
+                    ? "Vérification en cours..."
+                    : "Vérifier et créer mon compte"}
                 </button>
 
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "0.8rem",
+                  }}
+                >
                   <button
                     type="button"
                     onClick={async () => {
                       setOtpLoading(true);
                       try {
-                        const r = await authApi.sendOtp(email.trim().toLowerCase());
+                        const r = await authApi.sendOtp(
+                          email.trim().toLowerCase(),
+                        );
                         showToast(r?.message || "Nouveau code OTP envoyé !");
                       } catch (err) {
-                        showToast(err?.response?.data?.message || "Erreur lors du renvoi");
+                        showToast(
+                          err?.response?.data?.message ||
+                            "Erreur lors du renvoi",
+                        );
                       } finally {
                         setOtpLoading(false);
                       }
                     }}
-                    style={{ background: "none", border: "none", color: "#2563eb", fontWeight: 600, cursor: "pointer", padding: 0 }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#2563eb",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
                   >
                     Renvoyer le code
                   </button>
@@ -823,7 +1038,14 @@ export const AuthPage = ({
                       setOtpStep(false);
                       setOtpCode("");
                     }}
-                    style={{ background: "none", border: "none", color: "#64748b", fontWeight: 600, cursor: "pointer", padding: 0 }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#64748b",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
                   >
                     Modifier mes informations
                   </button>
@@ -831,104 +1053,136 @@ export const AuthPage = ({
               </div>
             ) : (
               <>
-            <div id="nm" style={{ display: s ? "block" : "none" }}>
-              <label>Nom complet</label>
-              <input
-                placeholder="Votre nom complet"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
-            </div>
+                <div id="nm" style={{ display: s ? "block" : "none" }}>
+                  <label>Nom complet</label>
+                  <input
+                    placeholder="Votre nom complet"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                  />
+                </div>
 
-            <label>Email</label>
-            <input
-              type="email"
-              placeholder="exemple@email.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-
-            <label>Mot de passe</label>
-            <input
-              type="password"
-              placeholder="8 caractères minimum"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-
-            {!s && (
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "6px" }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForgotStep("request");
-                    setResetOtp("");
-                    setNewPassword("");
-                    setConfirmNewPassword("");
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    padding: 0,
-                    color: "var(--r)",
-                    fontSize: "0.8rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  Mot de passe oublié ?
-                </button>
-              </div>
-            )}
-
-            {s && (
-              <>
-                <label>Confirmer le mot de passe</label>
+                <label>{s ? "Email" : "Téléphone ou e-mail"}</label>
                 <input
-                  type="password"
-                  placeholder="Retapez votre mot de passe"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  type={s ? "email" : "text"}
+                  autoComplete={s ? "email" : "username"}
+                  placeholder={
+                    s ? "exemple@email.com" : "+212 6... ou exemple@email.com"
+                  }
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   required
                 />
-                {confirmPassword && password !== confirmPassword && (
-                  <div style={{ color: "#dc2626", fontSize: "0.78rem", fontWeight: 600, marginTop: "4px" }}>
-                    Les mots de passe ne sont pas identiques.
+                {s && (
+                  <>
+                    <label>Téléphone (optionnel)</label>
+                    <input
+                      type="tel"
+                      placeholder="+212 6 12 34 56 78"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </>
+                )}
+
+                <label>Mot de passe</label>
+                <input
+                  type="password"
+                  autoComplete={s ? "new-password" : "current-password"}
+                  placeholder="8 caractères minimum"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+
+                {!s && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      marginTop: "6px",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep("request");
+                        setResetOtp("");
+                        setNewPassword("");
+                        setConfirmNewPassword("");
+                      }}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        padding: 0,
+                        color: "var(--r)",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Mot de passe oublié ?
+                    </button>
                   </div>
                 )}
-              </>
-            )}
 
-            {s && (
-              <label
-                style={{
-                  display: "flex",
-                  gap: "8px",
-                  fontWeight: 400,
-                  margin: "14px 0",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  style={{ accentColor: "var(--r)" }}
-                  checked={acceptTerms}
-                  onChange={(e) => setAcceptTerms(e.target.checked)}
-                />
-                J’accepte les CGU et la politique de confidentialité
-              </label>
-            )}
+                {s && (
+                  <>
+                    <label>Confirmer le mot de passe</label>
+                    <input
+                      type="password"
+                      placeholder="Retapez votre mot de passe"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      required
+                    />
+                    {confirmPassword && password !== confirmPassword && (
+                      <div
+                        style={{
+                          color: "#dc2626",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          marginTop: "4px",
+                        }}
+                      >
+                        Les mots de passe ne sont pas identiques.
+                      </div>
+                    )}
+                  </>
+                )}
 
-            <button
-              className="bt w"
-              id="rb"
-              type="submit"
-              disabled={otpLoading}
-              style={{ marginTop: s ? "0" : "18px" }}
-            >
-              {otpLoading ? "Envoi du code..." : (s ? "Créer mon compte" : "Se connecter")}
-            </button>
+                {s && (
+                  <label
+                    style={{
+                      display: "flex",
+                      gap: "8px",
+                      fontWeight: 400,
+                      margin: "14px 0",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      style={{ accentColor: "var(--r)" }}
+                      checked={acceptTerms}
+                      onChange={(e) => setAcceptTerms(e.target.checked)}
+                    />
+                    J’accepte les CGU et la politique de confidentialité
+                  </label>
+                )}
+
+                <button
+                  className="bt w"
+                  id="rb"
+                  type="submit"
+                  disabled={otpLoading}
+                  style={{ marginTop: s ? "0" : "18px" }}
+                >
+                  {otpLoading
+                    ? "Envoi du code..."
+                    : s
+                      ? "Créer mon compte"
+                      : "Se connecter"}
+                </button>
               </>
             )}
           </form>

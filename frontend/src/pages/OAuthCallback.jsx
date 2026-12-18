@@ -49,7 +49,8 @@ export const OAuthCallback = () => {
 
     if (error) {
       showToast(message || "Connexion annulée ou refusée.");
-      navigate('/login?error=' + encodeURIComponent(error), { replace: true });
+      const msgQuery = message ? `&message=${encodeURIComponent(message)}` : '';
+      navigate('/login?error=' + encodeURIComponent(error) + msgQuery, { replace: true });
       return;
     }
 

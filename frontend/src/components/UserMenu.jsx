@@ -159,6 +159,18 @@ export const UserMenu = () => {
                 <span>{dashboardInfo.label}</span>
               </button>
 
+              <button type="button" onClick={() => handleNav('/dashboard/client?tab=favorites')}>
+                Favoris &amp; Dossiers séjour
+              </button>
+
+              <button type="button" onClick={() => handleNav('/dashboard/client?tab=messages')}>
+                Messages
+              </button>
+
+              <button type="button" onClick={() => handleNav('/dashboard/client?tab=settings')}>
+                Mon profil
+              </button>
+
               {isTraveler && (
                 <button type="button" onClick={() => handleNav('/book')}>
                   Mes réservations

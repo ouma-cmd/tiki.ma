@@ -36,7 +36,17 @@ export const SearchPage = ({
   const [minRating, setMinRating] = useState(0);
   const [sortBy, setSortBy] = useState('0'); // 0: pertinence, 1: prix, 2: notes
   const [mapOpen, setMapOpen] = useState(urlMap);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const [filtersModalOpen, setFiltersModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mapExpanded) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMapExpanded(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mapExpanded]);
 
   // Split-View automatique dès qu'une ville est sélectionnée (ex: Marrakech) ou que la carte est demandée
   const isCitySelected = Boolean(
@@ -153,8 +163,12 @@ export const SearchPage = ({
   const activeSelectedCityName = useMemo(() => {
     if (selectedCities.length > 0) return selectedCities[0];
     if (activeDestination && activeDestination.trim() !== '') {
-      const match = availableCities.find((c) => c.toLowerCase() === activeDestination.toLowerCase().trim());
-      if (match) return match;
+      const q = activeDestination.toLowerCase().trim();
+      if (q === 'autour de moi') return '';
+      const exact = availableCities.find((c) => c.toLowerCase() === q);
+      if (exact) return exact;
+      const partial = availableCities.find((c) => q.includes(c.toLowerCase()) || c.toLowerCase().includes(q));
+      if (partial) return partial;
     }
     return '';
   }, [selectedCities, activeDestination, availableCities]);
@@ -184,12 +198,16 @@ export const SearchPage = ({
       // Destination Search query
       if (activeDestination) {
         const q = activeDestination.toLowerCase().trim();
-        const matchingCity = availableCities.find((c) => c.toLowerCase() === q);
-        if (matchingCity) {
-          if (item.city?.toLowerCase() !== matchingCity.toLowerCase()) return false;
-        } else {
-          const text = `${item.city} ${item.name || item.title} ${item.type}`.toLowerCase();
-          if (!text.includes(q)) return false;
+        if (q && q !== 'autour de moi') {
+          const matchingCity =
+            availableCities.find((c) => c.toLowerCase() === q) ||
+            availableCities.find((c) => q.includes(c.toLowerCase()) || c.toLowerCase().includes(q));
+          if (matchingCity) {
+            if (item.city?.toLowerCase() !== matchingCity.toLowerCase()) return false;
+          } else {
+            const text = `${item.city} ${item.name || item.title} ${item.type}`.toLowerCase();
+            if (!text.includes(q)) return false;
+          }
         }
       }
 
@@ -319,9 +337,16 @@ export const SearchPage = ({
               alignItems: 'center',
               gap: '6px',
             }}
-            onClick={() => setMapOpen(!mapOpen)}
+            onClick={() => {
+              if (isSplitView) {
+                setMapExpanded((prev) => !prev);
+              } else {
+                setMapOpen(true);
+              }
+            }}
           >
-            <Icon name={isSplitView ? 'list' : 'map'} /> {isSplitView ? 'Plein écran' : 'Carte'}
+            <Icon name={isSplitView ? (mapExpanded ? 'list' : 'map') : 'map'} />{' '}
+            {isSplitView ? (mapExpanded ? 'Vue partagée' : 'Agrandir la carte') : 'Carte'}
           </button>
         </div>
       </div>
@@ -427,21 +452,39 @@ export const SearchPage = ({
           {/* Droite : Carte OpenStreetMap interactive centrée sur la ville */}
           <div
             className="search-split-map-col"
-            style={{
-              position: 'sticky',
-              top: '90px',
-              height: 'calc(100vh - 170px)',
-              borderRadius: '18px',
-              overflow: 'hidden',
-              boxShadow: '0 4px 24px rgba(0,0,0,0.08)',
-              border: '1px solid #e2e8f0',
-            }}
+            style={
+              mapExpanded
+                ? {
+                    position: 'fixed',
+                    top: '176px',
+                    left: '16px',
+                    right: '16px',
+                    bottom: '16px',
+                    zIndex: 950,
+                    borderRadius: '18px',
+                    overflow: 'hidden',
+                    boxShadow: '0 20px 50px rgba(15, 23, 42, 0.28)',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                  }
+                : {
+                    position: 'sticky',
+                    top: '90px',
+                    height: 'calc(100vh - 170px)',
+                    borderRadius: '18px',
+                    overflow: 'hidden',
+                    boxShadow: '0 4px 24px rgba(0,0,0,0.08)',
+                    border: '1px solid #e2e8f0',
+                  }
+            }
           >
             <PropertyMap
               properties={filteredProperties}
               destinationQuery={activeDestination}
               selectedCity={activeSelectedCityName}
               onSelectProperty={handlePropertyClick}
+              isExpanded={mapExpanded}
+              onToggleExpand={() => setMapExpanded((prev) => !prev)}
               style={{ height: '100%', width: '100%' }}
             />
           </div>

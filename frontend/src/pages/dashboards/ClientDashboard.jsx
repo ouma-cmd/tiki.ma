@@ -4,6 +4,7 @@ import { useAuth, useFavorites, useToast } from '../../store';
 import { dashboardApi, favoritesApi, messagesApi, travelerApi } from '../../services/api';
 import { useRealtimeChat } from '../../hooks/useRealtimeChat';
 import { fmt } from '../../data/constants';
+import { STAY_FOLDERS_EVENT, getStayFolders, saveStayFolders } from '../../utils/stayFolders';
 
 export const ClientDashboard = () => {
   const navigate = useNavigate();
@@ -27,7 +28,13 @@ export const ClientDashboard = () => {
 
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab) setActiveTab(tab);
+    if (tab) {
+      setActiveTab(tab === 'profile' ? 'settings' : tab);
+    }
+    const folderParam = searchParams.get('folder');
+    if (folderParam) {
+      setSelectedFolderId(folderParam);
+    }
   }, [searchParams]);
 
   // Statistiques réelles issues de l'API / MySQL
@@ -64,20 +71,16 @@ export const ClientDashboard = () => {
   const [newFolderName, setNewFolderName] = useState('');
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(stayFoldersStorageKey);
-      setStayFolders(saved ? JSON.parse(saved) : []);
-      setSelectedFolderId(null);
-    } catch {
-      setStayFolders([]);
-    }
-  }, [stayFoldersStorageKey]);
+    setStayFolders(getStayFolders(user?.id));
+    setSelectedFolderId(null);
+    const onSync = () => setStayFolders(getStayFolders(user?.id));
+    window.addEventListener(STAY_FOLDERS_EVENT, onSync);
+    return () => window.removeEventListener(STAY_FOLDERS_EVENT, onSync);
+  }, [stayFoldersStorageKey, user?.id]);
 
   const persistStayFolders = (nextFolders) => {
     setStayFolders(nextFolders);
-    try {
-      localStorage.setItem(stayFoldersStorageKey, JSON.stringify(nextFolders));
-    } catch {}
+    saveStayFolders(user?.id, nextFolders);
   };
 
   const handleCreateStayFolder = (e) => {
@@ -1780,13 +1783,30 @@ export const ClientDashboard = () => {
                           Organisez vos hébergements, véhicules, notes et budget prévisionnel pour ce séjour.
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteStayFolder(activeFolder.id)}
-                        style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        Supprimer ce dossier
-                      </button>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const shareUrl = `${window.location.origin}/dashboard/client?tab=favorites&folder=${encodeURIComponent(activeFolder.id)}`;
+                            try {
+                              await navigator.clipboard.writeText(shareUrl);
+                              showToast(`Lien du dossier "${activeFolder.name}" copié !`);
+                            } catch {
+                              showToast(`Dossier "${activeFolder.name}" prêt à partager`);
+                            }
+                          }}
+                          style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Partager le lien
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteStayFolder(activeFolder.id)}
+                          style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Supprimer ce dossier
+                        </button>
+                      </div>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
@@ -1810,9 +1830,16 @@ export const ClientDashboard = () => {
                                     <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a' }}>{it.title || it.name || 'Logement'}</div>
                                     <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{it.city || 'Maroc'} · {fmt(it.price_per_night ?? it.price ?? 0)} MAD / nuit</div>
                                   </div>
-                                  <button type="button" onClick={() => handleToggleItemInFolder(activeFolder.id, k)} style={{ border: 'none', background: 'none', color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
-                                    Retirer
-                                  </button>
+                                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                    {it.id && (
+                                      <button type="button" onClick={() => navigate(`/property/${it.id}`)} style={{ border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', padding: '4px 8px', borderRadius: '6px', fontSize: '0.73rem', fontWeight: 700, cursor: 'pointer' }}>
+                                        Réserver
+                                      </button>
+                                    )}
+                                    <button type="button" onClick={() => handleToggleItemInFolder(activeFolder.id, k)} style={{ border: 'none', background: 'none', color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
+                                      Retirer
+                                    </button>
+                                  </div>
                                 </div>
                               );
                             })}
@@ -2417,6 +2444,44 @@ export const ClientDashboard = () => {
             {/* ================= ONGLET 7 : PARAMÈTRES ================= */}
             {activeTab === 'settings' && (
               <div className="dash-tab-pane active" id="pane-settings">
+                {/* Carte À propos de moi + Statut identité + Bascule de mode */}
+                <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px 24px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div style={{ width: '52px', height: '52px', borderRadius: '50%', background: '#0f172a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.1rem' }}>
+                      {(profileName || user?.name || 'TK').slice(0, 2).toUpperCase()}
+                    </div>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '1.05rem', color: '#0f172a' }}>À propos de moi · {profileName || user?.name || 'Voyageur'}</strong>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 700, padding: '3px 10px', borderRadius: '999px', background: user?.email_verified_at ? '#ecfdf5' : '#fef3c7', color: user?.email_verified_at ? '#059669' : '#b45309' }}>
+                          {user?.email_verified_at ? 'Identité vérifiée' : 'Vérification en attente'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '3px' }}>
+                        {profileEmail || user?.email} · {profileCity || 'Maroc'}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button type="button" onClick={() => setActiveTab('stays')} style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', background: '#f8fafc', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                      Mes voyages
+                    </button>
+                    <button type="button" onClick={() => setActiveTab('favorites')} style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', background: '#f8fafc', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                      Favoris &amp; Dossiers
+                    </button>
+                    <button type="button" onClick={() => setActiveTab('payments')} style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid #e2e8f0', background: '#f8fafc', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                      Cartes &amp; Paiements
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate(user?.role === 'mixte' ? '/dashboard/mixte' : user?.role === 'host' ? '/dashboard/immo' : user?.role === 'auto' ? '/dashboard/auto' : '/host-access')}
+                      style={{ padding: '7px 14px', borderRadius: '10px', border: 'none', background: '#1451f1', color: '#ffffff', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      {user?.role === 'mixte' || user?.role === 'host' || user?.role === 'auto' ? 'Passer en mode Hôte' : 'Devenir hôte'}
+                    </button>
+                  </div>
+                </div>
+
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', alignItems: 'start' }}>
                   
                   {/* Carte 1 : Profil */}

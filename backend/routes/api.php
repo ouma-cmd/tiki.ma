@@ -178,6 +178,7 @@ Route::get('/host/mixte/account-settings/export', [ConsolidatedAccountSettingsCo
 // ==========================================
 Route::post('/login', [AuthController::class, 'login'])->name('login');
 Route::post('/register', [AuthController::class, 'register']);
+Route::post('/auth/check-identifier', [AuthController::class, 'checkIdentifier'])->middleware('throttle:20,1');
 Route::post('/auth/send-otp', [AuthController::class, 'sendRegistrationOtp'])->middleware('throttle:10,1');
 Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:10,1');
 Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
@@ -819,11 +820,6 @@ Route::post('/properties/{id}/toggle-status', [DashboardHubController::class, 't
 Route::post('/cars/{id}/toggle-status', [DashboardHubController::class, 'toggleCarStatus']);
 
 Route::get('/messages', [MessageController::class, 'conversations']);
-Route::get('/favorites/check', [FavoriteController::class, 'check']);
-Route::get('/favorites', [FavoriteController::class, 'index']);
-Route::post('/favorites/toggle', [FavoriteController::class, 'toggle']);
-Route::get('/client/favorites', [FavoriteController::class, 'index']);
-Route::post('/client/favorites/toggle', [FavoriteController::class, 'toggle']);
 Route::get('/traveler/dashboard', [TravelerDashboardController::class, 'index']);
 Route::get('/immo/dashboard', [ImmoDashboardController::class, 'dashboard']);
 Route::get('/auto/dashboard', [DashboardController::class, 'autoDashboard']);

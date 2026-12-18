@@ -37,8 +37,10 @@ export const CarsPage = ({ navigate: propNavigate, onSelectCar, onOpenLightbox }
 
   // Dedicated Car Reservation Filter State from URL Query Params (synced with Header search bar)
   const selectedAgency = searchParams.get('agency') || 'Toutes les agences';
-  const carStartDate = searchParams.get('start') || '2026-11-20';
-  const carEndDate = searchParams.get('end') || '2026-11-25';
+  const defaultStart = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const defaultEnd = useMemo(() => new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), []);
+  const carStartDate = searchParams.get('start') || defaultStart;
+  const carEndDate = searchParams.get('end') || defaultEnd;
   const carVehicleType = searchParams.get('type') || 'Tous les types';
   const [onlyAvailable, setOnlyAvailable] = useState(false);
 

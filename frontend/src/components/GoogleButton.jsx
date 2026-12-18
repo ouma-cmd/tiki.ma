@@ -11,7 +11,15 @@ export const GoogleButton = ({ role = 'voyageur', label = 'Continuer avec Google
     }
     const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
     const backendOrigin = rawApiUrl.replace(/\/api\/?$/, '').replace(/\/+$/, '');
-    const cleanRole = (role === 'immo' || role === 'host' || role === 1 || role === '1') ? 'immo' : 'voyageur';
+    const rawRole = String(role ?? 'voyageur').toLowerCase().trim();
+    const cleanRole =
+      rawRole === 'mixte' || rawRole === 'mixed'
+        ? 'mixte'
+        : rawRole === 'auto' || rawRole === 'loueur'
+          ? 'auto'
+          : rawRole === 'immo' || rawRole === 'host' || rawRole === 'hote' || rawRole === '1'
+            ? 'immo'
+            : 'voyageur';
 
     window.location.href = `${backendOrigin}/auth/google/redirect?role=${cleanRole}`;
   };

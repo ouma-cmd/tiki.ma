@@ -100,11 +100,20 @@ export const useAuth = () => {
     },
     logout: async () => {
       try {
+        sessionStorage.setItem('tiki_logging_out', '1');
+        sessionStorage.removeItem('tiki_pending_favorite');
+      } catch {}
+      try {
         await authApi.logout();
       } catch (err) {
         // Fallback silencieux en cas d'erreur réseau
+      } finally {
+        dispatch(setFavorites([]));
+        dispatch(logout());
+        try {
+          sessionStorage.removeItem('tiki_logging_out');
+        } catch {}
       }
-      dispatch(logout());
     },
   };
 };

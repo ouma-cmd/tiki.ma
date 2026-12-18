@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CITY_COORDS, fmt } from '../data/constants';
-import { useFavorites } from '../store';
+import { useAuth, useFavorites } from '../store';
+import { openAuthModalForFavorite, openFolderPicker } from '../utils/stayFolders';
 
 const INLAND_CITY_COORDS = {
   Marrakech: { lat: 31.6295, lng: -7.9811, oceanDir: 'none' },
@@ -76,11 +77,33 @@ L.Icon.Default.mergeOptions({
 
 function MapViewUpdater({ center, zoom }) {
   const map = useMap();
+  const lat = center?.[0];
+  const lng = center?.[1];
   useEffect(() => {
-    if (center && map) {
-      map.setView(center, zoom, { animate: true });
+    if (Number.isFinite(lat) && Number.isFinite(lng) && map) {
+      map.setView([lat, lng], zoom, { animate: true });
     }
-  }, [center, zoom, map]);
+  }, [lat, lng, zoom, map]);
+  return null;
+}
+
+function MapResizeHandler({ isExpanded, onMapReady }) {
+  const map = useMap();
+  useEffect(() => {
+    if (map && typeof onMapReady === 'function') {
+      onMapReady(map);
+    }
+  }, [map, onMapReady]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.invalidateSize({ animate: false });
+    const t = setTimeout(() => {
+      map.invalidateSize({ animate: true });
+      window.dispatchEvent(new Event('resize'));
+    }, 150);
+    return () => clearTimeout(t);
+  }, [isExpanded, map]);
   return null;
 }
 
@@ -98,6 +121,7 @@ const createPriceIcon = (price, isActive = false) => {
  * Vignette interactive du marqueur avec carrousel de 2 à 3 photos et bouton Favoris fonctionnel
  */
 const MapPropertyCard = ({ prop, onSelectProperty }) => {
+  const { user, isAuthenticated } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const fav = isFavorite(prop.id);
 
@@ -150,7 +174,21 @@ const MapPropertyCard = ({ prop, onSelectProperty }) => {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            const folderItem = {
+              itemKey: `prop-${prop.id}`,
+              title: prop.name || prop.title,
+              city: prop.city,
+              image: photos[0] || '',
+            };
+            if (!isAuthenticated || !user?.id) {
+              openAuthModalForFavorite({ payload: prop.id, folderItem });
+              return;
+            }
+            const wasFav = fav;
             toggleFavorite(prop.id, e);
+            if (!wasFav) {
+              openFolderPicker(folderItem);
+            }
           }}
           style={{
             position: 'absolute',
@@ -173,6 +211,39 @@ const MapPropertyCard = ({ prop, onSelectProperty }) => {
           title={fav ? 'Retiré des favoris' : 'Ajouter aux favoris'}
         >
           {fav ? '♥' : '♡'}
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            openFolderPicker({
+              itemKey: `prop-${prop.id}`,
+              title: prop.name || prop.title,
+              city: prop.city,
+            });
+          }}
+          style={{
+            position: 'absolute',
+            top: '8px',
+            right: '42px',
+            width: '28px',
+            height: '28px',
+            borderRadius: '50%',
+            background: 'rgba(255,255,255,0.92)',
+            border: 'none',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '13px',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.15)',
+            zIndex: 10,
+          }}
+          title="Ajouter à un dossier séjour"
+          aria-label="Ajouter à un dossier séjour"
+        >
+          📁
         </button>
 
         {/* Flèches de carrousel (2 à 3 photos sans quitter la carte) */}
@@ -309,28 +380,37 @@ export const PropertyMap = ({
   selectedCity = '',
   destinationQuery = '',
   onSelectProperty,
+  isExpanded = false,
+  onToggleExpand,
   style,
   className = '',
 }) => {
-  // Centrage et zoom automatique synchronisé
+  const [activePropId, setActivePropId] = useState(null);
+  const mapRef = useRef(null);
+
+  // Centrage et zoom automatique synchronisé (exact puis correspondance partielle ex: "Dakhla Aéroport")
   const { center, zoom } = useMemo(() => {
-    const targetCity = (selectedCity || destinationQuery || '').trim();
-    if (targetCity) {
-      const cityKey = Object.keys(CITY_COORDS).find(
-        (c) => c.toLowerCase() === targetCity.toLowerCase()
+    const findCityKey = (query) => {
+      const q = String(query || '').trim().toLowerCase();
+      if (!q || q === 'autour de moi') return null;
+      return (
+        Object.keys(CITY_COORDS).find((c) => c.toLowerCase() === q) ||
+        Object.keys(CITY_COORDS).find((c) => q.includes(c.toLowerCase()) || c.toLowerCase().includes(q)) ||
+        null
       );
-      if (cityKey && CITY_COORDS[cityKey]) {
-        return { center: CITY_COORDS[cityKey], zoom: 12.5 };
-      }
+    };
+
+    const targetCity = (selectedCity || destinationQuery || '').trim();
+    const matchedKey = findCityKey(targetCity);
+    if (matchedKey && CITY_COORDS[matchedKey]) {
+      return { center: CITY_COORDS[matchedKey], zoom: 12.5 };
     }
 
     if (properties.length > 0) {
       const firstCity = properties[0].city;
       const allSame = properties.every((p) => p.city?.toLowerCase() === firstCity?.toLowerCase());
       if (allSame && firstCity) {
-        const cityKey = Object.keys(CITY_COORDS).find(
-          (c) => c.toLowerCase() === firstCity.toLowerCase().trim()
-        );
+        const cityKey = findCityKey(firstCity);
         if (cityKey && CITY_COORDS[cityKey]) {
           return { center: CITY_COORDS[cityKey], zoom: 12 };
         }
@@ -338,7 +418,7 @@ export const PropertyMap = ({
     }
 
     return { center: [31.7917, -7.0926], zoom: 6 };
-  }, [selectedCity, destinationQuery, properties]);
+  }, [selectedCity, destinationQuery, properties.length]);
 
   const propertiesWithCoords = useMemo(() => {
     return properties.map((prop) => ({
@@ -347,16 +427,124 @@ export const PropertyMap = ({
     }));
   }, [properties]);
 
+  const controlsNode = (
+    <div
+      style={{
+        position: 'absolute',
+        top: '32px',
+        right: '16px',
+        zIndex: 1050,
+        display: 'flex',
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: '10px',
+        pointerEvents: 'none',
+      }}
+    >
+      {typeof onToggleExpand === 'function' && (
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          aria-label={isExpanded ? 'Réduire la carte' : 'Agrandir la carte'}
+          style={{
+            pointerEvents: 'auto',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '9px 16px',
+            borderRadius: '999px',
+            border: isExpanded ? '1.5px solid #0f172a' : '1px solid #cbd5e1',
+            background: isExpanded ? '#0f172a' : '#ffffff',
+            color: isExpanded ? '#ffffff' : '#0f172a',
+            fontSize: '0.84rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.24)',
+          }}
+        >
+          <span>{isExpanded ? '⤡' : '⤢'}</span>
+          <span>{isExpanded ? 'Réduire la carte' : 'Agrandir la carte'}</span>
+        </button>
+      )}
+
+      <div
+        style={{
+          pointerEvents: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          background: '#ffffff',
+          border: '1px solid #cbd5e1',
+          borderRadius: '12px',
+          overflow: 'hidden',
+          boxShadow: '0 6px 18px rgba(15, 23, 42, 0.2)',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomIn()}
+          aria-label="Zoomer sur la carte"
+          title="Zoomer (+)"
+          style={{
+            width: '38px',
+            height: '38px',
+            border: 'none',
+            background: '#ffffff',
+            color: '#0f172a',
+            fontSize: '1.2rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          +
+        </button>
+        <div style={{ height: '1px', background: '#e2e8f0' }} />
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomOut()}
+          aria-label="Dézoomer sur la carte"
+          title="Dézoomer (-)"
+          style={{
+            width: '38px',
+            height: '38px',
+            border: 'none',
+            background: '#ffffff',
+            color: '#0f172a',
+            fontSize: '1.2rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          −
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <div className={`tiki-map-container ${className}`} style={style}>
+    <div className={`tiki-map-container ${className}`} style={{ position: 'relative', isolation: 'isolate', ...style }}>
+      {controlsNode}
+
       <MapContainer
         center={center}
         zoom={zoom}
+        zoomControl={false}
         scrollWheelZoom={true}
         className="tiki-leaflet-map"
-        style={{ width: '100%', height: '100%', minHeight: '520px', borderRadius: 'inherit' }}
+        style={{ width: '100%', height: '100%', minHeight: '520px', borderRadius: 'inherit', zIndex: 1 }}
       >
         <MapViewUpdater center={center} zoom={zoom} />
+        <MapResizeHandler
+          isExpanded={isExpanded}
+          onMapReady={(m) => {
+            mapRef.current = m;
+          }}
+        />
 
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -367,7 +555,10 @@ export const PropertyMap = ({
           <Marker
             key={prop.id}
             position={prop.position}
-            icon={createPriceIcon(prop.price)}
+            icon={createPriceIcon(prop.price, activePropId === prop.id)}
+            eventHandlers={{
+              click: () => setActivePropId(prop.id),
+            }}
           >
             <Popup className="tiki-map-popup" maxWidth={280} minWidth={240}>
               <MapPropertyCard prop={prop} onSelectProperty={onSelectProperty} />

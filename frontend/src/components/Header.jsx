@@ -1,10 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { NavLink, Link, useLocation } from 'react-router-dom';
-import { Icon } from './Icons';
-import { BrandLogo } from './BrandLogo';
-import { UserMenu } from './UserMenu';
-import { PropertySearchBar } from './search/PropertySearchBar';
-import { CarSearchBar, CAR_AGENCIES, CAR_VEHICLE_TYPES } from './search/CarSearchBar';
+import React, { useState, useEffect } from "react";
+import { NavLink, Link, useLocation } from "react-router-dom";
+import { Icon } from "./Icons";
+import { BrandLogo } from "./BrandLogo";
+import { UserMenu } from "./UserMenu";
+import { PropertySearchBar } from "./search/PropertySearchBar";
+import {
+  CarSearchBar,
+  CAR_AGENCIES,
+  CAR_VEHICLE_TYPES,
+} from "./search/CarSearchBar";
 
 export { CAR_AGENCIES, CAR_VEHICLE_TYPES };
 
@@ -22,28 +26,40 @@ export const Header = ({
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 20);
     };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   const navItems = [
-    { to: '/', icon: 'globe', label: 'Tout voir', end: true },
-    { to: '/search', icon: 'home', label: 'Logements' },
-    { to: '/cars', icon: 'car', label: 'Voitures' },
-    { to: '/services', icon: 'bell', label: 'Services' },
+    { to: "/", icon: "globe", label: "Tout voir", end: true },
+    { to: "/search", icon: "home", label: "Logements" },
+    { to: "/cars", icon: "car", label: "Voitures" },
+    { to: "/services", icon: "bell", label: "Services" },
   ];
 
-  const isCarsPage = location.pathname === '/cars';
-  const showSearchBar = ['/', '/search', '/cars'].includes(location.pathname);
+  const isCarsPage = location.pathname === "/cars";
+  const showSearchBar = ["/", "/search", "/cars"].includes(location.pathname);
 
   return (
     <>
       <header
         id="hd"
-        className={`site-header ${showSearchBar ? '' : 'nosb'} ${isScrolled ? 'scrolled' : ''}`}
+        className={`site-header ${showSearchBar ? "" : "nosb"} ${isScrolled ? "scrolled" : ""}`}
       >
-        <div className="container header-inner" style={{ maxWidth: '100%', paddingLeft: '32px', paddingRight: '32px' }}>
-          <Link className="brand-logo" to="/" aria-label="tiki.ma, accueil" title="tiki.ma — Un clic. Une destination.">
+        <div
+          className="container header-inner"
+          style={{
+            maxWidth: "100%",
+            paddingLeft: "32px",
+            paddingRight: "32px",
+          }}
+        >
+          <Link
+            className="brand-logo"
+            to="/"
+            aria-label="tiki.ma, accueil"
+            title="tiki.ma — Un clic. Une destination."
+          >
             <BrandLogo variant="light" showTagline={false} size="sm" />
           </Link>
 
@@ -53,7 +69,9 @@ export const Header = ({
                 key={item.to}
                 to={item.to}
                 end={item.end}
-                className={({ isActive }) => `nav-tab-btn ${isActive ? 'active' : ''}`}
+                className={({ isActive }) =>
+                  `nav-tab-btn ${isActive ? "active" : ""}`
+                }
               >
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
@@ -64,8 +82,8 @@ export const Header = ({
           <UserMenu />
         </div>
 
-        {showSearchBar && (
-          isCarsPage ? (
+        {showSearchBar &&
+          (isCarsPage ? (
             <CarSearchBar />
           ) : (
             <PropertySearchBar
@@ -75,8 +93,7 @@ export const Header = ({
               setSearchGuests={setSearchGuests}
               onSearchSubmit={onSearchSubmit}
             />
-          )
-        )}
+          ))}
       </header>
 
       <nav id="mtab" aria-label="Navigation mobile">
@@ -85,7 +102,7 @@ export const Header = ({
             key={item.to}
             to={item.to}
             end={item.end}
-            className={({ isActive }) => `tab ${isActive ? 'on' : ''}`}
+            className={({ isActive }) => `tab ${isActive ? "on" : ""}`}
           >
             <em>
               <Icon name={item.icon} />

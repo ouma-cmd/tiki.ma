@@ -702,9 +702,18 @@ export const MixteDashboard = () => {
     }
   };
 
+  const displayUserName =
+    user?.name ||
+    overviewData?.user?.name ||
+    (user?.email ? user.email.split('@')[0] : 'Mon espace');
+
+  const globalRating = overviewData?.kpis?.average_rating || overviewData?.rating || null;
+  const isImmoVerified = Boolean(accountSettings?.roles?.immo?.verified);
+  const isAutoVerified = Boolean(accountSettings?.roles?.auto?.verified);
+
   const tabTitles = {
     overview: {
-      title: 'Bonjour, Karim El Mansouri',
+      title: `Bonjour, ${displayUserName}`,
       sub: 'Compte unique multi-rôles : cumulez vos rôles client voyageur, conciergerie immobilière et agence de location automobile.'
     },
     properties: {
@@ -891,22 +900,30 @@ export const MixteDashboard = () => {
             <div style={{ marginBottom: '24px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
                 <span className="badge-status-pill" style={{ background: '#f3e8ff', color: '#7c3aed', fontWeight: 800, border: '1px solid #d8b4fe' }}>
-                  Profil Mixte 3-en-1
+                  Profil Mixte
                 </span>
                 <span className="badge-status-pill green">Client</span>
-                <span className="badge-status-pill blue">Hôte Immo Certifié</span>
+                <span className="badge-status-pill blue">
+                  {isImmoVerified ? 'Hôte Immo Certifié' : 'Hôte Immo'}
+                </span>
                 <span className="badge-status-pill" style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd' }}>
-                  Loueur Auto Agréé
+                  {isAutoVerified ? 'Loueur Auto Agréé' : 'Loueur Auto'}
                 </span>
                 <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>
-                  Note globale 4.96{' '}
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" strokeWidth="1.5" style={{ display: 'inline-block', verticalAlign: '-1px', marginLeft: '2px' }}>
-                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                  </svg>
+                  {globalRating ? (
+                    <>
+                      Note globale {globalRating}{' '}
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" strokeWidth="1.5" style={{ display: 'inline-block', verticalAlign: '-1px', marginLeft: '2px' }}>
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                      </svg>
+                    </>
+                  ) : (
+                    'Note globale : — · Nouveau profil'
+                  )}
                 </span>
               </div>
               <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
-                Bonjour, Karim El Mansouri
+                Bonjour, {displayUserName}
               </h1>
               <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 10px 0' }}>
                 Compte unique multi-rôles · Cumul des droits client voyageur, conciergerie immobilière et agence de location automobile.
@@ -1384,7 +1401,7 @@ export const MixteDashboard = () => {
                       Mes Hébergements en Location (Hôte Immobilier)
                     </h2>
                     <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '4px 0 0 0' }}>
-                      {hostPropertiesSummary?.subtitle || '5 biens actifs certifiés CNDP · Revenus nets : 58 530 MAD ce mois-ci'}
+                      {hostPropertiesSummary?.subtitle || 'Gérez vos biens et leurs disponibilités'}
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1887,7 +1904,7 @@ export const MixteDashboard = () => {
                       Ma Flotte de Véhicules (Loueur Automobile)
                     </h2>
                     <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '4px 0 0 0' }}>
-                      {fleetSummary?.subtitle || 'Atlas Rent Car SARL · 5 véhicules agréés · Caution CMI intégrée Tiki Guard'}
+                      {fleetSummary?.subtitle || 'Gérez votre flotte automobile et vos locations'}
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -2385,7 +2402,7 @@ export const MixteDashboard = () => {
                     <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
                       Mes Séjours & Locations Personnels (Voyageur)
                       <span style={{ fontSize: '0.72rem', background: '#ecfdf5', color: '#059669', padding: '3px 10px', borderRadius: '16px', fontWeight: 700, border: '1px solid #a7f3d0' }}>
-                        {clientTripsSummary?.badge || 'Voyageur Certifié CNDP & CMI'}
+                        {clientTripsSummary?.badge || 'Espace Voyageur'}
                       </span>
                     </h2>
                     <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '4px 0 0 0' }}>
@@ -2544,12 +2561,18 @@ export const MixteDashboard = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {(clientTripsList.length > 0 ? clientTripsList : (travels && travels.length > 0 ? travels : [
-                        { ref: 'BK-TRIP-101', dest: 'Riad Dar El Bacha Marrakech', type: 'Hébergement Riad/Villa', dates: '18 Déc. 2026 - 23 Déc. 2026 (5 nuits)', amount: '7 500 MAD', status: 'Confirmé', statusBg: '#ecfdf5', statusColor: '#059669', action: 'Voir Bon de Séjour' },
-                        { ref: 'BK-TRIP-102', dest: 'Dacia Duster 4×4', type: 'Location Auto', dates: '18 Déc. 2026 - 23 Déc. 2026 (5 jours)', amount: '2 250 MAD', status: 'Confirmé', statusBg: '#ecfdf5', statusColor: '#059669', action: 'Voir Contrat Auto' },
-                        { ref: 'BK-CAR-800', dest: 'Land Cruiser 300', type: 'Location Auto', dates: '27 Nov. 2026 - 04 Déc. 2026 (7 jours)', amount: '8 113 MAD', status: 'Confirmé', statusBg: '#ecfdf5', statusColor: '#059669', action: 'Voir Contrat Auto' },
-                        { ref: 'BK-IMMO-705', dest: 'Duplex Quartier Iberia — Jardin & Calme', type: 'Hébergement Riad/Villa', dates: '24 Nov. 2026 - 07 Déc. 2026 (13 nuits)', amount: '5 430 MAD', status: 'Confirmé', statusBg: '#ecfdf5', statusColor: '#059669', action: 'Voir Bon de Séjour' },
-                      ])).map((t, idx) => {
+                      {(() => {
+                        const tripRows = clientTripsList.length > 0 ? clientTripsList : (Array.isArray(travels) ? travels : []);
+                        if (tripRows.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={7} style={{ padding: '24px 14px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>
+                                Aucun séjour ou location enregistré pour le moment.
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return tripRows.map((t, idx) => {
                         const ref = t.reference || t.ref || `BK-TRIP-${idx + 1}`;
                         const dest = t.destination_or_asset || t.dest || t.destination;
                         const cat = t.category_type || t.type || 'Hébergement Riad/Villa';
@@ -2583,7 +2606,7 @@ export const MixteDashboard = () => {
                                 padding: '3px 8px',
                                 borderRadius: '8px'
                               }}>
-                                {roleBadge}
+                                {cat}
                               </span>
                             </td>
                             <td style={{ padding: '14px 14px', color: '#475569', fontSize: '0.82rem' }}>
@@ -2658,7 +2681,8 @@ export const MixteDashboard = () => {
                             </td>
                           </tr>
                         );
-                      })}
+                      });
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -3898,7 +3922,7 @@ export const MixteDashboard = () => {
                           )}
                         </div>
                         <span style={{ background: '#eff6ff', color: '#1451f1', fontSize: '0.72rem', fontWeight: 700, padding: '3px 10px', borderRadius: '10px' }}>
-                          {accountSettings?.roles?.immo?.status_badge || 'Certifié CNDP'}
+                          {accountSettings?.roles?.immo?.status_badge || 'Profil actif'}
                         </span>
                       </div>
 
@@ -3918,7 +3942,7 @@ export const MixteDashboard = () => {
                           )}
                         </div>
                         <span style={{ background: '#e0f2fe', color: '#0369a1', fontSize: '0.72rem', fontWeight: 700, padding: '3px 10px', borderRadius: '10px' }}>
-                          {accountSettings?.roles?.auto?.status_badge || 'Agréé Ministère'}
+                          {accountSettings?.roles?.auto?.status_badge || 'Profil actif'}
                         </span>
                       </div>
                     </div>

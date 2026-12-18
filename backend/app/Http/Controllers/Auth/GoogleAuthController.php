@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
@@ -13,9 +14,9 @@ use Laravel\Socialite\Facades\Socialite;
 class GoogleAuthController extends Controller
 {
     /**
-     * Rôles autorisés depuis le sélecteur Frontend ("Je voyage" / "Je loue mon bien")
+     * Rôles autorisés depuis le sélecteur Frontend ("Je voyage" / "Je loue ...")
      */
-    protected array $allowedRoles = ['voyageur', 'immo'];
+    protected array $allowedRoles = ['voyageur', 'immo', 'auto', 'mixte'];
 
     /**
      * Redirige l'utilisateur vers Google OAuth avec sélecteur de compte.
@@ -42,9 +43,13 @@ class GoogleAuthController extends Controller
             return $this->errorRedirect($msg);
         }
 
-        // 1. Lire et valider le rôle depuis la query (uniquement 'voyageur' ou 'immo')
-        $rawRole = strtolower(trim($request->query('role', 'voyageur')));
-        if (in_array($rawRole, ['immo', 'host', 'hote', '1'], true)) {
+        // 1. Lire et valider le rôle depuis la query ('voyageur', 'immo', 'auto', 'mixte')
+        $rawRole = strtolower(trim((string) $request->query('role', 'voyageur')));
+        if (in_array($rawRole, ['mixte', 'mixed'], true)) {
+            $selectedRole = 'mixte';
+        } elseif (in_array($rawRole, ['auto', 'loueur'], true)) {
+            $selectedRole = 'auto';
+        } elseif (in_array($rawRole, ['immo', 'host', 'hote', '1'], true)) {
             $selectedRole = 'immo';
         } else {
             $selectedRole = 'voyageur';
@@ -117,8 +122,13 @@ class GoogleAuthController extends Controller
             $selectedRole = 'voyageur';
         }
 
-        // Mapping vers le rôle normalisé en base `users` ('immo' -> 'host', 'voyageur' -> 'traveler')
-        $dbRole = $selectedRole === 'immo' ? User::ROLE_HOST : User::ROLE_TRAVELER;
+        // Mapping vers le rôle normalisé en base `users`
+        $dbRole = match ($selectedRole) {
+            'mixte' => 'mixte',
+            'auto' => User::ROLE_AUTO,
+            'immo' => User::ROLE_HOST,
+            default => User::ROLE_TRAVELER,
+        };
 
         try {
             $googleUser = Socialite::driver('google')->stateless()->user();
@@ -135,7 +145,7 @@ class GoogleAuthController extends Controller
         }
 
         $googleId = (string) $googleUser->getId();
-        $email = strtolower(trim((string) $googleUser->getEmail()));
+        $email = mb_strtolower(trim((string) $googleUser->getEmail()), 'UTF-8');
         $name = $googleUser->getName() ?: ($email ? explode('@', $email)[0] : 'Utilisateur Google');
         $avatar = $googleUser->getAvatar();
 
@@ -143,55 +153,116 @@ class GoogleAuthController extends Controller
             return $this->errorRedirect("Google n'a fourni aucune adresse email.");
         }
 
-        // Recherche par google_id puis par email
-        $user = User::where('google_id', $googleId)->first()
-            ?? User::where('email', $email)->first();
+        // Vérifier avant connexion/transaction si un compte voyageur existant tente de se connecter en tant que loueur/hôte
+        $preCheck = User::where('google_id', $googleId)->first()
+            ?? User::whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
 
-        if ($user) {
-            // Compte existant : associer google_id/avatar
-            $user->google_id = $googleId;
-            $user->provider = $user->provider ?: 'google';
-            $user->provider_id = $user->provider_id ?: $googleId;
-            if (!$user->avatar && $avatar) {
-                $user->avatar = $avatar;
+        if ($preCheck && in_array($selectedRole, ['immo', 'auto', 'mixte'], true)) {
+            $missingHost = $selectedRole === 'immo' && !$preCheck->hasRole(User::ROLE_HOST);
+            $missingAuto = $selectedRole === 'auto' && !$preCheck->hasRole(User::ROLE_AUTO);
+            $missingMixte = $selectedRole === 'mixte' && (!$preCheck->hasRole(User::ROLE_HOST) || !$preCheck->hasRole(User::ROLE_AUTO));
+            if ($missingHost || $missingAuto || $missingMixte) {
+                return $this->errorRedirect(
+                    'Ce compte existe déjà en tant que voyageur. Veuillez utiliser une autre adresse e-mail ou vous connecter en tant que voyageur.',
+                    'role_conflict',
+                    '/auth/callback'
+                );
             }
-            if (!$user->email_verified_at) {
-                $user->email_verified_at = now();
-            }
-
-            // Si l'utilisateur vient de "Je loue mon bien" (immo) et était simple voyageur, mettre à jour vers host/immo
-            if ($selectedRole === 'immo' && in_array($user->role, [User::ROLE_TRAVELER, 'voyageur', 'user', null, ''], true)) {
-                $rolesList = $user->all_roles;
-                if (!in_array(User::ROLE_HOST, $rolesList, true)) {
-                    $rolesList[] = User::ROLE_HOST;
-                }
-                $user->role = User::ROLE_HOST;
-                $user->roles = array_values(array_unique($rolesList));
-                $user->active_role = User::ROLE_HOST;
-            }
-
-            $user->save();
-        } else {
-            // Nouvel utilisateur : création avec le rôle choisi ('host' si 'immo', sinon 'traveler')
-            $rolesList = $dbRole === User::ROLE_HOST
-                ? [User::ROLE_HOST, User::ROLE_TRAVELER]
-                : [User::ROLE_TRAVELER];
-
-            $user = User::create([
-                'name' => $name,
-                'email' => $email,
-                'google_id' => $googleId,
-                'provider' => 'google',
-                'provider_id' => $googleId,
-                'avatar' => $avatar,
-                'email_verified_at' => now(),
-                'password' => null,
-                'role' => $dbRole,
-                'roles' => $rolesList,
-                'active_role' => $dbRole,
-                'is_active' => true,
-            ]);
         }
+
+        // Recherche & association/création atomique dans une transaction (anti-doublon strict)
+        $user = DB::transaction(function () use ($googleId, $email, $name, $avatar, $selectedRole, $dbRole) {
+            $existing = User::where('google_id', $googleId)->first()
+                ?? User::whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
+
+            $applyRoles = function (User $target) use ($selectedRole) {
+                $rolesList = array_values(array_filter(array_map(function ($r) {
+                    $r = strtolower(trim((string) $r));
+                    if ($r === 'voyageur' || $r === 'user') return User::ROLE_TRAVELER;
+                    if ($r === 'immo' || $r === 'hote') return User::ROLE_HOST;
+                    return $r;
+                }, $target->all_roles)));
+
+                if ($selectedRole === 'mixte') {
+                    foreach ([User::ROLE_TRAVELER, User::ROLE_HOST, User::ROLE_AUTO, 'mixte'] as $r) {
+                        if (!in_array($r, $rolesList, true)) $rolesList[] = $r;
+                    }
+                    $target->active_role = 'mixte';
+                } elseif ($selectedRole === 'auto') {
+                    foreach ([User::ROLE_TRAVELER, User::ROLE_AUTO] as $r) {
+                        if (!in_array($r, $rolesList, true)) $rolesList[] = $r;
+                    }
+                    $target->active_role = User::ROLE_AUTO;
+                } elseif ($selectedRole === 'immo') {
+                    foreach ([User::ROLE_TRAVELER, User::ROLE_HOST] as $r) {
+                        if (!in_array($r, $rolesList, true)) $rolesList[] = $r;
+                    }
+                    if (in_array(strtolower((string) $target->role), [User::ROLE_TRAVELER, 'voyageur', 'user', ''], true)) {
+                        $target->role = User::ROLE_HOST;
+                    }
+                    $target->active_role = User::ROLE_HOST;
+                } else {
+                    if (!in_array(User::ROLE_TRAVELER, $rolesList, true)) {
+                        $rolesList[] = User::ROLE_TRAVELER;
+                    }
+                    // Conserver le rôle actif existant pour les comptes host/auto/mixte/admin
+                    $currentBaseRole = strtolower((string) $target->role);
+                    if (in_array($currentBaseRole, [User::ROLE_TRAVELER, 'voyageur', 'user', ''], true)) {
+                        $target->active_role = User::ROLE_TRAVELER;
+                    }
+                }
+                $target->roles = array_values(array_unique($rolesList));
+            };
+
+            if ($existing) {
+                $existing->google_id = $googleId;
+                $existing->provider = $existing->provider ?: 'google';
+                $existing->provider_id = $existing->provider_id ?: $googleId;
+                if (!$existing->avatar && $avatar) {
+                    $existing->avatar = $avatar;
+                }
+                if (!$existing->email_verified_at) {
+                    $existing->email_verified_at = now();
+                }
+
+                $applyRoles($existing);
+                $existing->save();
+                return $existing;
+            }
+
+            $rolesList = match ($dbRole) {
+                'mixte' => [User::ROLE_TRAVELER, User::ROLE_HOST, User::ROLE_AUTO, 'mixte'],
+                User::ROLE_AUTO => [User::ROLE_TRAVELER, User::ROLE_AUTO],
+                User::ROLE_HOST => [User::ROLE_TRAVELER, User::ROLE_HOST],
+                default => [User::ROLE_TRAVELER],
+            };
+
+            try {
+                return User::create([
+                    'name' => $name,
+                    'email' => $email,
+                    'google_id' => $googleId,
+                    'provider' => 'google',
+                    'provider_id' => $googleId,
+                    'avatar' => $avatar,
+                    'email_verified_at' => now(),
+                    'password' => null,
+                    'role' => $dbRole,
+                    'roles' => array_values(array_unique($rolesList)),
+                    'active_role' => $dbRole,
+                ]);
+            } catch (\Illuminate\Database\QueryException $e) {
+                $raced = User::where('google_id', $googleId)->first()
+                    ?? User::whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
+                if (!$raced) {
+                    throw $e;
+                }
+                $raced->google_id = $googleId;
+                $applyRoles($raced);
+                $raced->save();
+                return $raced;
+            }
+        });
 
         // Connexion via session Sanctum SPA
         Auth::login($user, true);
@@ -203,9 +274,9 @@ class GoogleAuthController extends Controller
         return redirect()->away($frontendUrl . '/auth/callback?provider=google');
     }
 
-    protected function errorRedirect(string $message)
+    protected function errorRedirect(string $message, string $errorCode = 'google_oauth', string $path = '/login')
     {
         $frontendUrl = rtrim(env('FRONTEND_URL', 'http://localhost:5173'), '/');
-        return redirect()->away($frontendUrl . '/login?error=google_oauth&message=' . urlencode($message));
+        return redirect()->away($frontendUrl . $path . '?error=' . urlencode($errorCode) . '&message=' . urlencode($message));
     }
 }

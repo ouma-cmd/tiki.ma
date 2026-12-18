@@ -454,7 +454,7 @@ class ConsolidatedHostPropertiesController extends Controller
     protected function generatePrintableHtml(User $user, $properties): string
     {
         $rowsHtml = '';
-        $totalRev = 58530;
+        $totalRev = 0;
 
         foreach ($properties as $p) {
             $isMaint = in_array(strtolower($p->status ?? ''), ['maintenance', 'maint']);

@@ -24,4 +24,14 @@ return [
         'redirect' => env('FACEBOOK_REDIRECT_URI', env('APP_URL', 'http://127.0.0.1:8000') . '/api/auth/facebook/callback'),
     ],
 
+    'brevo' => [
+        'key' => env('BREVO_API_KEY'),
+        'smtp_host' => env('MAIL_HOST', 'smtp-relay.brevo.com'),
+        'smtp_port' => env('MAIL_PORT', 587),
+        'smtp_username' => env('BREVO_SMTP_LOGIN', env('MAIL_USERNAME')),
+        'smtp_password' => env('BREVO_SMTP_KEY', env('MAIL_PASSWORD')),
+        'sender_email' => env('MAIL_FROM_ADDRESS'),
+        'sender_name' => env('MAIL_FROM_NAME', 'Tiki.ma'),
+    ],
+
 ];

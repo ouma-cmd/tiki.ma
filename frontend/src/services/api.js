@@ -113,7 +113,10 @@ apiClient.interceptors.response.use(
       error.response?.data?.message ||
       error.message ||
       'Une erreur réseau est survenue';
-    return Promise.reject(new Error(errorMsg));
+    const rejected = new Error(errorMsg);
+    rejected.status = error.response?.status;
+    rejected.response = error.response;
+    return Promise.reject(rejected);
   }
 );
 
@@ -153,6 +156,17 @@ async function request(axiosConfig, fallbackMock) {
         }
         // Pour les requêtes de modification (POST, PUT, DELETE, PATCH) ou si pas de mock prévu, propager l'erreur
         if (!isGet || fallbackMock === undefined) {
+          const status = err?.status || err?.response?.status;
+          const isLoggingOut = (() => {
+            try {
+              return sessionStorage.getItem('tiki_logging_out') === '1';
+            } catch {
+              return false;
+            }
+          })();
+          if (status === 401 && (isLoggingOut || config.url?.includes('favorites'))) {
+            throw err;
+          }
           console.error(`[Tiki API / Axios] Échec ${method} ${config.url}:`, err?.response?.data || err?.message);
           throw err;
         }
@@ -651,22 +665,34 @@ export const favoritesApi = {
    * GET /api/client/favorites (fallback /api/favorites)
    */
   async getFavorites() {
+    const emptyFavorites = {
+      success: true,
+      favorites: [],
+      properties: [],
+      cars: [],
+      property_ids: [],
+      car_ids: [],
+      favorite_ids: [],
+      total: 0,
+    };
+    try {
+      const isLoggingOut = sessionStorage.getItem('tiki_logging_out') === '1';
+      const hasSession = Boolean(
+        localStorage.getItem('tiki_auth_user') ||
+          localStorage.getItem('token') ||
+          localStorage.getItem('auth_token')
+      );
+      if (isLoggingOut || !hasSession) {
+        return emptyFavorites;
+      }
+    } catch {}
     try {
       return await request({ url: '/client/favorites', method: 'GET' });
-    } catch {
-      return await request(
-        { url: '/favorites', method: 'GET' },
-        () => ({
-          success: true,
-          favorites: [],
-          properties: [],
-          cars: [],
-          property_ids: [],
-          car_ids: [],
-          favorite_ids: [],
-          total: 0,
-        })
-      );
+    } catch (err) {
+      if ((err?.status || err?.response?.status) === 401) {
+        return { ...emptyFavorites, unauthorized: true };
+      }
+      return await request({ url: '/favorites', method: 'GET' }, () => emptyFavorites);
     }
   },
 
@@ -2224,6 +2250,10 @@ export const authApi = {
    * Inscription d'un nouvel utilisateur dans MySQL
    * POST /api/register
    */
+  async checkIdentifier(identifier) {
+    return apiClient.post('/auth/check-identifier', { identifier });
+  },
+
   async sendOtp(email) {
     return apiClient.post('/auth/send-otp', { email });
   },

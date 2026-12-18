@@ -2,20 +2,22 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../store';
 import { authApi } from '../services';
+import { BrandLogo } from './BrandLogo';
+import { GoogleButton } from './GoogleButton';
 
 export const AuthModal = ({
   isOpen,
   onClose,
   onSuccess,
-  title = 'Connectez-vous pour continuer',
-  subtitle = 'Accédez à votre réservation et vos services exclusifs',
+  title = 'Bienvenue sur tiki.ma',
+  subtitle = 'Connectez-vous ou créez votre compte en quelques secondes',
 }) => {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { showToast } = useToast();
 
   const getDashboardPath = (role) => {
-    const r = (role || 'client').toLowerCase();
+    const r = (role || 'traveler').toLowerCase();
     if (r === 'host' || r === 'immo' || r === 'hote') return '/dashboard/immo';
     if (r === 'auto' || r === 'loueur' || r === 'fleet') return '/dashboard/auto';
     if (r === 'mixte' || r === 'mixed') return '/dashboard/mixte';
@@ -23,161 +25,173 @@ export const AuthModal = ({
     return '/dashboard/client';
   };
 
-  const [mode, setMode] = useState('signup'); // 'signup' ou 'login'
+  const [step, setStep] = useState('identifier'); // 'identifier' | 'login' | 'signup' | 'otp'
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-
-  // Form Fields
-  const [formData, setFormData] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    confirmEmail: '',
-    password: '',
-    confirmPassword: '',
-    acceptTerms: false,
-  });
+  const [identifier, setIdentifier] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value,
-    }));
-    if (errorMsg) setErrorMsg('');
+  const resetAll = () => {
+    setStep('identifier');
+    setErrorMsg('');
+    setPassword('');
+    setConfirmPassword('');
+    setOtpCode('');
   };
 
-  // Google OAuth Login
-  const handleGoogleAuth = () => {
-    setLoading(true);
-    setTimeout(() => {
-      const googleUser = {
-        id: 99,
-        name: 'Voyageur Google',
-        email: 'voyageur.google@gmail.com',
-        role: 'user',
-        token: `google_oauth_tk_${Date.now()}`,
-      };
-      login(googleUser);
-      showToast('Connecté avec succès via Google !');
-      setLoading(false);
-      if (onSuccess) {
-        onSuccess(googleUser);
-      } else {
-        navigate(getDashboardPath(googleUser.role));
-      }
-      if (onClose) onClose();
-    }, 600);
+  const finishAuth = (dbUser, token) => {
+    const loggedInUser = {
+      id: dbUser.id,
+      name: dbUser.name || fullName.trim() || email.split('@')[0],
+      email: dbUser.email,
+      phone: dbUser.phone || phone || undefined,
+      role: dbUser.role === 'host' ? 'host' : dbUser.role === 'traveler' ? 'traveler' : dbUser.role,
+      roles: dbUser.roles,
+      active_role: dbUser.active_role,
+      token,
+    };
+    login(loggedInUser);
+    if (onSuccess) {
+      onSuccess(loggedInUser);
+    } else {
+      navigate(getDashboardPath(loggedInUser.role));
+    }
+    if (onClose) onClose();
   };
 
-  // Submit Handler
-  const handleSubmit = async (e) => {
+  const handleIdentifierSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    const clean = identifier.trim();
+    if (!clean) {
+      setErrorMsg('Veuillez saisir votre téléphone ou adresse e-mail.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await authApi.checkIdentifier(clean);
+      if (res?.type === 'phone') {
+        setPhone(res.identifier || clean);
+        setEmail(res?.exists ? res.identifier || clean : '');
+      } else {
+        setEmail(res?.identifier || clean.toLowerCase());
+      }
+      setStep(res?.exists ? 'login' : 'signup');
+    } catch (err) {
+      setErrorMsg(
+        err?.response?.data?.message ||
+          'Veuillez saisir une adresse e-mail ou un numéro de téléphone valide.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    // Validations Mode Inscription
-    if (mode === 'signup') {
-      if (!formData.firstName.trim() || !formData.lastName.trim()) {
-        setErrorMsg('Veuillez renseigner votre nom et prénom.');
+  const handleLoginSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!password) {
+      setErrorMsg('Veuillez saisir votre mot de passe.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await authApi.login(email || identifier.trim(), password);
+      const token = res?.token || res?.data?.token;
+      const dbUser = res?.user || res?.data?.user;
+      if (!token || !dbUser) {
+        setErrorMsg('Impossible de valider la connexion.');
         return;
       }
-      if (!formData.email.trim()) {
-        setErrorMsg('Veuillez saisir votre adresse email.');
-        return;
-      }
-      if (formData.email.trim().toLowerCase() !== formData.confirmEmail.trim().toLowerCase()) {
-        setErrorMsg("Les adresses email ne correspondent pas.");
-        return;
-      }
-      if (formData.password.length < 6) {
-        setErrorMsg('Le mot de passe doit contenir au moins 6 caractères.');
-        return;
-      }
-      if (formData.password !== formData.confirmPassword) {
-        setErrorMsg('Les mots de passe ne correspondent pas.');
-        return;
-      }
-      if (!formData.acceptTerms) {
-        setErrorMsg('Vous devez accepter les conditions générales de Tiki.');
-        return;
-      }
-    } else {
-      // Mode Connexion
-      if (!formData.email.trim() || !formData.password) {
-        setErrorMsg('Veuillez renseigner votre email et mot de passe.');
-        return;
-      }
+      showToast(`Bienvenue ${dbUser.name || ''} !`);
+      finishAuth(dbUser, token);
+    } catch (err) {
+      setErrorMsg(
+        err?.response?.data?.message || 'Identifiant ou mot de passe incorrect.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignupSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!fullName.trim()) {
+      setErrorMsg('Veuillez renseigner votre nom complet.');
+      return;
+    }
+    if (!email.trim()) {
+      setErrorMsg('Veuillez saisir votre adresse e-mail pour recevoir le code.');
+      return;
+    }
+    if (password.length < 8) {
+      setErrorMsg('Le mot de passe doit contenir au moins 8 caractères.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMsg('Les mots de passe ne correspondent pas.');
+      return;
+    }
+    if (!acceptTerms) {
+      setErrorMsg('Veuillez accepter les conditions générales.');
+      return;
     }
 
     setLoading(true);
-
     try {
-      if (mode === 'signup') {
-        const payload = {
-          name: `${formData.firstName.trim()} ${formData.lastName.trim()}`,
-          email: formData.email.trim().toLowerCase(),
-          password: formData.password,
-          password_confirmation: formData.confirmPassword,
-          role: 'traveler',
-        };
-
-        let responseUser = null;
-        try {
-          const res = await authApi.register(payload);
-          responseUser = res?.user || res?.data?.user;
-        } catch (apiErr) {
-          console.warn('[AuthModal] Fallback API register:', apiErr);
-        }
-
-        const newUser = {
-          id: responseUser?.id || Date.now(),
-          name: payload.name,
-          email: payload.email,
-          role: 'user',
-          token: `tiki_tk_${Date.now()}`,
-        };
-
-        login(newUser);
-        showToast('Compte créé avec succès ! Bienvenue sur Tiki.');
-        if (onSuccess) {
-          onSuccess(newUser);
-        } else {
-          navigate(getDashboardPath(newUser.role));
-        }
-        if (onClose) onClose();
-      } else {
-        // Mode Login
-        const emailLower = formData.email.trim().toLowerCase();
-        let responseUser = null;
-        try {
-          const res = await authApi.login(emailLower, formData.password);
-          responseUser = res?.user || res?.data?.user;
-        } catch (apiErr) {
-          console.warn('[AuthModal] Fallback API login:', apiErr);
-        }
-
-        const loggedUser = {
-          id: responseUser?.id || 11,
-          name: responseUser?.name || emailLower.split('@')[0],
-          email: emailLower,
-          role: responseUser?.role === 'host' ? 'immo' : (responseUser?.role || 'user'),
-          token: `tiki_tk_${Date.now()}`,
-        };
-
-        login(loggedUser);
-        showToast(`Ravi de vous revoir, ${loggedUser.name} !`);
-        if (onSuccess) {
-          onSuccess(loggedUser);
-        } else {
-          navigate(getDashboardPath(loggedUser.role));
-        }
-        if (onClose) onClose();
-      }
+      const otpRes = await authApi.sendOtp(email.trim().toLowerCase());
+      setStep('otp');
+      showToast(otpRes?.message || `Code envoyé à ${email.trim().toLowerCase()}`);
     } catch (err) {
-      console.error('[AuthModal Error]', err);
-      setErrorMsg(err.response?.data?.message || 'Une erreur est survenue. Veuillez réessayer.');
+      setErrorMsg(
+        err?.response?.data?.message ||
+          "Impossible d'envoyer le code de vérification."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOtpSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setErrorMsg('Veuillez saisir le code à 6 chiffres reçu par e-mail.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await authApi.register({
+        fullName: fullName.trim(),
+        name: fullName.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim() || undefined,
+        password: password.trim(),
+        password_confirmation: confirmPassword.trim(),
+        role: 'traveler',
+        otp_code: otpCode.trim(),
+      });
+      const dbUser = res?.user || res?.data?.user;
+      const token = res?.token || res?.data?.token;
+      if (!dbUser || !token) {
+        setErrorMsg('Impossible de finaliser la création du compte.');
+        return;
+      }
+      showToast('Compte créé avec succès ! Bienvenue sur tiki.ma');
+      finishAuth(dbUser, token);
+    } catch (err) {
+      setErrorMsg(
+        err?.response?.data?.message || 'Code de vérification invalide ou expiré.'
+      );
     } finally {
       setLoading(false);
     }
@@ -186,425 +200,230 @@ export const AuthModal = ({
   return (
     <div
       className="auth-modal-backdrop"
-      onClick={onClose}
+      onClick={() => {
+        resetAll();
+        if (onClose) onClose();
+      }}
       style={{
         position: 'fixed',
         inset: 0,
+        zIndex: 1100,
         background: 'rgba(15, 23, 42, 0.55)',
-        backdropFilter: 'blur(5px)',
+        backdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 2500,
         padding: '16px',
-        animation: 'fadeIn 0.2s ease-out',
       }}
     >
       <div
-        className="auth-modal-dialog"
+        className="auth-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: '#ffffff',
-          borderRadius: '24px',
           width: '100%',
-          maxWidth: '520px',
-          maxHeight: '92vh',
-          overflowY: 'auto',
-          boxShadow: '0 25px 60px rgba(0,0,0,0.22)',
-          border: '1px solid #e2e8f0',
-          padding: '28px 32px',
-          fontFamily: 'Figtree, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+          maxWidth: '440px',
+          background: '#ffffff',
+          borderRadius: '20px',
+          padding: '24px',
+          boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)',
           position: 'relative',
+          maxHeight: '90vh',
+          overflowY: 'auto',
         }}
       >
-        {/* Close Button */}
         <button
           type="button"
-          onClick={onClose}
-          style={{
-            position: 'absolute',
-            top: '20px',
-            right: '20px',
-            background: '#f1f5f9',
-            border: 'none',
-            borderRadius: '50%',
-            width: '34px',
-            height: '34px',
-            cursor: 'pointer',
-            fontSize: '15px',
-            fontWeight: 700,
-            color: '#64748b',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transition: 'background 0.15s ease',
+          onClick={() => {
+            resetAll();
+            if (onClose) onClose();
           }}
           aria-label="Fermer"
+          style={{
+            position: 'absolute',
+            top: '16px',
+            right: '16px',
+            width: '32px',
+            height: '32px',
+            borderRadius: '50%',
+            border: 'none',
+            background: '#f1f5f9',
+            cursor: 'pointer',
+            fontWeight: 700,
+          }}
         >
           ✕
         </button>
 
-        {/* Modal Header */}
-        <div style={{ textAlign: 'center', marginBottom: '22px' }}>
-          <img src="/logo.webp" alt="Tiki.ma" style={{ height: '36px', width: 'auto', marginBottom: '8px' }} />
-          <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', margin: '4px 0 6px' }}>
-            {title}
-          </h2>
-          <p style={{ fontSize: '13px', color: '#64748b', margin: 0 }}>
-            {subtitle}
-          </p>
+        <div style={{ marginBottom: '12px' }}>
+          <BrandLogo size="sm" />
         </div>
+        <h2 style={{ margin: '0 0 4px', fontSize: '1.2rem', fontWeight: 800, color: '#0f172a' }}>
+          {step === 'login'
+            ? 'Connexion'
+            : step === 'signup'
+              ? 'Finaliser votre inscription'
+              : step === 'otp'
+                ? 'Vérification par e-mail'
+                : title}
+        </h2>
+        <p style={{ margin: '0 0 16px', fontSize: '0.84rem', color: '#64748b' }}>
+          {subtitle}
+        </p>
 
-        {/* Mode Toggle Tabs */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            background: '#f1f5f9',
-            padding: '4px',
-            borderRadius: '12px',
-            marginBottom: '20px',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => { setMode('signup'); setErrorMsg(''); }}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '9px',
-              border: 'none',
-              background: mode === 'signup' ? '#ffffff' : 'transparent',
-              color: mode === 'signup' ? '#0f172a' : '#64748b',
-              fontWeight: mode === 'signup' ? 700 : 500,
-              fontSize: '13.5px',
-              cursor: 'pointer',
-              boxShadow: mode === 'signup' ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            Créer un compte
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode('login'); setErrorMsg(''); }}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '9px',
-              border: 'none',
-              background: mode === 'login' ? '#ffffff' : 'transparent',
-              color: mode === 'login' ? '#0f172a' : '#64748b',
-              fontWeight: mode === 'login' ? 700 : 500,
-              fontSize: '13.5px',
-              cursor: 'pointer',
-              boxShadow: mode === 'login' ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            Se connecter
-          </button>
-        </div>
-
-        {/* 1. Bouton Google OAuth */}
-        <button
-          type="button"
-          onClick={handleGoogleAuth}
-          disabled={loading}
-          style={{
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '10px',
-            padding: '11px 16px',
-            borderRadius: '12px',
-            border: '1.5px solid #e2e8f0',
-            background: '#ffffff',
-            color: '#1e293b',
-            fontSize: '14px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'background 0.15s ease, border-color 0.15s ease',
-            marginBottom: '18px',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
-          onMouseLeave={(e) => (e.currentTarget.style.background = '#ffffff')}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24">
-            <path
-              fill="#4285F4"
-              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-            />
-          </svg>
-          <span>Continuer avec Google</span>
-        </button>
-
-        {/* Separator */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
-          <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
-          <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600 }}>ou par email</span>
-          <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
-        </div>
-
-        {/* Error Notification */}
         {errorMsg && (
           <div
             style={{
-              padding: '10px 14px',
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#dc2626',
               borderRadius: '10px',
-              background: '#fff1f2',
-              color: '#e11d48',
-              fontSize: '13px',
-              fontWeight: 500,
-              marginBottom: '16px',
-              border: '1px solid #fecdd3',
+              padding: '10px 12px',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              marginBottom: '14px',
             }}
           >
             {errorMsg}
           </div>
         )}
 
-        {/* 2. Formulaire complet */}
-        <form onSubmit={handleSubmit}>
-          {mode === 'signup' ? (
-            <>
-              {/* Nom & Prénom */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '12px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                    Prénom *
-                  </label>
-                  <input
-                    type="text"
-                    name="firstName"
-                    value={formData.firstName}
-                    onChange={handleChange}
-                    placeholder="Karim"
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '14px',
-                      fontFamily: 'Figtree, sans-serif',
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                    Nom *
-                  </label>
-                  <input
-                    type="text"
-                    name="lastName"
-                    value={formData.lastName}
-                    onChange={handleChange}
-                    placeholder="El Idrissi"
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '14px',
-                      fontFamily: 'Figtree, sans-serif',
-                    }}
-                  />
-                </div>
-              </div>
+        {step === 'identifier' && (
+          <form onSubmit={handleIdentifierSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>
+              Téléphone ou adresse e-mail
+            </label>
+            <input
+              type="text"
+              placeholder="Ex: +212 6 12 34 56 78 ou vous@exemple.com"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              style={{ padding: '11px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+              required
+            />
+            <button className="bt w" type="submit" disabled={loading}>
+              {loading ? 'Vérification...' : 'Continuer'}
+            </button>
 
-              {/* Email */}
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                  Adresse Email *
-                </label>
-                <input
-                  type="email"
-                  name="email"
-                  value={formData.email}
-                  onChange={handleChange}
-                  placeholder="votre.email@exemple.ma"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '14px',
-                    fontFamily: 'Figtree, sans-serif',
-                  }}
-                />
-              </div>
+            <div className="dv" style={{ margin: '6px 0' }}>ou</div>
+            <GoogleButton role="voyageur" />
+          </form>
+        )}
 
-              {/* Confirmation Email */}
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                  Confirmation de l'Email *
-                </label>
-                <input
-                  type="email"
-                  name="confirmEmail"
-                  value={formData.confirmEmail}
-                  onChange={handleChange}
-                  placeholder="Confirmez votre adresse email"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '14px',
-                    fontFamily: 'Figtree, sans-serif',
-                  }}
-                />
-              </div>
+        {step === 'login' && (
+          <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ fontSize: '0.82rem', color: '#475569', background: '#f8fafc', padding: '8px 12px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{email || identifier}</span>
+              <button type="button" onClick={resetAll} style={{ background: 'none', border: 'none', color: '#1451f1', fontWeight: 700, cursor: 'pointer', fontSize: '0.78rem' }}>
+                Modifier
+              </button>
+            </div>
+            <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>
+              Mot de passe
+            </label>
+            <input
+              type="password"
+              autoComplete="current-password"
+              placeholder="Votre mot de passe"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{ padding: '11px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+              required
+            />
+            <button className="bt w" type="submit" disabled={loading}>
+              {loading ? 'Connexion...' : 'Se connecter'}
+            </button>
+          </form>
+        )}
 
-              {/* Mot de passe & Confirmation */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                    Mot de passe *
-                  </label>
-                  <input
-                    type="password"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    placeholder="Min. 6 caractères"
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '14px',
-                      fontFamily: 'Figtree, sans-serif',
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                    Confirmation mot de passe *
-                  </label>
-                  <input
-                    type="password"
-                    name="confirmPassword"
-                    value={formData.confirmPassword}
-                    onChange={handleChange}
-                    placeholder="Répétez le mot de passe"
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '14px',
-                      fontFamily: 'Figtree, sans-serif',
-                    }}
-                  />
-                </div>
-              </div>
+        {step === 'signup' && (
+          <form onSubmit={handleSignupSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ fontSize: '0.82rem', color: '#475569', background: '#f8fafc', padding: '8px 12px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{email || phone}</span>
+              <button type="button" onClick={resetAll} style={{ background: 'none', border: 'none', color: '#1451f1', fontWeight: 700, cursor: 'pointer', fontSize: '0.78rem' }}>
+                Modifier
+              </button>
+            </div>
+            <input
+              type="text"
+              placeholder="Nom complet"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+              required
+            />
+            <input
+              type="email"
+              placeholder="Adresse e-mail"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+              required
+            />
+            <input
+              type="password"
+              autoComplete="new-password"
+              placeholder="Mot de passe (8 caractères minimum)"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+              required
+            />
+            <input
+              type="password"
+              autoComplete="new-password"
+              placeholder="Confirmer le mot de passe"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+              required
+            />
+            <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '0.8rem', color: '#475569' }}>
+              <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
+              <span>J’accepte les CGU et la politique de confidentialité</span>
+            </label>
+            <button className="bt w" type="submit" disabled={loading}>
+              {loading ? 'Envoi du code...' : 'Continuer'}
+            </button>
+          </form>
+        )}
 
-              {/* Checkbox Conditions Générales Tiki */}
-              <div style={{ marginBottom: '18px' }}>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', fontSize: '12.5px', color: '#475569' }}>
-                  <input
-                    type="checkbox"
-                    name="acceptTerms"
-                    checked={formData.acceptTerms}
-                    onChange={handleChange}
-                    required
-                    style={{ marginTop: '2px', accentColor: '#1353ef', width: '16px', height: '16px', cursor: 'pointer' }}
-                  />
-                  <span>
-                    J'accepte les <b>conditions générales de Tiki</b> ainsi que la politique de confidentialité.
-                  </span>
-                </label>
-              </div>
-            </>
-          ) : (
-            <>
-              {/* Mode Connexion */}
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                  Adresse Email *
-                </label>
-                <input
-                  type="email"
-                  name="email"
-                  value={formData.email}
-                  onChange={handleChange}
-                  placeholder="user@tiki.ma ou votre email"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '14px',
-                    fontFamily: 'Figtree, sans-serif',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '18px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                  Mot de passe *
-                </label>
-                <input
-                  type="password"
-                  name="password"
-                  value={formData.password}
-                  onChange={handleChange}
-                  placeholder="Votre mot de passe"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '14px',
-                    fontFamily: 'Figtree, sans-serif',
-                  }}
-                />
-              </div>
-            </>
-          )}
-
-          {/* Bouton de Validation Principal */}
-          <button
-            type="submit"
-            className="bt"
-            disabled={loading}
-            style={{
-              width: '100%',
-              padding: '12px 20px',
-              borderRadius: '12px',
-              background: '#1353ef',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: '15px',
-              border: 'none',
-              cursor: 'pointer',
-              boxShadow: '0 4px 14px rgba(19, 83, 239, 0.3)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {loading ? 'Traitement en cours...' : (mode === 'signup' ? 'Créer mon compte' : 'Se connecter')}
-          </button>
-        </form>
+        {step === 'otp' && (
+          <form onSubmit={handleOtpSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px 12px', fontSize: '0.82rem', color: '#1e3a8a' }}>
+              Un code à 6 chiffres a été envoyé à <strong>{email}</strong> (valable 10 minutes).
+            </div>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="Ex: 123456"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              style={{ textAlign: 'center', fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.25em', padding: '11px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+              required
+            />
+            <button className="bt w" type="submit" disabled={loading}>
+              {loading ? 'Vérification...' : 'Vérifier et continuer'}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setLoading(true);
+                try {
+                  await authApi.sendOtp(email.trim().toLowerCase());
+                  showToast('Nouveau code envoyé !');
+                } catch {
+                  setErrorMsg('Impossible de renvoyer le code.');
+                } finally {
+                  setLoading(false);
+                }
+              }}
+              style={{ background: 'none', border: 'none', color: '#1451f1', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+            >
+              Renvoyer le code
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

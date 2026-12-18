@@ -48,22 +48,83 @@ class AuthController extends BaseApiController
      * Connexion utilisateur ou compte démo
      * POST /api/auth/login
      */
+    /**
+     * Vérifie si un identifiant (email ou téléphone) correspond déjà à un compte
+     * POST /api/auth/check-identifier
+     */
+    public function checkIdentifier(Request $request): JsonResponse
+    {
+        $request->validate([
+            'identifier' => 'required|string|max:160',
+        ]);
+
+        $raw = trim((string) $request->input('identifier'));
+        if (filter_var($raw, FILTER_VALIDATE_EMAIL)) {
+            $email = strtolower($raw);
+            $exists = User::where('email', $email)->exists();
+
+            return response()->json([
+                'success' => true,
+                'exists' => $exists,
+                'type' => 'email',
+                'identifier' => $email,
+            ]);
+        }
+
+        $normalizedPhone = preg_replace('/[\s\-\(\)\.]+/', '', $raw);
+        if (!preg_match('/^\+?\d{8,15}$/', $normalizedPhone)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Veuillez saisir une adresse e-mail ou un numéro de téléphone valide.',
+            ], 422);
+        }
+
+        $exists = User::where('phone', $normalizedPhone)
+            ->orWhere('phone', $raw)
+            ->exists();
+
+        return response()->json([
+            'success' => true,
+            'exists' => $exists,
+            'type' => 'phone',
+            'identifier' => $normalizedPhone,
+        ]);
+    }
+
+    /**
+     * Connexion d'un utilisateur existant (email ou téléphone)
+     * POST /api/login
+     */
     public function login(Request $request): JsonResponse
     {
         $request->validate([
-            'email' => 'required|email',
+            'email' => 'nullable|string|max:160',
+            'identifier' => 'nullable|string|max:160',
             'password' => 'required|string',
         ]);
 
-        $email = trim(strtolower($request->email));
+        $rawIdentifier = trim((string) ($request->input('identifier') ?: $request->input('email', '')));
+        if ($rawIdentifier === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Veuillez saisir votre adresse e-mail ou numéro de téléphone.',
+            ], 422);
+        }
 
-        // Recherche stricte de l'utilisateur dans la table `users` de MySQL
-        $user = User::where('email', $email)->first();
+        if (filter_var($rawIdentifier, FILTER_VALIDATE_EMAIL)) {
+            $email = strtolower($rawIdentifier);
+            $user = User::where('email', $email)->first();
+        } else {
+            $normalizedPhone = preg_replace('/[\s\-\(\)\.]+/', '', $rawIdentifier);
+            $user = User::where('phone', $normalizedPhone)
+                ->orWhere('phone', $rawIdentifier)
+                ->first();
+        }
 
         if (!$user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Aucun compte associé à cet email n\'existe dans la base de données.',
+                'message' => 'Aucun compte associé à cet identifiant n\'existe dans la base de données.',
             ], 401);
         }
 
@@ -274,6 +335,12 @@ class AuthController extends BaseApiController
      */
     public function register(Request $request): JsonResponse
     {
+        if ($request->has('email')) {
+            $request->merge([
+                'email' => strtolower(trim((string) $request->input('email'))),
+            ]);
+        }
+
         $request->validate([
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:8' . ($request->has('password_confirmation') ? '|confirmed' : ''),
@@ -283,6 +350,8 @@ class AuthController extends BaseApiController
             'roles' => 'nullable|array',
             'otp_code' => 'nullable|string|size:6',
             'phone' => 'nullable|string|max:30',
+        ], [
+            'email.unique' => 'Un compte existe déjà avec cette adresse e-mail.',
         ]);
 
         $email = strtolower(trim($request->email));
@@ -435,8 +504,21 @@ class AuthController extends BaseApiController
      */
     public function logout(Request $request): JsonResponse
     {
-        if ($request->user() && method_exists($request->user(), 'currentAccessToken')) {
-            $request->user()->currentAccessToken()->delete();
+        $user = $request->user();
+        if ($user && method_exists($user, 'currentAccessToken')) {
+            $token = $user->currentAccessToken();
+            if ($token && !($token instanceof \Laravel\Sanctum\TransientToken) && method_exists($token, 'delete')) {
+                $token->delete();
+            }
+        }
+
+        if (Auth::guard('web')->check()) {
+            Auth::guard('web')->logout();
+        }
+
+        if ($request->hasSession()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
         }
 
         return $this->success(null, 'Déconnexion réussie');

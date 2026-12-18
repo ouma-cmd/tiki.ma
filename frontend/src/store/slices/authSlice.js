@@ -162,9 +162,12 @@ export const authSlice = createSlice({
         localStorage.removeItem(STORAGE_KEY);
         localStorage.removeItem('token');
         localStorage.removeItem('auth_token');
+        localStorage.removeItem('tiki_token');
+        localStorage.removeItem('sanctum_token');
         localStorage.removeItem('tiki_cached_user_conversations');
         localStorage.removeItem('tiki_immo_conversations');
         localStorage.removeItem('tiki_active_driver_chat_id');
+        sessionStorage.removeItem('tiki_pending_favorite');
       } catch (err) {
         console.error('Erreur suppression localStorage auth:', err);
       }
