@@ -34,7 +34,7 @@ export function createStayFolder(userId, name, coverImage = '') {
     id: `folder_${Date.now()}`,
     name: clean,
     itemKeys: [],
-    coverImage: coverImage || '',
+    coverImage: '',
     notes: '',
     createdAt: new Date().toISOString(),
   };

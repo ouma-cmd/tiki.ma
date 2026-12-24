@@ -2430,6 +2430,22 @@ export const travelerApi = {
     return request({ url: '/traveler/payments', method: 'GET', params }, () => ({ payments: [], total: 0 }));
   },
 
+  async getPaymentCards() {
+    return request({ url: '/traveler/payment-cards', method: 'GET' }, () => ({ cards: [] }));
+  },
+
+  async addPaymentCard(cardData) {
+    return apiClient.post('/traveler/payment-cards', cardData);
+  },
+
+  async deletePaymentCard(cardId) {
+    return apiClient.delete(`/traveler/payment-cards/${cardId}`);
+  },
+
+  async setDefaultPaymentCard(cardId) {
+    return apiClient.patch(`/traveler/payment-cards/${cardId}/default`);
+  },
+
   /**
    * Paramètres du compte voyageur connecté
    * GET /api/traveler/settings

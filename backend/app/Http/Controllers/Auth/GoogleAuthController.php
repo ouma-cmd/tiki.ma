@@ -72,6 +72,7 @@ class GoogleAuthController extends Controller
         ]));
 
         try {
+            config(['services.google.redirect' => $this->resolveRedirectUri()]);
             return Socialite::driver('google')
                 ->stateless()
                 ->with([
@@ -131,6 +132,7 @@ class GoogleAuthController extends Controller
         };
 
         try {
+            config(['services.google.redirect' => $this->resolveRedirectUri()]);
             $googleUser = Socialite::driver('google')->stateless()->user();
         } catch (\Exception $e) {
             Log::error('Google OAuth callback error: ' . $e->getMessage());
@@ -272,6 +274,22 @@ class GoogleAuthController extends Controller
 
         $frontendUrl = rtrim(env('FRONTEND_URL', 'http://localhost:5173'), '/');
         return redirect()->away($frontendUrl . '/auth/callback?provider=google');
+    }
+
+    protected function resolveRedirectUri(): string
+    {
+        $configured = trim((string) config('services.google.redirect'));
+        if ($configured === '') {
+            $appUrl = rtrim(trim((string) config('app.url', 'http://localhost:8000')), '/');
+            $configured = $appUrl . '/auth/google/callback';
+        }
+
+        if (!preg_match('#^https?://#i', $configured)) {
+            $isLocal = str_starts_with($configured, 'localhost') || str_starts_with($configured, '127.0.0.1');
+            $configured = ($isLocal ? 'http://' : 'https://') . ltrim($configured, '/');
+        }
+
+        return $configured;
     }
 
     protected function errorRedirect(string $message, string $errorCode = 'google_oauth', string $path = '/login')

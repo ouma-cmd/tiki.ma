@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { PROPERTY_TYPE_COLORS, fmt } from '../data/constants';
+import { NATIONALITIES } from '../data/nationalities';
 import { Icon } from '../components/Icons';
 import { AuthModal } from '../components/AuthModal';
 import { bookingsApi } from '../services';
@@ -125,6 +126,15 @@ export const BookingPage = ({ navigate: propNavigate }) => {
   const [createdBooking, setCreatedBooking] = useState(null);
 
   const handleNext = () => {
+    if (cleanArrival < todayFallback || cleanDeparture < todayFallback) {
+      showToast('Vous ne pouvez pas réserver à une date passée.', 'error');
+      return;
+    }
+    if (cleanDeparture < cleanArrival) {
+      showToast('La date de départ doit être postérieure à la date d’arrivée.', 'error');
+      return;
+    }
+
     if (currentStep === 2) {
       if (!travelerInfo.firstName || !travelerInfo.lastName || !travelerInfo.email || !travelerInfo.phone) {
         showToast('Veuillez compléter vos informations de voyageur');
@@ -272,12 +282,12 @@ export const BookingPage = ({ navigate: propNavigate }) => {
                 <div>
                   <label>Nationalité</label>
                   <select
-                    value={travelerInfo.nationality}
+                    value={travelerInfo.nationality || 'Maroc'}
                     onChange={(e) => setTravelerInfo({ ...travelerInfo, nationality: e.target.value })}
                   >
-                    <option>France</option>
-                    <option>Maroc</option>
-                    <option>Espagne</option>
+                    {NATIONALITIES.map((nat) => (
+                      <option key={nat} value={nat}>{nat}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -513,7 +523,7 @@ export const BookingPage = ({ navigate: propNavigate }) => {
             <b style={{ fontSize: '13.5px' }}>
               {cleanArrival && cleanDeparture
                 ? `${new Date(cleanArrival).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })} - ${new Date(cleanDeparture).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}`
-                : '13 nov. - 18 nov. 2026'}
+                : 'Dates à sélectionner'}
             </b>
             {isCarBooking && (
               <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--m)' }}>

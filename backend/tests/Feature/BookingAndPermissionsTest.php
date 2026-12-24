@@ -44,12 +44,17 @@ class BookingAndPermissionsTest extends TestCase
             'status' => 'En attente de validation',
         ]);
 
+        $futureStart = now()->addDays(5)->toDateString();
+        $futureEnd = now()->addDays(8)->toDateString();
+        $pastStart = now()->subDays(5)->toDateString();
+        $pastEnd = now()->subDays(2)->toDateString();
+
         // 1. Réservation bloquée si véhicule en attente de validation
         $resPending = $this->actingAs($traveler, 'sanctum')->postJson('/api/car-bookings', [
             'type' => 'car',
             'car_id' => $pendingCar->id,
-            'arrival_date' => '2026-12-20',
-            'departure_date' => '2026-12-23',
+            'arrival_date' => $futureStart,
+            'departure_date' => $futureEnd,
             'first_name' => 'Voyageur',
             'last_name' => 'Test',
             'email' => 'voyageur@tiki.ma',
@@ -64,8 +69,8 @@ class BookingAndPermissionsTest extends TestCase
         $resBadDates = $this->actingAs($traveler, 'sanctum')->postJson('/api/car-bookings', [
             'type' => 'car',
             'car_id' => $pendingCar->id,
-            'arrival_date' => '2026-12-25',
-            'departure_date' => '2026-12-20',
+            'arrival_date' => $futureEnd,
+            'departure_date' => $futureStart,
             'first_name' => 'Voyageur',
             'last_name' => 'Test',
             'email' => 'voyageur@tiki.ma',
@@ -73,12 +78,25 @@ class BookingAndPermissionsTest extends TestCase
         ]);
         $resBadDates->assertStatus(422);
 
+        // 2b. Test blocage date passée
+        $resPastDates = $this->actingAs($traveler, 'sanctum')->postJson('/api/car-bookings', [
+            'type' => 'car',
+            'car_id' => $pendingCar->id,
+            'arrival_date' => $pastStart,
+            'departure_date' => $pastEnd,
+            'first_name' => 'Voyageur',
+            'last_name' => 'Test',
+            'email' => 'voyageur@tiki.ma',
+            'phone' => '+212600000000',
+        ]);
+        $resPastDates->assertStatus(422);
+
         // 3. Réservation valide -> calcul automatique du total si omis (3j * 500 = 1500 + 8% + 10% = 1782)
         $resOk = $this->actingAs($traveler, 'sanctum')->postJson('/api/car-bookings', [
             'type' => 'car',
             'car_id' => $pendingCar->id,
-            'arrival_date' => '2026-12-20',
-            'departure_date' => '2026-12-23',
+            'arrival_date' => $futureStart,
+            'departure_date' => $futureEnd,
             'nights' => 3,
             'first_name' => 'Voyageur',
             'last_name' => 'Test',
@@ -87,5 +105,25 @@ class BookingAndPermissionsTest extends TestCase
         ]);
         $resOk->assertStatus(201);
         $this->assertEquals(1782, (float) $resOk->json('booking.total_price'));
+
+        // 4. Gestion des cartes bancaires voyageur (0 par défaut -> ajout -> liste -> suppression)
+        $this->actingAs($traveler, 'sanctum')
+            ->getJson('/api/client/payment-cards')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'cards');
+
+        $cardRes = $this->actingAs($traveler, 'sanctum')->postJson('/api/client/payment-cards', [
+            'card_holder' => 'Voyageur Test',
+            'card_number' => '4111111111111234',
+            'expiry' => '12/28',
+        ]);
+        $cardRes->assertStatus(201)
+            ->assertJsonPath('card.brand', 'Visa')
+            ->assertJsonPath('card.last4', '1234');
+
+        $cardId = $cardRes->json('card.id');
+        $this->actingAs($traveler, 'sanctum')
+            ->deleteJson("/api/client/payment-cards/{$cardId}")
+            ->assertStatus(200);
     }
 }

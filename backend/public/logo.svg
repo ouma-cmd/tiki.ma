@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 56" fill="none">
+  <defs>
+    <linearGradient id="tikiLogoGrad" x1="4" y1="8" x2="54" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A6BFF" />
+      <stop offset="100%" stop-color="#0052CC" />
+    </linearGradient>
+  </defs>
+  <!-- Emplacement du symbole Tiki.ma (remplaçable directement dans public/logo.svg) -->
+  <path
+    d="M4 16.5C14.5 15 24 8.5 35.5 9.8C40.5 10.4 44.5 13.4 48 15.6C51 16.5 54.5 17 57.5 17.6C53 19.7 48.8 21 44.2 22C39.6 23 36 21.5 31.3 22.8C24 24.6 18 30.4 10.5 24C7 21.1 5.4 18.8 4 16.5Z"
+    fill="url(#tikiLogoGrad)"
+  />
+  <path
+    d="M34 24.2C30.8 33.8 24.5 43.5 13.5 54C16 42.6 20.8 32.6 27.5 26.8C29.6 25 31.9 24 34 24.2Z"
+    fill="url(#tikiLogoGrad)"
+  />
+  <!-- Wordmark tiki.ma -->
+  <text
+    x="66"
+    y="37"
+    fill="#0B2D6B"
+    font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    font-size="31"
+    font-weight="700"
+    letter-spacing="-0.8"
+  >tiki<tspan font-weight="400">.ma</tspan></text>
+</svg>

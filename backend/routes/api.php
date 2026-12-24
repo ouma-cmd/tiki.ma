@@ -483,6 +483,14 @@ Route::middleware(['role:traveler,client,user'])->group(function () {
     Route::get('/traveler/payments/export', [ClientDashboardController::class, 'exportCsvPayments']);
     Route::get('/traveler/payments/export-csv', [ClientDashboardController::class, 'exportCsvPayments']);
     Route::get('/traveler/payments/{id}/receipt', [ClientDashboardController::class, 'receipt']);
+    Route::get('/client/payment-cards', [ClientDashboardController::class, 'paymentCards']);
+    Route::post('/client/payment-cards', [ClientDashboardController::class, 'storePaymentCard']);
+    Route::delete('/client/payment-cards/{id}', [ClientDashboardController::class, 'deletePaymentCard']);
+    Route::patch('/client/payment-cards/{id}/default', [ClientDashboardController::class, 'setDefaultPaymentCard']);
+    Route::get('/traveler/payment-cards', [ClientDashboardController::class, 'paymentCards']);
+    Route::post('/traveler/payment-cards', [ClientDashboardController::class, 'storePaymentCard']);
+    Route::delete('/traveler/payment-cards/{id}', [ClientDashboardController::class, 'deletePaymentCard']);
+    Route::patch('/traveler/payment-cards/{id}/default', [ClientDashboardController::class, 'setDefaultPaymentCard']);
 
     // Paramètres & Profil Voyageur
     Route::get('/traveler/settings', [ClientDashboardController::class, 'settings']);
@@ -873,6 +881,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/traveler/payments/export', [ClientDashboardController::class, 'exportCsvPayments']);
     Route::get('/traveler/payments/export-csv', [ClientDashboardController::class, 'exportCsvPayments']);
     Route::get('/traveler/payments/{id}/receipt', [ClientDashboardController::class, 'receipt']);
+    Route::get('/client/payment-cards', [ClientDashboardController::class, 'paymentCards']);
+    Route::post('/client/payment-cards', [ClientDashboardController::class, 'storePaymentCard']);
+    Route::delete('/client/payment-cards/{id}', [ClientDashboardController::class, 'deletePaymentCard']);
+    Route::patch('/client/payment-cards/{id}/default', [ClientDashboardController::class, 'setDefaultPaymentCard']);
+    Route::get('/traveler/payment-cards', [ClientDashboardController::class, 'paymentCards']);
+    Route::post('/traveler/payment-cards', [ClientDashboardController::class, 'storePaymentCard']);
+    Route::delete('/traveler/payment-cards/{id}', [ClientDashboardController::class, 'deletePaymentCard']);
+    Route::patch('/traveler/payment-cards/{id}/default', [ClientDashboardController::class, 'setDefaultPaymentCard']);
 
     // Paramètres & Profil Voyageur
     Route::get('/traveler/settings', [ClientDashboardController::class, 'settings']);

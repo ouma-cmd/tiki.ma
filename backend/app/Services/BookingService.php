@@ -68,6 +68,13 @@ class BookingService
             ]);
         }
 
+        $todayStr = Carbon::today()->toDateString();
+        if (($arrivalDate && $arrivalDate < $todayStr) || ($departureDate && $departureDate < $todayStr)) {
+            throw ValidationException::withMessages([
+                'dates' => 'Vous ne pouvez pas réserver à une date passée.'
+            ]);
+        }
+
         // Calcul dynamique des nuits / jours
         $nights = $payload['nights'] ?? $payload['days'] ?? null;
         if (!$nights && $arrivalDate && $departureDate) {

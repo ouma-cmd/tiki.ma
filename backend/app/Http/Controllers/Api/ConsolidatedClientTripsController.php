@@ -51,7 +51,8 @@ class ConsolidatedClientTripsController extends Controller
                 $q->where('client_id', $user->id)
                   ->orWhere('user_id', $user->id);
             })
-            ->orderBy('arrival_date', 'desc')
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->get();
 
         $formattedTrips = $bookings->map(function ($b) {
@@ -290,13 +291,16 @@ class ConsolidatedClientTripsController extends Controller
         $validated = $request->validate([
             'destination_or_asset' => 'required|string|max:255',
             'category_type' => 'nullable|string',
-            'arrival_date' => 'required|date',
+            'arrival_date' => 'required|date|after_or_equal:today',
             'departure_date' => 'required|date|after_or_equal:arrival_date',
             'total_price' => 'required|numeric|min:1',
             'guests_count' => 'nullable|integer|min:1',
             'pickup_location' => 'nullable|string|max:255',
             'property_id' => 'nullable|integer',
             'car_id' => 'nullable|integer',
+        ], [
+            'arrival_date.after_or_equal' => 'Vous ne pouvez pas réserver à une date passée.',
+            'departure_date.after_or_equal' => 'La date de départ doit être postérieure ou égale à la date d’arrivée.',
         ]);
 
         $arr = Carbon::parse($validated['arrival_date']);

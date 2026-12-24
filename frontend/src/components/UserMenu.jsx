@@ -1,9 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../store';
+import { Icon } from './Icons';
+import {
+  SUPPORTED_CURRENCIES,
+  SUPPORTED_LANGUAGES,
+  getAppPreferences,
+  setAppCurrency,
+  setAppLanguage,
+} from '../utils/preferences';
 
 export const UserMenu = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isPrefsOpen, setIsPrefsOpen] = useState(false);
+  const [prefs, setPrefs] = useState(() => getAppPreferences());
   const menuRef = useRef(null);
   const navigate = useNavigate();
   const { user, isAuthenticated, logout } = useAuth();
@@ -13,6 +23,7 @@ export const UserMenu = () => {
     const handleClickOutside = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
         setIsOpen(false);
+        setIsPrefsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -93,19 +104,104 @@ export const UserMenu = () => {
   const isTraveler = !user?.role || user?.role === 'traveler' || user?.role === 'user' || user?.role === 'client';
 
   return (
-    <div className="header-actions" ref={menuRef}>
-      <Link className="btn-become-host" to="/host-access" onClick={() => setIsOpen(false)}>
-        Devenir hôte
+    <div className="header-actions" ref={menuRef} style={{ position: 'relative' }}>
+      <Link className="btn-become-host" to="/host-access" onClick={() => { setIsOpen(false); setIsPrefsOpen(false); }}>
+        Devenir Loueur
       </Link>
 
       <button
         type="button"
         className="btn-lang-pill"
-        title="Changer de langue / Langue actuelle: FR"
-        onClick={() => showToast('Langue : Français')}
+        title="Changer de langue et de devise"
+        onClick={() => {
+          setIsPrefsOpen((prev) => !prev);
+          setIsOpen(false);
+        }}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
       >
-        <span>FR</span>
+        <Icon name="language" size={15} />
+        <span>{prefs.lang.toUpperCase()} · {prefs.currency}</span>
       </button>
+
+      {isPrefsOpen && (
+        <div
+          className="mn on"
+          style={{
+            right: '56px',
+            minWidth: '250px',
+            padding: '14px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Icon name="language" size={14} />
+              <span>Langue (i18n)</span>
+            </div>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {SUPPORTED_LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => {
+                    setAppLanguage(l.code);
+                    setPrefs(getAppPreferences());
+                    showToast(`Langue sélectionnée : ${l.label}`);
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '6px 8px',
+                    borderRadius: '8px',
+                    border: prefs.lang === l.code ? '1.5px solid #1451f1' : '1px solid #e2e8f0',
+                    background: prefs.lang === l.code ? '#eff6ff' : '#ffffff',
+                    color: prefs.lang === l.code ? '#1451f1' : '#0f172a',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {l.short}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Icon name="currency" size={14} />
+              <span>Devise</span>
+            </div>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {SUPPORTED_CURRENCIES.map((c) => (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => {
+                    setAppCurrency(c.code);
+                    setPrefs(getAppPreferences());
+                    showToast(`Devise : ${c.label}`);
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '6px 8px',
+                    borderRadius: '8px',
+                    border: prefs.currency === c.code ? '1.5px solid #1451f1' : '1px solid #e2e8f0',
+                    background: prefs.currency === c.code ? '#eff6ff' : '#ffffff',
+                    color: prefs.currency === c.code ? '#1451f1' : '#0f172a',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {c.code}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <button
         type="button"
@@ -180,17 +276,20 @@ export const UserMenu = () => {
               <hr />
 
               {isTraveler && (
-                <button type="button" onClick={() => handleNav('/host-access')}>
-                  Devenir Hôte
+                <button type="button" onClick={() => handleNav('/host-access')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Icon name="floorplan" size={15} />
+                  <span>Devenir Loueur (Immo &amp; Auto)</span>
                 </button>
               )}
 
-              <button type="button" onClick={() => handleNav('/cars')}>
-                Conciergerie auto
+              <button type="button" onClick={() => handleNav('/cars')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Icon name="chauffeur" size={15} />
+                <span>Conciergerie auto</span>
               </button>
 
-              <button type="button" onClick={() => handleNav('/contact')}>
-                Contact et aide
+              <button type="button" onClick={() => handleNav('/contact#faq')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Icon name="help" size={15} />
+                <span>Centre d'aide &amp; FAQ</span>
               </button>
 
               <hr />
@@ -219,16 +318,19 @@ export const UserMenu = () => {
 
               <hr />
 
-              <button type="button" onClick={() => handleNav('/host-access')}>
-                Devenir Hôte
+              <button type="button" onClick={() => handleNav('/host-access')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Icon name="floorplan" size={15} />
+                <span>Devenir Loueur (Immo &amp; Auto)</span>
               </button>
 
-              <button type="button" onClick={() => handleNav('/cars')}>
-                Conciergerie auto
+              <button type="button" onClick={() => handleNav('/cars')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Icon name="chauffeur" size={15} />
+                <span>Conciergerie auto</span>
               </button>
 
-              <button type="button" onClick={() => handleNav('/contact')}>
-                Contact et aide
+              <button type="button" onClick={() => handleNav('/contact#faq')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Icon name="help" size={15} />
+                <span>Centre d'aide &amp; FAQ</span>
               </button>
             </>
           )}

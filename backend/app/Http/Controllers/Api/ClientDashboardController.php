@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\Favorite;
 use App\Models\Payment;
 use App\Models\User;
+use App\Models\UserPaymentCard;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -82,6 +83,7 @@ class ClientDashboardController extends BaseApiController
                   ->orWhere('client_id', $user->id);
             })
             ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->get();
 
         // Statuts considérés comme actifs / validés
@@ -211,6 +213,7 @@ class ClientDashboardController extends BaseApiController
                 'can_cancel' => $canCancel,
                 'can_download_contract' => in_array($b->status, [Booking::STATUS_CONFIRMED, 'confirmed']),
                 'contract_url' => url('/api/bookings/' . ($b->reference ?: $b->id) . '/contract'),
+                'created_at' => $b->created_at?->toISOString(),
             ];
 
             if ($isCarBooking) {
@@ -332,7 +335,7 @@ class ClientDashboardController extends BaseApiController
             });
         }
 
-        $bookings = $query->orderBy('created_at', 'desc')->get();
+        $bookings = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->get();
 
         $formatted = $bookings->map(function ($b) {
             $statusInfo = $this->formatStatus($b->status);
@@ -386,6 +389,7 @@ class ClientDashboardController extends BaseApiController
                 'can_cancel' => $canCancel,
                 'can_download_contract' => $isConfirmed,
                 'contract_url' => url('/api/bookings/' . ($b->reference ?: $b->id) . '/contract'),
+                'created_at' => $b->created_at?->toISOString(),
             ];
         });
 
@@ -449,7 +453,7 @@ class ClientDashboardController extends BaseApiController
             });
         }
 
-        $bookings = $query->orderBy('created_at', 'desc')->get();
+        $bookings = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->get();
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
@@ -672,15 +676,20 @@ class ClientDashboardController extends BaseApiController
             });
         }
 
-        $bookings = $query->orderBy('created_at', 'desc')->get();
+        $bookings = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->get();
 
         $formatted = $bookings->map(function ($b) {
             $statusInfo = $this->formatStatus($b->status);
             $amount = (float) ($b->gross_amount ?: ($b->total_price ?: 0));
             $carModel = $b->car ? trim(($b->car->brand ?? '') . ' ' . ($b->car->model ?? '')) : ($b->car_name ?: 'Véhicule Tiki');
             $agencyName = $b->pickup_location ?: ($b->car?->city ? ("Agence " . $b->car->city) : 'Atlas Rent Car Maroc');
-            $startDate = $b->arrival_date ? Carbon::parse($b->arrival_date)->format('d M. Y') : 'N/A';
-            $endDate = $b->departure_date ? Carbon::parse($b->departure_date)->format('d M. Y') : 'N/A';
+            $arrCarbon = $b->arrival_date ? Carbon::parse($b->arrival_date) : null;
+            $depCarbon = $b->departure_date ? Carbon::parse($b->departure_date) : null;
+            if ($arrCarbon && $depCarbon && $depCarbon->lt($arrCarbon)) {
+                [$arrCarbon, $depCarbon] = [$depCarbon, $arrCarbon];
+            }
+            $startDate = $arrCarbon ? $arrCarbon->format('d M. Y') : 'N/A';
+            $endDate = $depCarbon ? $depCarbon->format('d M. Y') : 'N/A';
             $canCancel = in_array($b->status, [Booking::STATUS_PENDING_HOST, Booking::STATUS_CONFIRMED, 'pending', 'confirmed']);
             $isConfirmed = in_array($b->status, [Booking::STATUS_CONFIRMED, 'confirmed']);
 
@@ -732,6 +741,7 @@ class ClientDashboardController extends BaseApiController
                 'can_cancel' => $canCancel,
                 'can_download_contract' => $isConfirmed,
                 'contract_url' => url('/api/bookings/' . ($b->reference ?: $b->id) . '/contract'),
+                'created_at' => $b->created_at?->toISOString(),
             ];
         });
 
@@ -779,6 +789,15 @@ class ClientDashboardController extends BaseApiController
 
         $startDate = Carbon::parse($request->input('start_date'))->startOfDay();
         $endDate = Carbon::parse($request->input('end_date'))->endOfDay();
+
+        if ($startDate->lt(Carbon::today()->startOfDay()) || $endDate->lt(Carbon::today()->startOfDay())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vous ne pouvez pas réserver à une date passée.',
+                'errors' => ['dates' => ['Vous ne pouvez pas réserver à une date passée.']],
+            ], 422);
+        }
+
         $days = max(1, $startDate->diffInDays($endDate));
 
         // 1. Vérification de disponibilité (pas de chevauchement sur les réservations confirmées/en cours)
@@ -949,7 +968,7 @@ class ClientDashboardController extends BaseApiController
             });
         }
 
-        $bookings = $query->orderBy('created_at', 'desc')->get();
+        $bookings = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->get();
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
@@ -1466,9 +1485,16 @@ HTML;
         if (!$user) return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
 
         $hasCity = Schema::hasColumn('users', 'city');
+        $hasFirstName = Schema::hasColumn('users', 'first_name');
+        $hasLastName = Schema::hasColumn('users', 'last_name');
+        $hasBirthDate = Schema::hasColumn('users', 'birth_date');
         $hasEmailNotif = Schema::hasColumn('users', 'email_notifications');
         $hasSmsNotif = Schema::hasColumn('users', 'sms_notifications');
 
+        $nameParts = preg_split('/\s+/', trim((string) $user->name), 2) ?: [];
+        $firstName = ($hasFirstName && !empty($user->first_name)) ? $user->first_name : ($nameParts[0] ?? '');
+        $lastName = ($hasLastName && !empty($user->last_name)) ? $user->last_name : ($nameParts[1] ?? '');
+        $birthDate = ($hasBirthDate && $user->birth_date) ? \Carbon\Carbon::parse($user->birth_date)->format('Y-m-d') : '';
         $city = $hasCity ? ($user->city ?? '') : '';
         $emailNotif = $hasEmailNotif ? (bool) ($user->email_notifications ?? true) : true;
         $smsNotif = $hasSmsNotif ? (bool) ($user->sms_notifications ?? false) : false;
@@ -1479,6 +1505,9 @@ HTML;
                 'id' => $user->id,
                 'full_name' => $user->name,
                 'name' => $user->name,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                'birth_date' => $birthDate,
                 'email' => $user->email,
                 'phone' => $user->phone ?? '',
                 'city' => $city,
@@ -1491,6 +1520,9 @@ HTML;
             'settings' => [
                 'full_name' => $user->name,
                 'name' => $user->name,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                'birth_date' => $birthDate,
                 'email' => $user->email,
                 'phone' => $user->phone ?? '',
                 'city' => $city,
@@ -1512,6 +1544,9 @@ HTML;
         $validator = Validator::make($request->all(), [
             'full_name' => 'nullable|string|min:2|max:120',
             'name' => 'nullable|string|min:2|max:120',
+            'first_name' => 'nullable|string|max:60',
+            'last_name' => 'nullable|string|max:60',
+            'birth_date' => 'nullable|date|before:today',
             'email' => 'required|email|max:150|unique:users,email,' . $user->id,
             'phone' => 'nullable|string|max:30',
             'city' => 'nullable|string|max:100',
@@ -1558,9 +1593,23 @@ HTML;
             // Continuer sans crash si DDL bloqué
         }
 
+        $firstName = trim((string) $request->input('first_name', ''));
+        $lastName = trim((string) $request->input('last_name', ''));
         $fullName = $request->input('full_name', $request->input('name'));
-        if (!empty($fullName)) {
+        if ($firstName !== '' || $lastName !== '') {
+            $user->name = trim("{$firstName} {$lastName}");
+        } elseif (!empty($fullName)) {
             $user->name = trim($fullName);
+        }
+
+        if ($request->has('first_name') && Schema::hasColumn('users', 'first_name')) {
+            $user->first_name = $firstName !== '' ? $firstName : null;
+        }
+        if ($request->has('last_name') && Schema::hasColumn('users', 'last_name')) {
+            $user->last_name = $lastName !== '' ? $lastName : null;
+        }
+        if ($request->has('birth_date') && Schema::hasColumn('users', 'birth_date')) {
+            $user->birth_date = $request->filled('birth_date') ? $request->input('birth_date') : null;
         }
 
         if ($request->filled('email')) {
@@ -1592,6 +1641,9 @@ HTML;
                 'id' => $user->id,
                 'full_name' => $user->name,
                 'name' => $user->name,
+                'first_name' => Schema::hasColumn('users', 'first_name') ? ($user->first_name ?? '') : $firstName,
+                'last_name' => Schema::hasColumn('users', 'last_name') ? ($user->last_name ?? '') : $lastName,
+                'birth_date' => (Schema::hasColumn('users', 'birth_date') && $user->birth_date) ? \Carbon\Carbon::parse($user->birth_date)->format('Y-m-d') : '',
                 'email' => $user->email,
                 'phone' => $user->phone ?? '',
                 'city' => Schema::hasColumn('users', 'city') ? ($user->city ?? '') : ($request->city ?? ''),
@@ -1837,5 +1889,197 @@ HTML;
                 'badge_class' => 'bg-slate-50 text-slate-700 border-slate-200',
             ],
         };
+    }
+
+    /**
+     * Liste des cartes bancaires enregistrées du voyageur (strictement scopées par user_id)
+     * GET /api/client/payment-cards
+     */
+    public function paymentCards(Request $request): JsonResponse
+    {
+        $user = $this->getAuthUser($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
+        }
+
+        if (!Schema::hasTable('user_payment_cards')) {
+            return response()->json(['success' => true, 'cards' => []]);
+        }
+
+        $cards = UserPaymentCard::where('user_id', $user->id)
+            ->orderByDesc('is_default')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (UserPaymentCard $card) {
+                return [
+                    'id' => $card->id,
+                    'card_holder' => $card->card_holder,
+                    'brand' => $card->brand,
+                    'last4' => $card->last4,
+                    'expiry_month' => $card->expiry_month,
+                    'expiry_year' => $card->expiry_year,
+                    'expiry_label' => sprintf('%02d/%02d', $card->expiry_month, $card->expiry_year % 100),
+                    'is_default' => (bool) $card->is_default,
+                    'created_at' => $card->created_at?->toISOString(),
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'cards' => $cards,
+        ]);
+    }
+
+    /**
+     * Enregistrer une nouvelle carte bancaire (jamais le numéro complet ni le CVC en base)
+     * POST /api/client/payment-cards
+     */
+    public function storePaymentCard(Request $request): JsonResponse
+    {
+        $user = $this->getAuthUser($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
+        }
+
+        $rawDigits = preg_replace('/\D+/', '', (string) $request->input('card_number', ''));
+        $expiryRaw = trim((string) $request->input('expiry', ''));
+
+        $validator = Validator::make([
+            'card_holder' => trim((string) $request->input('card_holder', '')),
+            'card_digits' => $rawDigits,
+            'expiry' => $expiryRaw,
+        ], [
+            'card_holder' => 'required|string|min:2|max:120',
+            'card_digits' => 'required|string|min:13|max:19',
+            'expiry' => ['required', 'regex:/^(0[1-9]|1[0-2])\/(\d{2}|\d{4})$/'],
+        ], [
+            'card_holder.required' => 'Le nom du titulaire est obligatoire.',
+            'card_digits.min' => 'Le numéro de carte doit contenir entre 13 et 19 chiffres.',
+            'card_digits.max' => 'Le numéro de carte doit contenir entre 13 et 19 chiffres.',
+            'expiry.regex' => 'La date d’expiration doit être au format MM/AA.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        [$mmStr, $yyStr] = explode('/', $expiryRaw);
+        $expMonth = (int) $mmStr;
+        $expYear = strlen($yyStr) === 2 ? (2000 + (int) $yyStr) : (int) $yyStr;
+        $endOfExpMonth = Carbon::createFromDate($expYear, $expMonth, 1)->endOfMonth();
+
+        if ($endOfExpMonth->lt(Carbon::today())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cette carte bancaire est expirée.',
+                'errors' => ['expiry' => ['Cette carte bancaire est expirée.']],
+            ], 422);
+        }
+
+        $brand = 'Carte Bancaire';
+        if (str_starts_with($rawDigits, '4')) {
+            $brand = 'Visa';
+        } elseif (preg_match('/^(5[1-5]|2[2-7])/', $rawDigits)) {
+            $brand = 'Mastercard';
+        } elseif (preg_match('/^3[47]/', $rawDigits)) {
+            $brand = 'American Express';
+        } elseif (str_starts_with($rawDigits, '6')) {
+            $brand = 'CMI';
+        }
+
+        $existingCount = UserPaymentCard::where('user_id', $user->id)->count();
+        $isDefault = $request->boolean('is_default') || $existingCount === 0;
+
+        if ($isDefault) {
+            UserPaymentCard::where('user_id', $user->id)->update(['is_default' => false]);
+        }
+
+        $card = UserPaymentCard::create([
+            'user_id' => $user->id,
+            'card_holder' => trim((string) $request->input('card_holder')),
+            'brand' => $brand,
+            'last4' => substr($rawDigits, -4),
+            'expiry_month' => $expMonth,
+            'expiry_year' => $expYear,
+            'is_default' => $isDefault,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Carte bancaire enregistrée avec succès.',
+            'card' => [
+                'id' => $card->id,
+                'card_holder' => $card->card_holder,
+                'brand' => $card->brand,
+                'last4' => $card->last4,
+                'expiry_month' => $card->expiry_month,
+                'expiry_year' => $card->expiry_year,
+                'expiry_label' => sprintf('%02d/%02d', $card->expiry_month, $card->expiry_year % 100),
+                'is_default' => (bool) $card->is_default,
+                'created_at' => $card->created_at?->toISOString(),
+            ],
+        ], 201);
+    }
+
+    /**
+     * Supprimer une carte bancaire enregistrée
+     * DELETE /api/client/payment-cards/{id}
+     */
+    public function deletePaymentCard(Request $request, $id): JsonResponse
+    {
+        $user = $this->getAuthUser($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
+        }
+
+        $card = UserPaymentCard::where('id', $id)->where('user_id', $user->id)->first();
+        if (!$card) {
+            return response()->json(['success' => false, 'message' => 'Carte introuvable'], 404);
+        }
+
+        $wasDefault = (bool) $card->is_default;
+        $card->delete();
+
+        if ($wasDefault) {
+            $nextCard = UserPaymentCard::where('user_id', $user->id)->orderByDesc('created_at')->first();
+            if ($nextCard) {
+                $nextCard->update(['is_default' => true]);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Carte supprimée.',
+        ]);
+    }
+
+    /**
+     * Définir une carte comme moyen de paiement par défaut
+     * PATCH /api/client/payment-cards/{id}/default
+     */
+    public function setDefaultPaymentCard(Request $request, $id): JsonResponse
+    {
+        $user = $this->getAuthUser($request);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
+        }
+
+        $card = UserPaymentCard::where('id', $id)->where('user_id', $user->id)->first();
+        if (!$card) {
+            return response()->json(['success' => false, 'message' => 'Carte introuvable'], 404);
+        }
+
+        UserPaymentCard::where('user_id', $user->id)->update(['is_default' => false]);
+        $card->update(['is_default' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Carte par défaut mise à jour.',
+        ]);
     }
 }

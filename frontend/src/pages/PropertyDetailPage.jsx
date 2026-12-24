@@ -218,13 +218,30 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
 
   // Tunnel de réservation sécurisé : ouvre le modal sans redirection externe
   const handleBookProperty = () => {
+    const todayIso = new Date().toISOString().split('T')[0];
+    const plus5Date = new Date();
+    plus5Date.setDate(plus5Date.getDate() + 5);
+    const plus5Iso = plus5Date.toISOString().split('T')[0];
+
+    const chosenArrival = arrivalDate || todayIso;
+    const chosenDeparture = departureDate || plus5Iso;
+
+    if (chosenArrival < todayIso || chosenDeparture < todayIso) {
+      showToast('Vous ne pouvez pas réserver à une date passée.', 'error');
+      return;
+    }
+    if (chosenDeparture < chosenArrival) {
+      showToast('La date de départ doit être postérieure à la date d’arrivée.', 'error');
+      return;
+    }
+
     const bookingPayload = {
       property: prop,
       property_id: prop.id,
       propertyId: prop.id,
       propertyName: title,
-      arrival_date: arrivalDate || '2026-12-01',
-      departure_date: departureDate || '2026-12-06',
+      arrival_date: chosenArrival,
+      departure_date: chosenDeparture,
       nights: activeNights,
       guests_count: guestsCount || 1,
       total_price: grandTotal,

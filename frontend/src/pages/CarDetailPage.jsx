@@ -384,6 +384,15 @@ export const CarDetailPage = ({ car: propCar, navigate: customNavigate, onOpenLi
     const cleanStart = pickupDate ? new Date(pickupDate).toISOString().slice(0, 10) : todayIso;
     const cleanEnd = returnDate ? new Date(returnDate).toISOString().slice(0, 10) : defaultReturnIso;
 
+    if (cleanStart < todayIso || cleanEnd < todayIso) {
+      showToast('Vous ne pouvez pas réserver à une date passée.', 'error');
+      return;
+    }
+    if (cleanEnd < cleanStart) {
+      showToast('La date de restitution doit être postérieure à la date de prise en charge.', 'error');
+      return;
+    }
+
     const bookingPayload = {
       type: 'car',
       car: car,

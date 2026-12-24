@@ -25,6 +25,9 @@ class User extends Authenticatable
 
     protected $fillable = [
         'name',
+        'first_name',
+        'last_name',
+        'birth_date',
         'email',
         'email_verified_at',
         'google_id',
@@ -54,6 +57,7 @@ class User extends Authenticatable
 
     protected $casts = [
         'email_verified_at' => 'datetime',
+        'birth_date' => 'date:Y-m-d',
         'password' => 'hashed',
         'roles' => 'array',
         'email_notifications' => 'boolean',

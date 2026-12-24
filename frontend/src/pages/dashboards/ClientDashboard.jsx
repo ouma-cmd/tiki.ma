@@ -50,6 +50,17 @@ export const ClientDashboard = () => {
   const [stays, setStays] = useState([]);
   const [cars, setCars] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [paymentCards, setPaymentCards] = useState([]);
+  const [loadingCards, setLoadingCards] = useState(false);
+  const [isAddCardModalOpen, setIsAddCardModalOpen] = useState(false);
+  const [savingCard, setSavingCard] = useState(false);
+  const [cardForm, setCardForm] = useState({
+    card_holder: '',
+    card_number: '',
+    expiry: '',
+    cvc: '',
+    is_default: true,
+  });
   const [chartData, setChartData] = useState([]);
   const [userDocs, setUserDocs] = useState([]);
   const [favoritesList, setFavoritesList] = useState([]);
@@ -140,6 +151,10 @@ export const ClientDashboard = () => {
   const [searchPayment, setSearchPayment] = useState('');
 
   // Profil Form
+  const initialNameParts = String(user?.name || '').trim().split(/\s+/);
+  const [profileFirstName, setProfileFirstName] = useState(user?.first_name || initialNameParts[0] || '');
+  const [profileLastName, setProfileLastName] = useState(user?.last_name || initialNameParts.slice(1).join(' ') || '');
+  const [profileBirthDate, setProfileBirthDate] = useState(user?.birth_date || '');
   const [profileName, setProfileName] = useState(user?.name || '');
   const [profileEmail, setProfileEmail] = useState(user?.email || '');
   const [profilePhone, setProfilePhone] = useState(user?.phone || '');
@@ -150,7 +165,15 @@ export const ClientDashboard = () => {
   const [newPassword, setNewPassword] = useState('');
 
   useEffect(() => {
-    if (user?.name) setProfileName(user.name);
+    if (user?.name) {
+      setProfileName(user.name);
+      const parts = String(user.name).trim().split(/\s+/);
+      if (!user?.first_name) setProfileFirstName(parts[0] || '');
+      if (!user?.last_name) setProfileLastName(parts.slice(1).join(' ') || '');
+    }
+    if (user?.first_name) setProfileFirstName(user.first_name);
+    if (user?.last_name) setProfileLastName(user.last_name);
+    if (user?.birth_date) setProfileBirthDate(user.birth_date);
     if (user?.email) setProfileEmail(user.email);
     if (user?.phone) setProfilePhone(user.phone);
     if (user?.city) setProfileCity(user.city);
@@ -327,7 +350,13 @@ export const ClientDashboard = () => {
         .then((res) => {
           if (!isMounted) return;
           const list = res?.car_rentals || res?.cars || (Array.isArray(res) ? res : []);
-          setCars(list);
+          const sorted = [...list].sort((a, b) => {
+            const ta = a?.created_at ? new Date(a.created_at).getTime() : 0;
+            const tb = b?.created_at ? new Date(b.created_at).getTime() : 0;
+            if (tb !== ta) return tb - ta;
+            return Number(b?.raw_id || b?.id || 0) - Number(a?.raw_id || a?.id || 0);
+          });
+          setCars(sorted);
         })
         .catch((err) => console.warn('[ClientDashboard] Erreur chargement locations auto:', err));
     }
@@ -342,14 +371,20 @@ export const ClientDashboard = () => {
         .then((res) => {
           if (!isMounted) return;
           const list = res?.stays || (Array.isArray(res) ? res : []);
-          setStays(list);
+          const sorted = [...list].sort((a, b) => {
+            const ta = a?.created_at ? new Date(a.created_at).getTime() : 0;
+            const tb = b?.created_at ? new Date(b.created_at).getTime() : 0;
+            if (tb !== ta) return tb - ta;
+            return Number(b?.raw_id || b?.id || 0) - Number(a?.raw_id || a?.id || 0);
+          });
+          setStays(sorted);
         })
         .catch((err) => console.warn('[ClientDashboard] Erreur chargement séjours:', err));
     }
     return () => { isMounted = false; };
   }, [activeTab, searchStay, filterStayStatus]);
 
-  // Synchronisation dynamique de l'onglet "Paiements CMI" depuis MySQL
+  // Synchronisation dynamique de l'onglet "Paiements CMI" et des cartes enregistrées depuis MySQL
   useEffect(() => {
     let isMounted = true;
     if (activeTab === 'payments') {
@@ -360,6 +395,17 @@ export const ClientDashboard = () => {
           setPayments(list);
         })
         .catch((err) => console.warn('[ClientDashboard] Erreur chargement paiements CMI:', err));
+
+      setLoadingCards(true);
+      travelerApi.getPaymentCards()
+        .then((res) => {
+          if (!isMounted) return;
+          setPaymentCards(Array.isArray(res?.cards) ? res.cards : []);
+        })
+        .catch((err) => console.warn('[ClientDashboard] Erreur chargement cartes:', err))
+        .finally(() => {
+          if (isMounted) setLoadingCards(false);
+        });
     }
     return () => { isMounted = false; };
   }, [activeTab, searchPayment]);
@@ -374,6 +420,9 @@ export const ClientDashboard = () => {
           const u = res?.user || res?.settings;
           if (u) {
             if (u.full_name || u.name) setProfileName(u.full_name || u.name);
+            if (u.first_name !== undefined) setProfileFirstName(u.first_name || '');
+            if (u.last_name !== undefined) setProfileLastName(u.last_name || '');
+            if (u.birth_date !== undefined) setProfileBirthDate(u.birth_date || '');
             if (u.email) setProfileEmail(u.email);
             if (u.phone !== undefined) setProfilePhone(u.phone || '');
             if (u.city !== undefined) setProfileCity(u.city || '');
@@ -620,8 +669,9 @@ export const ClientDashboard = () => {
   // Sauvegarde profil voyageur connecté
   const handleSaveProfile = async (e) => {
     e.preventDefault();
-    if (!profileName.trim()) {
-      showToast('Le nom complet est obligatoire.', 'error');
+    const combinedName = `${profileFirstName.trim()} ${profileLastName.trim()}`.trim() || profileName.trim();
+    if (!combinedName) {
+      showToast('Le prénom et le nom sont obligatoires.', 'error');
       return;
     }
     if (!profileEmail.trim()) {
@@ -630,8 +680,11 @@ export const ClientDashboard = () => {
     }
     try {
       const res = await travelerApi.updateProfile({
-        full_name: profileName.trim(),
-        name: profileName.trim(),
+        first_name: profileFirstName.trim(),
+        last_name: profileLastName.trim(),
+        birth_date: profileBirthDate || null,
+        full_name: combinedName,
+        name: combinedName,
         email: profileEmail.trim(),
         phone: profilePhone.trim(),
         city: profileCity.trim(),
@@ -644,8 +697,11 @@ export const ClientDashboard = () => {
         const storedUser = JSON.parse(localStorage.getItem('tiki_auth_user') || '{}');
         const updatedUser = {
           ...storedUser,
-          name: profileName.trim(),
-          full_name: profileName.trim(),
+          name: combinedName,
+          full_name: combinedName,
+          first_name: profileFirstName.trim(),
+          last_name: profileLastName.trim(),
+          birth_date: profileBirthDate || '',
           email: profileEmail.trim(),
           phone: profilePhone.trim(),
           city: profileCity.trim(),
@@ -1341,18 +1397,18 @@ export const ClientDashboard = () => {
                 </div>
 
                 {/* Carte Blanche avec Tableau des Séjours */}
-                <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)', marginTop: '20px', overflow: 'hidden' }}>
-                  <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                    <table className="dash-table w-full min-w-max border-collapse text-left" style={{ width: '100%', minWidth: '850px', borderCollapse: 'collapse' }}>
+                <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)', marginTop: '20px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+                  <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', display: 'block' }}>
+                    <table className="dash-table w-full border-collapse text-left" style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse' }}>
                       <thead>
                         <tr style={{ borderBottom: '1px solid #f1f5f9', color: '#64748b', fontSize: '0.82rem', textAlign: 'left' }}>
-                          <th style={{ padding: '14px 16px', fontWeight: 600 }}>Logement</th>
-                          <th style={{ padding: '14px 16px', fontWeight: 600 }}>Ville</th>
-                          <th style={{ padding: '14px 16px', fontWeight: 600 }}>Arrivée</th>
-                          <th style={{ padding: '14px 16px', fontWeight: 600 }}>Départ</th>
-                          <th style={{ padding: '14px 16px', fontWeight: 600 }}>Montant (MAD)</th>
-                          <th style={{ padding: '14px 16px', fontWeight: 600 }}>Statut</th>
-                          <th style={{ padding: '14px 16px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
+                          <th style={{ padding: '12px', fontWeight: 600 }}>Logement</th>
+                          <th style={{ padding: '12px', fontWeight: 600 }}>Ville</th>
+                          <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Arrivée</th>
+                          <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Départ</th>
+                          <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Montant (MAD)</th>
+                          <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Statut</th>
+                          <th style={{ padding: '12px', fontWeight: 600, textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1402,12 +1458,12 @@ export const ClientDashboard = () => {
 
                           return (
                             <tr key={s.id || idx} style={{ borderBottom: '1px solid #f8fafc' }}>
-                              <td style={{ padding: '18px 16px', color: '#0f172a' }}><strong>{stayTitle}</strong></td>
-                              <td style={{ padding: '18px 16px', color: '#475569' }}>{cityName}</td>
-                              <td style={{ padding: '18px 16px', color: '#475569' }}>{arrivalDate}</td>
-                              <td style={{ padding: '18px 16px', color: '#475569' }}>{departureDate}</td>
-                              <td style={{ padding: '18px 16px', color: '#0f172a' }}><strong>{amountStr}</strong></td>
-                              <td style={{ padding: '18px 16px' }}>
+                              <td style={{ padding: '14px 12px', color: '#0f172a', maxWidth: '220px' }}><strong>{stayTitle}</strong></td>
+                              <td style={{ padding: '14px 12px', color: '#475569', whiteSpace: 'nowrap' }}>{cityName}</td>
+                              <td style={{ padding: '14px 12px', color: '#475569', whiteSpace: 'nowrap' }}>{arrivalDate}</td>
+                              <td style={{ padding: '14px 12px', color: '#475569', whiteSpace: 'nowrap' }}>{departureDate}</td>
+                              <td style={{ padding: '14px 12px', color: '#0f172a', whiteSpace: 'nowrap' }}><strong>{amountStr}</strong></td>
+                              <td style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}>
                                 <span style={{
                                   background: isConfirmed ? '#ecfdf5' : (isTerminated ? '#f1f5f9' : (isCancelled ? '#fee2e2' : '#f3f4f6')),
                                   color: isConfirmed ? '#059669' : (isTerminated ? '#475569' : (isCancelled ? '#dc2626' : '#111827')),
@@ -1421,13 +1477,13 @@ export const ClientDashboard = () => {
                                   {statusStr}
                                 </span>
                               </td>
-                              <td style={{ padding: '18px 16px', textAlign: 'right' }}>
-                                <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center' }}>
+                              <td style={{ padding: '14px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'inline-flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'nowrap' }}>
                                   <button
                                     type="button"
                                     onClick={() => handleContactHostFromBooking(s, 'immo')}
                                     style={{
-                                      padding: '4px 12px',
+                                      padding: '5px 12px',
                                       border: '1px solid #bfdbfe',
                                       borderRadius: '20px',
                                       fontSize: '0.78rem',
@@ -1438,6 +1494,8 @@ export const ClientDashboard = () => {
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '4px',
+                                      flexShrink: 0,
+                                      whiteSpace: 'nowrap',
                                     }}
                                     title="Contacter l'hôte en direct"
                                   >
@@ -1447,7 +1505,7 @@ export const ClientDashboard = () => {
                                     type="button"
                                     onClick={() => handleDownloadInvoice(s.reference || s.raw_id || s.id)}
                                     style={{
-                                      padding: '4px 14px',
+                                      padding: '5px 12px',
                                       border: isConfirmed ? '1px solid #2563eb' : '1px solid #cbd5e1',
                                       borderRadius: '20px',
                                       fontSize: '0.78rem',
@@ -1457,6 +1515,8 @@ export const ClientDashboard = () => {
                                       cursor: 'pointer',
                                       opacity: isCancelled ? 0.6 : 1,
                                       transition: 'all 0.15s ease',
+                                      flexShrink: 0,
+                                      whiteSpace: 'nowrap',
                                     }}
                                     title={isCancelled ? 'Contrat annulé' : 'Consulter le Contrat A4'}
                                   >
@@ -1467,7 +1527,7 @@ export const ClientDashboard = () => {
                                       type="button"
                                       onClick={() => handleCancelStay(s.raw_id || s.id)}
                                       style={{
-                                        padding: '4px 16px',
+                                        padding: '5px 12px',
                                         border: '1px solid #cbd5e1',
                                         borderRadius: '20px',
                                         fontSize: '0.78rem',
@@ -1476,6 +1536,8 @@ export const ClientDashboard = () => {
                                         background: '#ffffff',
                                         cursor: 'pointer',
                                         transition: 'all 0.15s ease',
+                                        flexShrink: 0,
+                                        whiteSpace: 'nowrap',
                                       }}
                                     >
                                       Annuler
@@ -1529,18 +1591,18 @@ export const ClientDashboard = () => {
                   </div>
                 </div>
 
-                <div className="dash-table-card overflow-hidden" style={{ marginTop: '16px' }}>
-                  <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-                    <table className="dash-table w-full min-w-max border-collapse text-left" style={{ width: "100%", minWidth: "950px", borderCollapse: "collapse" }}>
+                <div className="dash-table-card" style={{ marginTop: '16px', width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '20px' }}>
+                  <div className="dash-table-wrapper w-full overflow-x-auto pb-2" style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', display: 'block' }}>
+                    <table className="dash-table w-full border-collapse text-left" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse' }}>
                     <thead>
                       <tr>
-                        <th>Véhicule</th>
-                        <th>Agence</th>
-                        <th>Début</th>
-                        <th>Fin</th>
-                        <th>Montant (MAD)</th>
-                        <th>Statut</th>
-                        <th>Actions</th>
+                        <th style={{ padding: '12px', fontWeight: 600 }}>Véhicule</th>
+                        <th style={{ padding: '12px', fontWeight: 600 }}>Agence</th>
+                        <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Début</th>
+                        <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Fin</th>
+                        <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Montant (MAD)</th>
+                        <th style={{ padding: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Statut</th>
+                        <th style={{ padding: '12px', fontWeight: 600, textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1587,58 +1649,65 @@ export const ClientDashboard = () => {
 
                         return (
                           <tr key={c.id || c.reference}>
-                            <td><strong>{vehicleTitle}</strong></td>
-                            <td>{agencyTitle}</td>
-                            <td>{startDate}</td>
-                            <td>{endDate}</td>
-                            <td><strong>{amountStr}</strong></td>
-                            <td>
-                              <span className={`status-pill ${statusStr === 'Confirmé' ? 'confirmed' : (isCancelled ? 'rejected' : 'pending-host')}`}>
+                            <td style={{ padding: '14px 12px', maxWidth: '220px' }}><strong>{vehicleTitle}</strong></td>
+                            <td style={{ padding: '14px 12px' }}>{agencyTitle}</td>
+                            <td style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}>{startDate}</td>
+                            <td style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}>{endDate}</td>
+                            <td style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}><strong>{amountStr}</strong></td>
+                            <td style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}>
+                              <span className={`status-pill ${statusStr === 'Confirmé' ? 'confirmed' : (isCancelled ? 'rejected' : 'pending-host')}`} style={{ whiteSpace: 'nowrap' }}>
                                 {statusStr}
                               </span>
                             </td>
-                            <td style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                              <button
-                                type="button"
-                                className="btn-dash-action"
-                                onClick={() => handleDownloadInvoice(c.reference || c.id)}
-                                style={{
-                                  opacity: isCancelled ? 0.6 : 1,
-                                  cursor: 'pointer'
-                                }}
-                                title={isCancelled ? 'Contrat annulé' : 'Consulter le Contrat A4'}
-                              >
-                                {isCancelled ? 'Contrat (Annulé)' : 'Contrat A4'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleContactHostFromBooking(c, 'auto')}
-                                style={{
-                                  padding: '4px 12px',
-                                  border: '1px solid #bfdbfe',
-                                  borderRadius: '20px',
-                                  fontSize: '0.78rem',
-                                  fontWeight: 600,
-                                  color: '#111827',
-                                  background: '#eff6ff',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                }}
-                                title="Contacter l'agence en direct"
-                              >
-                                💬 Message
-                              </button>
-                              {canCancel && (
+                            <td style={{ padding: '14px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'inline-flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'nowrap' }}>
                                 <button
                                   type="button"
-                                  className="btn-table-cancel"
-                                  onClick={() => handleCancelCar(c.raw_id || c.id)}
+                                  className="btn-dash-action"
+                                  onClick={() => handleDownloadInvoice(c.reference || c.id)}
+                                  style={{
+                                    opacity: isCancelled ? 0.6 : 1,
+                                    cursor: 'pointer',
+                                    flexShrink: 0,
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                  title={isCancelled ? 'Contrat annulé' : 'Consulter le Contrat A4'}
                                 >
-                                  Annuler
+                                  {isCancelled ? 'Contrat (Annulé)' : 'Contrat A4'}
                                 </button>
-                              )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleContactHostFromBooking(c, 'auto')}
+                                  style={{
+                                    padding: '5px 12px',
+                                    border: '1px solid #bfdbfe',
+                                    borderRadius: '20px',
+                                    fontSize: '0.78rem',
+                                    fontWeight: 600,
+                                    color: '#111827',
+                                    background: '#eff6ff',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    flexShrink: 0,
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                  title="Contacter l'agence en direct"
+                                >
+                                  💬 Message
+                                </button>
+                                {canCancel && (
+                                  <button
+                                    type="button"
+                                    className="btn-table-cancel"
+                                    onClick={() => handleCancelCar(c.raw_id || c.id)}
+                                    style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                                  >
+                                    Annuler
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2350,6 +2419,309 @@ export const ClientDashboard = () => {
                   </div>
                 </div>
 
+                {/* Moyens de paiement / Cartes bancaires */}
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '16px',
+                    padding: '20px 24px',
+                    marginBottom: '24px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
+                    <div>
+                      <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                        Moyens de paiement
+                      </h3>
+                      <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: '#64748b' }}>
+                        Enregistrez une carte bancaire pour régler vos séjours et locations en toute sécurité.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-dash-primary"
+                      onClick={() => {
+                        setCardForm({
+                          card_holder: user?.name || profileName || '',
+                          card_number: '',
+                          expiry: '',
+                          cvc: '',
+                          is_default: paymentCards.length === 0,
+                        });
+                        setIsAddCardModalOpen(true);
+                      }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <span>+ Ajouter une carte</span>
+                    </button>
+                  </div>
+
+                  {loadingCards ? (
+                    <div style={{ fontSize: '0.85rem', color: '#64748b', padding: '8px 0' }}>
+                      Chargement de vos cartes...
+                    </div>
+                  ) : paymentCards.length === 0 ? (
+                    <div
+                      style={{
+                        border: '1px dashed #cbd5e1',
+                        borderRadius: '12px',
+                        padding: '18px',
+                        textAlign: 'center',
+                        background: '#f8fafc',
+                        color: '#64748b',
+                        fontSize: '0.86rem',
+                      }}
+                    >
+                      Aucune carte enregistrée pour le moment. Cliquez sur « + Ajouter une carte » pour ajouter un moyen de paiement.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '12px' }}>
+                      {paymentCards.map((card) => (
+                        <div
+                          key={card.id}
+                          style={{
+                            border: card.is_default ? '1.5px solid #2563eb' : '1px solid #e2e8f0',
+                            background: card.is_default ? '#f8faff' : '#ffffff',
+                            borderRadius: '12px',
+                            padding: '14px 16px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
+                              {card.brand} •••• {card.last4}
+                            </span>
+                            {card.is_default && (
+                              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#1d4ed8', background: '#dbeafe', padding: '2px 8px', borderRadius: '9999px' }}>
+                                Par défaut
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: '#475569' }}>
+                            {card.card_holder} · Exp. {card.expiry_label}
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+                            {!card.is_default && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await travelerApi.setDefaultPaymentCard(card.id);
+                                    const refreshed = await travelerApi.getPaymentCards();
+                                    setPaymentCards(Array.isArray(refreshed?.cards) ? refreshed.cards : []);
+                                    showToast('Carte définie par défaut.');
+                                  } catch {
+                                    showToast('Impossible de mettre à jour cette carte.', 'error');
+                                  }
+                                }}
+                                style={{ fontSize: '0.76rem', fontWeight: 600, padding: '4px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', cursor: 'pointer' }}
+                              >
+                                Définir par défaut
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await travelerApi.deletePaymentCard(card.id);
+                                  setPaymentCards((prev) => prev.filter((c) => c.id !== card.id));
+                                  showToast('Carte supprimée.');
+                                } catch {
+                                  showToast('Impossible de supprimer cette carte.', 'error');
+                                }
+                              }}
+                              style={{ fontSize: '0.76rem', fontWeight: 600, padding: '4px 10px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', cursor: 'pointer' }}
+                            >
+                              Supprimer
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {isAddCardModalOpen && (
+                  <div
+                    onClick={() => !savingCard && setIsAddCardModalOpen(false)}
+                    style={{
+                      position: 'fixed',
+                      inset: 0,
+                      zIndex: 1200,
+                      background: 'rgba(15, 23, 42, 0.52)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '16px',
+                    }}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        width: '100%',
+                        maxWidth: '440px',
+                        background: '#ffffff',
+                        borderRadius: '18px',
+                        padding: '22px',
+                        boxShadow: '0 24px 60px rgba(15, 23, 42, 0.24)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                        <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#0f172a' }}>
+                          Ajouter une carte bancaire
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setIsAddCardModalOpen(false)}
+                          style={{ border: 'none', background: '#f1f5f9', width: '30px', height: '30px', borderRadius: '50%', cursor: 'pointer', fontWeight: 700 }}
+                        >
+                          ×
+                        </button>
+                      </div>
+
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const digits = cardForm.card_number.replace(/\D/g, '');
+                          if (digits.length < 13 || digits.length > 19) {
+                            showToast('Veuillez saisir un numéro de carte valide (13 à 19 chiffres).', 'error');
+                            return;
+                          }
+                          if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardForm.expiry.trim())) {
+                            showToast('Veuillez saisir une date d’expiration au format MM/AA.', 'error');
+                            return;
+                          }
+                          if (!/^\d{3,4}$/.test(cardForm.cvc.trim())) {
+                            showToast('Veuillez saisir un code CVC valide (3 ou 4 chiffres).', 'error');
+                            return;
+                          }
+                          setSavingCard(true);
+                          try {
+                            await travelerApi.addPaymentCard({
+                              card_holder: cardForm.card_holder.trim(),
+                              card_number: digits,
+                              expiry: cardForm.expiry.trim(),
+                              is_default: cardForm.is_default,
+                            });
+                            const refreshed = await travelerApi.getPaymentCards();
+                            setPaymentCards(Array.isArray(refreshed?.cards) ? refreshed.cards : []);
+                            setIsAddCardModalOpen(false);
+                            showToast('Carte bancaire ajoutée avec succès.');
+                          } catch (err) {
+                            const msg = err?.response?.data?.message || 'Erreur lors de l’ajout de la carte.';
+                            showToast(msg, 'error');
+                          } finally {
+                            setSavingCard(false);
+                          }
+                        }}
+                        style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+                      >
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                            Titulaire de la carte
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="Nom complet sur la carte"
+                            value={cardForm.card_holder}
+                            onChange={(e) => setCardForm((prev) => ({ ...prev, card_holder: e.target.value }))}
+                            style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                            Numéro de carte
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            required
+                            maxLength={23}
+                            placeholder="1234 5678 9012 3456"
+                            value={cardForm.card_number}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, '').slice(0, 19);
+                              const formatted = digits.replace(/(.{4})/g, '$1 ').trim();
+                              setCardForm((prev) => ({ ...prev, card_number: formatted }));
+                            }}
+                            style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                              Expiration (MM/AA)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              required
+                              maxLength={5}
+                              placeholder="MM/AA"
+                              value={cardForm.expiry}
+                              onChange={(e) => {
+                                const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                const formatted = digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
+                                setCardForm((prev) => ({ ...prev, expiry: formatted }));
+                              }}
+                              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                              CVC
+                            </label>
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              required
+                              maxLength={4}
+                              placeholder="123"
+                              value={cardForm.cvc}
+                              onChange={(e) => setCardForm((prev) => ({ ...prev, cvc: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                            />
+                          </div>
+                        </div>
+
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: '#334155', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={cardForm.is_default}
+                            onChange={(e) => setCardForm((prev) => ({ ...prev, is_default: e.target.checked }))}
+                          />
+                          Définir comme carte par défaut
+                        </label>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                          <button
+                            type="button"
+                            className="btn-dash-outline"
+                            disabled={savingCard}
+                            onClick={() => setIsAddCardModalOpen(false)}
+                          >
+                            Annuler
+                          </button>
+                          <button
+                            type="submit"
+                            className="btn-dash-primary"
+                            disabled={savingCard}
+                          >
+                            {savingCard ? 'Enregistrement...' : 'Enregistrer la carte'}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                )}
+
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', margin: '0 0 12px 0' }}>
                   Historique de paiement
                 </h3>
@@ -2491,15 +2863,59 @@ export const ClientDashboard = () => {
                     </h3>
 
                     <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.82rem', color: '#475569', fontWeight: 600, marginBottom: '6px' }}>
+                            Prénom
+                          </label>
+                          <input
+                            type="text"
+                            value={profileFirstName}
+                            onChange={(e) => setProfileFirstName(e.target.value)}
+                            placeholder="Prénom"
+                            style={{
+                              width: '100%',
+                              padding: '10px 14px',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: '10px',
+                              fontSize: '0.88rem',
+                              outline: 'none',
+                              color: '#0f172a',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.82rem', color: '#475569', fontWeight: 600, marginBottom: '6px' }}>
+                            Nom
+                          </label>
+                          <input
+                            type="text"
+                            value={profileLastName}
+                            onChange={(e) => setProfileLastName(e.target.value)}
+                            placeholder="Nom"
+                            style={{
+                              width: '100%',
+                              padding: '10px 14px',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: '10px',
+                              fontSize: '0.88rem',
+                              outline: 'none',
+                              color: '#0f172a',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+                      </div>
+
                       <div>
                         <label style={{ display: 'block', fontSize: '0.82rem', color: '#475569', fontWeight: 600, marginBottom: '6px' }}>
-                          Nom complet
+                          Date de naissance
                         </label>
                         <input
-                          type="text"
-                          value={profileName}
-                          onChange={(e) => setProfileName(e.target.value)}
-                          placeholder="Marie Leclerc"
+                          type="date"
+                          value={profileBirthDate}
+                          onChange={(e) => setProfileBirthDate(e.target.value)}
                           style={{
                             width: '100%',
                             padding: '10px 16px',

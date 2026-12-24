@@ -12,6 +12,26 @@ export const ContactPage = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [submittedInfo, setSubmittedInfo] = useState(null);
+  const [openFaqIdx, setOpenFaqIdx] = useState(0);
+
+  const faqItems = [
+    {
+      q: 'Formule Voyageur — Comment réserver un logement ou un véhicule ?',
+      a: 'Recherchez par destination et dates, enregistrez vos offres favorites dans vos Dossiers séjour, puis finalisez votre réservation avec paiement sécurisé CMI et contrat/bon de séjour disponible immédiatement dans votre espace.',
+    },
+    {
+      q: 'Formule Hôte Immobilier — Comment publier un bien (riad, villa, appartement) ?',
+      a: 'Cliquez sur « Devenir Loueur », choisissez le profil Immobilier, puis déposez votre annonce avec photos et tarifs. Chaque annonce est vérifiée par notre équipe de modération avant sa mise en ligne.',
+    },
+    {
+      q: 'Formule Loueur Auto — Quelles sont les conditions pour louer des véhicules ?',
+      a: 'Ajoutez votre flotte avec immatriculation marocaine normalisée, tarifs/jour et caution CMI Tiki Guard. Après validation admin, vos véhicules apparaissent dans les recherches par agence et aéroport.',
+    },
+    {
+      q: 'Formule Profil Mixte (Immobilier + Auto) — Puis-je gérer les deux sur un seul compte ?',
+      a: 'Oui. Le Profil Mixte regroupe sur un seul tableau de bord 360° vos revenus immobiliers, votre flotte automobile et vos séjours voyageur, avec des comptes et statistiques strictement isolés sur votre identifiant.',
+    },
+  ];
 
   const [formData, setFormData] = useState({
     name: '',
@@ -247,6 +267,59 @@ export const ContactPage = () => {
               </button>
             </form>
           )}
+        </div>
+      </div>
+
+      {/* Centre d'aide & FAQ des formules Tiki */}
+      <div id="faq" style={{ maxWidth: '1040px', margin: '40px auto 0', padding: '0 4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+          <Icon name="faq" size={22} />
+          <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#0f172a' }}>
+            Centre d’aide &amp; FAQ des formules Tiki.ma
+          </h2>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {faqItems.map((item, idx) => {
+            const isOpenFaq = openFaqIdx === idx;
+            return (
+              <div
+                key={idx}
+                style={{
+                  background: '#ffffff',
+                  border: isOpenFaq ? '1.5px solid #1451f1' : '1px solid #e2e8f0',
+                  borderRadius: '14px',
+                  overflow: 'hidden',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenFaqIdx(isOpenFaq ? -1 : idx)}
+                  style={{
+                    width: '100%',
+                    padding: '15px 18px',
+                    background: isOpenFaq ? '#eff6ff' : '#ffffff',
+                    border: 'none',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    fontWeight: 700,
+                    fontSize: '0.94rem',
+                    color: '#0f172a',
+                  }}
+                >
+                  <span>{item.q}</span>
+                  <span style={{ fontSize: '1.1rem', color: '#1451f1' }}>{isOpenFaq ? '−' : '+'}</span>
+                </button>
+                {isOpenFaq && (
+                  <div style={{ padding: '12px 18px 16px', fontSize: '0.88rem', color: '#475569', lineHeight: 1.6 }}>
+                    {item.a}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>

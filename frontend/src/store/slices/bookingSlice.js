@@ -2,10 +2,16 @@ import { createSlice, createSelector } from '@reduxjs/toolkit';
 import { propertiesApi } from '../../services';
 import { triggerToast } from './toastSlice';
 
+const formatOffsetIso = (daysOffset = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  return d.toISOString().split('T')[0];
+};
+
 const initialState = {
   selectedProperty: propertiesApi.getInitial?.()[0] || null,
-  arrivalDate: '2026-12-01',
-  departureDate: '2026-12-06',
+  arrivalDate: formatOffsetIso(0),
+  departureDate: formatOffsetIso(5),
   guestsCount: '2 voyageurs',
   airportTransfer: false,
   carRental: false,

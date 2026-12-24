@@ -234,7 +234,7 @@ export const FolderPickerModal = () => {
                           style={{
                             height: '108px',
                             borderRadius: '12px',
-                            background: folder.coverImage
+                            background: count > 0 && folder.coverImage
                               ? `url("${folder.coverImage}") center/cover no-repeat`
                               : 'linear-gradient(135deg, #f1f5f9, #e2e8f0)',
                             display: 'flex',
@@ -244,7 +244,7 @@ export const FolderPickerModal = () => {
                             overflow: 'hidden',
                           }}
                         >
-                          {!folder.coverImage && (
+                          {(count === 0 || !folder.coverImage) && (
                             <span style={{ fontSize: '1.6rem', color: isSelected ? '#1451f1' : '#94a3b8' }}>
                               {isSelected ? '♥' : '♡'}
                             </span>

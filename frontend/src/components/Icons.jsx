@@ -238,6 +238,46 @@ export const Icon = ({ name, className = '', style = {}, size }) => {
           <path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3M10 11v6M14 11v6" />
         </svg>
       );
+    case 'language':
+      return (
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M2 12h20" />
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+        </svg>
+      );
+    case 'help':
+    case 'faq':
+      return (
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      );
+    case 'floorplan':
+    case 'lodging':
+      return (
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="M3 12h8v9M15 3v7h6" />
+        </svg>
+      );
+    case 'chauffeur':
+      return (
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="2" />
+          <path d="M12 3v7M4.5 15.5L10 13M19.5 15.5L14 13" />
+        </svg>
+      );
+    case 'currency':
+      return (
+        <svg className={cls} style={customStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M14.5 9a3 3 0 0 0-5 0c0 2 5 2 5 4a3 3 0 0 1-5 0M12 6v12" />
+        </svg>
+      );
     default:
       return null;
   }
