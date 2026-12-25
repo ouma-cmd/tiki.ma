@@ -146,6 +146,71 @@ class ReviewController extends BaseApiController
     }
 
     /**
+     * Vérifier si l'utilisateur connecté a un séjour/location complété ou éligible pour laisser un avis
+     * GET /api/reviews/eligibility?property_id=...&car_id=...
+     */
+    public function eligibility(Request $request): JsonResponse
+    {
+        $user = auth('sanctum')->user() ?: $request->user();
+        $propertyId = $request->query('property_id');
+        $carId = $request->query('car_id');
+
+        if (!$user) {
+            return response()->json([
+                'success' => true,
+                'eligible' => false,
+                'reason' => 'unauthenticated',
+            ]);
+        }
+
+        if (!$propertyId && !$carId) {
+            return response()->json([
+                'success' => true,
+                'eligible' => false,
+                'reason' => 'missing_target',
+            ]);
+        }
+
+        $eligible = $this->hasEligibleStay($user, $propertyId ? (int) $propertyId : null, $carId ? (int) $carId : null);
+
+        return response()->json([
+            'success' => true,
+            'eligible' => $eligible,
+            'reason' => $eligible ? 'eligible' : 'no_completed_stay',
+        ]);
+    }
+
+    protected function hasEligibleStay(User $user, ?int $propertyId, ?int $carId): bool
+    {
+        $today = \Illuminate\Support\Carbon::today()->toDateString();
+
+        return Booking::where(function ($query) use ($user) {
+                $query->where('user_id', $user->id)
+                      ->orWhere('client_id', $user->id)
+                      ->orWhere('email', $user->email);
+            })
+            ->where(function ($query) use ($propertyId, $carId) {
+                if ($propertyId) {
+                    $query->where('property_id', $propertyId);
+                }
+                if ($carId) {
+                    $query->orWhere('car_id', $carId);
+                }
+            })
+            ->where(function ($query) use ($today) {
+                $query->whereIn('status', ['completed', 'termine', 'terminé'])
+                      ->orWhere(function ($sub) use ($today) {
+                          $sub->whereIn('status', ['confirmed', 'confirme', 'confirmé', 'in_progress'])
+                              ->where(function ($d) use ($today) {
+                                  $d->whereDate('departure_date', '<=', $today)
+                                    ->orWhereDate('arrival_date', '<=', $today);
+                              });
+                      });
+            })
+            ->exists();
+    }
+
+    /**
      * Déposer un avis voyageur vérifié
      * POST /api/reviews
      */
@@ -194,21 +259,14 @@ class ReviewController extends BaseApiController
 
         $userId = $user->id;
 
-        // Vérification de réservation pour attribuer le statut vérifié
-        $hasBooking = Booking::where(function ($query) use ($userId, $user) {
-                $query->where('user_id', $userId)
-                      ->orWhere('email', $user->email);
-            })
-            ->where(function ($query) use ($propertyId, $carId) {
-                if ($propertyId) {
-                    $query->where('property_id', $propertyId);
-                }
-                if ($carId) {
-                    $query->orWhere('car_id', $carId);
-                }
-            })
-            ->whereIn('status', ['confirmed', 'completed', 'in_progress'])
-            ->exists();
+        // Vérification stricte de séjour/location complété ou éligible
+        $hasBooking = $this->hasEligibleStay($user, $propertyId ? (int) $propertyId : null, $carId ? (int) $carId : null);
+        if (!$hasBooking) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Seuls les voyageurs ayant effectué un séjour ou une location éligible peuvent laisser un avis.',
+            ], 403);
+        }
 
         $authorName = $user->name ?: 'Voyageur Tiki';
         $avatar = $user->avatar ?: strtoupper(substr($authorName, 0, 2));

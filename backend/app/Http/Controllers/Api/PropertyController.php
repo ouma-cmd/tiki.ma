@@ -55,9 +55,18 @@ class PropertyController extends BaseApiController
             $query->where('type', $request->type);
         }
 
-        // 2. Filtre par ville (Marrakech, Casablanca, etc.)
+        // 2. Filtre par ville (normalisation Tanger / Tanja Balia, etc.)
         if ($request->filled('city')) {
-            $query->where('city', 'like', '%' . $request->city . '%');
+            $citySearch = trim((string) $request->city);
+            $cityNormalized = preg_replace('/\btanja\b/i', 'Tanger', $citySearch);
+            $cityTanja = preg_replace('/\btanger\b/i', 'Tanja', $citySearch);
+            $query->where(function ($q) use ($citySearch, $cityNormalized, $cityTanja) {
+                $q->where('city', 'like', "%{$citySearch}%")
+                  ->orWhere('city', 'like', "%{$cityNormalized}%")
+                  ->orWhere('city', 'like', "%{$cityTanja}%")
+                  ->orWhere('name', 'like', "%{$citySearch}%")
+                  ->orWhere('title', 'like', "%{$citySearch}%");
+            });
         }
 
         // 3. Filtre par fourchette de prix (MAD)
@@ -96,14 +105,18 @@ class PropertyController extends BaseApiController
             });
         }
 
-        // 5. Recherche textuelle globale (nom, titre, ville, type)
+        // 5. Recherche textuelle globale (nom, titre, ville, type, alias Tanja/Tanger)
         $search = $request->input('search', $request->input('q'));
         if (!empty($search)) {
             $s = trim($search);
-            $query->where(function ($q) use ($s) {
+            $sTanger = preg_replace('/\btanja\b/i', 'Tanger', $s);
+            $sTanja = preg_replace('/\btanger\b/i', 'Tanja', $s);
+            $query->where(function ($q) use ($s, $sTanger, $sTanja) {
                 $q->where('name', 'like', "%{$s}%")
                   ->orWhere('title', 'like', "%{$s}%")
                   ->orWhere('city', 'like', "%{$s}%")
+                  ->orWhere('city', 'like', "%{$sTanger}%")
+                  ->orWhere('city', 'like', "%{$sTanja}%")
                   ->orWhere('type', 'like', "%{$s}%");
             });
         }

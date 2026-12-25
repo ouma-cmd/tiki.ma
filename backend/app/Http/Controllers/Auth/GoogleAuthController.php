@@ -155,24 +155,7 @@ class GoogleAuthController extends Controller
             return $this->errorRedirect("Google n'a fourni aucune adresse email.");
         }
 
-        // Vérifier avant connexion/transaction si un compte voyageur existant tente de se connecter en tant que loueur/hôte
-        $preCheck = User::where('google_id', $googleId)->first()
-            ?? User::whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
-
-        if ($preCheck && in_array($selectedRole, ['immo', 'auto', 'mixte'], true)) {
-            $missingHost = $selectedRole === 'immo' && !$preCheck->hasRole(User::ROLE_HOST);
-            $missingAuto = $selectedRole === 'auto' && !$preCheck->hasRole(User::ROLE_AUTO);
-            $missingMixte = $selectedRole === 'mixte' && (!$preCheck->hasRole(User::ROLE_HOST) || !$preCheck->hasRole(User::ROLE_AUTO));
-            if ($missingHost || $missingAuto || $missingMixte) {
-                return $this->errorRedirect(
-                    'Ce compte existe déjà en tant que voyageur. Veuillez utiliser une autre adresse e-mail ou vous connecter en tant que voyageur.',
-                    'role_conflict',
-                    '/auth/callback'
-                );
-            }
-        }
-
-        // Recherche & association/création atomique dans une transaction (anti-doublon strict)
+        // Recherche & association/création atomique dans une transaction (anti-doublon strict + cumul de rôles Voyageur -> Hôte)
         $user = DB::transaction(function () use ($googleId, $email, $name, $avatar, $selectedRole, $dbRole) {
             $existing = User::where('google_id', $googleId)->first()
                 ?? User::whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();

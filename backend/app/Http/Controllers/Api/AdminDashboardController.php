@@ -1517,4 +1517,109 @@ HTML;
             'settings' => $formatted,
         ], 200);
     }
+
+    /**
+     * Promouvoir ou créer un administrateur à partir d'une adresse Gmail
+     * POST /api/admin/users/promote-gmail
+     */
+    public function promoteAdminByGmail(Request $request): JsonResponse
+    {
+        $actor = auth('sanctum')->user() ?? $request->user();
+        if (!$actor) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié.'], 401);
+        }
+
+        $actorRoles = array_map('strtolower', $actor->all_roles ?? [$actor->role]);
+        $isActorAdmin = in_array(strtolower((string) $actor->role), ['admin', 'super_admin'], true)
+            || in_array('admin', $actorRoles, true)
+            || in_array('super_admin', $actorRoles, true);
+
+        if (!$isActorAdmin) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Accès refusé : action réservée aux administrateurs.',
+            ], 403);
+        }
+
+        $email = mb_strtolower(trim((string) $request->input('email', '')), 'UTF-8');
+        $request->merge(['email' => $email]);
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'email' => ['required', 'email', 'max:150', 'regex:/^[a-z0-9._%+-]+@(gmail\.com|googlemail\.com)$/i'],
+            'name' => 'nullable|string|max:120',
+            'role' => 'nullable|string|in:admin,super_admin',
+        ], [
+            'email.required' => 'L’adresse Gmail est obligatoire.',
+            'email.email' => 'Veuillez saisir une adresse e-mail valide.',
+            'email.regex' => 'Seules les adresses Gmail (@gmail.com) sont autorisées pour cet ajout.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $targetRole = $request->input('role', 'admin');
+        if ($targetRole === 'super_admin' && strtolower((string) $actor->role) !== 'super_admin' && !$actor->hasRole('super_admin')) {
+            $targetRole = 'admin';
+        }
+
+        $existing = User::whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
+        $created = false;
+
+        if ($existing) {
+            $roles = array_values(array_unique(array_merge($existing->all_roles, [$targetRole])));
+            $existing->role = $targetRole;
+            $existing->roles = $roles;
+            $existing->active_role = $targetRole;
+            if (!$existing->email_verified_at) {
+                $existing->email_verified_at = now();
+            }
+            if ($request->filled('name')) {
+                $existing->name = trim((string) $request->input('name'));
+            }
+            $existing->save();
+            $adminUser = $existing;
+        } else {
+            $created = true;
+            $displayName = trim((string) $request->input('name', '')) ?: explode('@', $email)[0];
+            $adminUser = User::create([
+                'name' => $displayName,
+                'email' => $email,
+                'provider' => 'google',
+                'email_verified_at' => now(),
+                'password' => null,
+                'role' => $targetRole,
+                'roles' => [$targetRole],
+                'active_role' => $targetRole,
+            ]);
+        }
+
+        $this->recordAuditLog(
+            $request,
+            $created ? 'CREATION_ADMIN_GMAIL' : 'PROMOTION_ADMIN_GMAIL',
+            'User',
+            $adminUser->id,
+            ($created ? 'Création' : 'Promotion') . " de l'administrateur Gmail {$email} ({$targetRole}) par {$actor->email}."
+        );
+
+        return response()->json([
+            'success' => true,
+            'created' => $created,
+            'message' => $created
+                ? "Administrateur {$email} créé avec succès. Il peut se connecter via Google."
+                : "L'utilisateur {$email} a été promu administrateur avec succès.",
+            'user' => [
+                'id' => $adminUser->id,
+                'name' => $adminUser->name,
+                'email' => $adminUser->email,
+                'role' => $adminUser->role,
+                'roles' => $adminUser->roles,
+                'created_at' => $adminUser->created_at?->format('d/m/Y') ?? now()->format('d/m/Y'),
+            ],
+        ], $created ? 201 : 200);
+    }
 }

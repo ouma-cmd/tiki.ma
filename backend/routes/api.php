@@ -201,6 +201,7 @@ Route::prefix('auth')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::post('/switch-role', [AuthController::class, 'switchRole']);
+        Route::post('/become-host', [AuthController::class, 'becomeHost']);
     });
 });
 
@@ -238,6 +239,7 @@ Route::prefix('cars')->group(function () {
 // ==========================================
 Route::prefix('reviews')->group(function () {
     Route::get('/testimonials', [ReviewController::class, 'testimonials']);
+    Route::get('/eligibility', [ReviewController::class, 'eligibility']);
     Route::post('/', [ReviewController::class, 'store']);
 });
 Route::post('/reviews', [ReviewController::class, 'store']);
@@ -952,6 +954,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/dashboard/immo/statistics', [ImmoDashboardController::class, 'stats']);
     Route::get('/dashboard/immo/stats', [ImmoDashboardController::class, 'stats']);
     Route::post('/properties', [PropertyController::class, 'store']);
+
+    Route::post('/admin/users/promote-gmail', [AdminDashboardController::class, 'promoteAdminByGmail']);
 
     // Messagerie inter-utilisateurs gérée de façon hybride (Sanctum + Headers d'authentification)
     Route::get('/driver-messages/conversations', [DriverMessageController::class, 'conversations']);

@@ -499,6 +499,102 @@ class AuthController extends BaseApiController
     }
 
     /**
+     * Activer / cumuler le rôle Hôte (Immo, Auto ou Mixte) sur un compte Voyageur connecté
+     * POST /api/auth/become-host
+     */
+    public function becomeHost(Request $request): JsonResponse
+    {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
+        }
+
+        $requestedRole = strtolower(trim((string) $request->input('role', 'host')));
+        if ($requestedRole === 'immo' || $requestedRole === 'hote') {
+            $requestedRole = 'host';
+        }
+        if (!in_array($requestedRole, ['host', 'auto', 'mixte'], true)) {
+            return response()->json(['success' => false, 'message' => 'Rôle hôte non valide'], 422);
+        }
+
+        return $this->activateHostRolesOnUser($user, $requestedRole, $request->input('roles'));
+    }
+
+    protected function activateHostRolesOnUser(User $user, string $requestedRole, $requestedRolesArray = null): JsonResponse
+    {
+        $rolesList = array_values(array_unique(array_filter(array_map(function ($r) {
+            $r = strtolower(trim((string) $r));
+            if ($r === 'voyageur' || $r === 'user') return User::ROLE_TRAVELER;
+            if ($r === 'immo' || $r === 'hote') return User::ROLE_HOST;
+            return $r;
+        }, $user->all_roles))));
+
+        if (!in_array(User::ROLE_TRAVELER, $rolesList, true)) {
+            $rolesList[] = User::ROLE_TRAVELER;
+        }
+
+        $targetActive = $requestedRole;
+        if (is_array($requestedRolesArray) && !empty($requestedRolesArray)) {
+            $norm = array_map(fn ($r) => match (strtolower(trim((string) $r))) {
+                'immo', 'hote' => 'host',
+                'voyageur', 'user' => 'traveler',
+                default => strtolower(trim((string) $r)),
+            }, $requestedRolesArray);
+            if (in_array('host', $norm, true) && in_array('auto', $norm, true)) {
+                $targetActive = 'mixte';
+            } elseif (in_array('auto', $norm, true)) {
+                $targetActive = 'auto';
+            } elseif (in_array('host', $norm, true)) {
+                $targetActive = 'host';
+            }
+        }
+
+        if ($targetActive === 'mixte') {
+            foreach ([User::ROLE_HOST, User::ROLE_AUTO, 'mixte'] as $r) {
+                if (!in_array($r, $rolesList, true)) $rolesList[] = $r;
+            }
+        } elseif ($targetActive === 'auto') {
+            if (!in_array(User::ROLE_AUTO, $rolesList, true)) $rolesList[] = User::ROLE_AUTO;
+        } else {
+            if (!in_array(User::ROLE_HOST, $rolesList, true)) $rolesList[] = User::ROLE_HOST;
+        }
+
+        if (in_array('host', $rolesList, true) && in_array('auto', $rolesList, true)) {
+            if (!in_array('mixte', $rolesList, true)) $rolesList[] = 'mixte';
+        }
+
+        if (in_array(strtolower((string) $user->role), ['traveler', 'voyageur', 'user', ''], true)) {
+            $user->role = $targetActive;
+        } elseif ($targetActive === 'mixte' && in_array(strtolower((string) $user->role), ['host', 'auto'], true)) {
+            $user->role = 'mixte';
+        }
+
+        $user->roles = array_values(array_unique($rolesList));
+        $user->active_role = $targetActive;
+        $user->save();
+
+        $token = method_exists($user, 'createToken')
+            ? $user->createToken('tiki-token')->plainTextToken
+            : null;
+
+        $redirectUrl = match ($targetActive) {
+            'auto' => '/dashboard/host-auto',
+            'mixte' => '/dashboard/mixte',
+            default => '/dashboard/host-immo',
+        };
+
+        return response()->json([
+            'success' => true,
+            'role_activated' => true,
+            'message' => 'Espace Hôte activé sur votre compte ! Votre historique voyageur est conservé.',
+            'token' => $token,
+            'active_role' => $targetActive,
+            'redirect_to' => $redirectUrl,
+            'user' => $this->formatUserPayload($user, $redirectUrl),
+        ], 200);
+    }
+
+    /**
      * Déconnexion
      * POST /api/auth/logout
      */
