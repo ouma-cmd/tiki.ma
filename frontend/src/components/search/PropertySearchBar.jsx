@@ -244,31 +244,46 @@ export const PropertySearchBar = ({
   return (
     <form className="sb" onSubmit={handleFormSearch} style={{ position: 'relative' }}>
       {/* 1. Champ Destination avec menu déroulant interactif (sans badge AI) */}
-      <label
+      <div
         ref={destinationContainerRef}
+        className="sb-destination-wrap"
         style={{
           position: 'relative',
-          cursor: 'text',
+          flex: 1,
+          display: 'flex',
+          alignItems: 'center',
           overflow: 'visible',
         }}
-        onClick={() => setIsDestinationOpen(true)}
       >
-        Destination
-        <input
-          id="q"
-          value={destinationQuery}
-          onFocus={() => setIsDestinationOpen(true)}
-          onChange={(e) => {
-            if (setDestinationQuery) setDestinationQuery(e.target.value);
-            setIsDestinationOpen(true);
+        <label
+          htmlFor="q"
+          style={{
+            flex: 1,
+            width: '100%',
+            cursor: 'text',
+            overflow: 'visible',
           }}
-          placeholder="Rechercher une destination"
-          autoComplete="off"
-        />
+          onClick={() => setIsDestinationOpen(true)}
+        >
+          Destination
+          <input
+            id="q"
+            value={destinationQuery}
+            onFocus={() => setIsDestinationOpen(true)}
+            onChange={(e) => {
+              if (setDestinationQuery) setDestinationQuery(e.target.value);
+              setIsDestinationOpen(true);
+            }}
+            placeholder="Rechercher une destination"
+            autoComplete="off"
+          />
+        </label>
 
         {isDestinationOpen && (
           <div
             className="destination-popover"
+            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             style={{
               position: 'absolute',
@@ -315,7 +330,16 @@ export const PropertySearchBar = ({
               if (filtered.length === 0 && q) {
                 return (
                   <div
-                    onClick={() => {
+                    role="button"
+                    tabIndex={0}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (setDestinationQuery) setDestinationQuery(destinationQuery);
+                      setIsDestinationOpen(false);
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
                       if (setDestinationQuery) setDestinationQuery(destinationQuery);
                       setIsDestinationOpen(false);
                     }}
@@ -350,7 +374,17 @@ export const PropertySearchBar = ({
                 return (
                   <div
                     key={dest.name}
-                    onClick={() => handleSelectCity(dest)}
+                    role="button"
+                    tabIndex={0}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleSelectCity(dest);
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectCity(dest);
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -417,7 +451,7 @@ export const PropertySearchBar = ({
             })()}
           </div>
         )}
-      </label>
+      </div>
 
       {/* 2. Sélecteur de Dates dynamique */}
       <label style={{ position: 'relative' }}>

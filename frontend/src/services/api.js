@@ -106,15 +106,34 @@ apiClient.interceptors.request.use(
 );
 
 // Intercepteur de réponse : extraction des données et gestion d'erreurs HTTP
+let lastSessionExpiredAt = 0;
 apiClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
+    const status = error.response?.status;
+    const reqUrl = String(error.config?.url || '');
+    const isAuthAttempt = /\/(login|register|logout|auth\/check-identifier|auth\/send-otp|auth\/forgot-password|auth\/reset-password)/i.test(reqUrl);
+
+    if (status === 401 && !isAuthAttempt && typeof window !== 'undefined') {
+      const now = Date.now();
+      if (now - lastSessionExpiredAt > 1500) {
+        lastSessionExpiredAt = now;
+        try {
+          localStorage.removeItem('token');
+          localStorage.removeItem('auth_token');
+          localStorage.removeItem('tiki_auth_user');
+          delete apiClient.defaults.headers.common['Authorization'];
+        } catch {}
+        window.dispatchEvent(new CustomEvent('tiki:session-expired'));
+      }
+    }
+
     const errorMsg =
       error.response?.data?.message ||
       error.message ||
       'Une erreur réseau est survenue';
     const rejected = new Error(errorMsg);
-    rejected.status = error.response?.status;
+    rejected.status = status;
     rejected.response = error.response;
     return Promise.reject(rejected);
   }
@@ -164,7 +183,7 @@ async function request(axiosConfig, fallbackMock) {
               return false;
             }
           })();
-          if (status === 401 && (isLoggingOut || config.url?.includes('favorites'))) {
+          if (status === 401 && (isLoggingOut || config.url?.includes('favorites') || config.url?.includes('/host/'))) {
             throw err;
           }
           console.error(`[Tiki API / Axios] Échec ${method} ${config.url}:`, err?.response?.data || err?.message);
@@ -597,6 +616,13 @@ export const reviewsApi = {
    * Déposer un avis voyageur vérifié
    * POST /api/reviews
    */
+  async checkEligibility(params = {}) {
+    return request(
+      { url: '/reviews/eligibility', method: 'GET', params },
+      () => ({ eligible: false })
+    );
+  },
+
   async createReview(payload) {
     return request(
       {
@@ -2297,6 +2323,14 @@ export const authApi = {
     return res;
   },
 
+  async becomeHost(payload) {
+    const res = await apiClient.post('/auth/become-host', payload);
+    if (res?.user) {
+      localStorage.setItem('tiki_auth_user', JSON.stringify(res.user));
+    }
+    return res;
+  },
+
   /**
    * Génère l'URL directe de redirection OAuth (Google ou Facebook)
    * avec transmission du rôle choisi et de l'email de contexte éventuel
@@ -2342,7 +2376,17 @@ export const authApi = {
    */
   async logout() {
     try {
-      await apiClient.post('/logout');
+      sessionStorage.setItem('tiki_logging_out', '1');
+    } catch {}
+    try {
+      const hasToken = Boolean(
+        localStorage.getItem('token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('tiki_auth_user')
+      );
+      if (hasToken) {
+        await apiClient.post('/logout');
+      }
     } catch (e) {
       // Ignorer l'erreur réseau ou expiration préalable
     } finally {
@@ -2350,6 +2394,9 @@ export const authApi = {
       localStorage.removeItem('auth_token');
       localStorage.removeItem('tiki_auth_user');
       delete apiClient.defaults.headers.common['Authorization'];
+      try {
+        sessionStorage.removeItem('tiki_logging_out');
+      } catch {}
     }
   },
 };
@@ -3179,6 +3226,7 @@ export const publicApi = {
 export const adminApi = {
   getDashboard: () => dashboardApi.getAdminDashboard(),
   getUsers: (role) => dashboardApi.getAdminUsers(role),
+  promoteAdminByGmail: (payload) => apiClient.post('/admin/users/promote-gmail', payload),
   approveProperty: (id) => dashboardApi.approveProperty(id),
   rejectProperty: (id) => dashboardApi.rejectProperty(id),
 };

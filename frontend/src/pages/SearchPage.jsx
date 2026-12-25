@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { propertiesApi } from '../services';
 import { AMENITIES, CITY_COORDS, fmt } from '../data/constants';
+import { matchesLocationQuery, normalizeLocationText } from '../utils/locationNormalizer';
 import { PropertyCard } from '../components/PropertyCard';
 import { PropertyMap } from '../components/PropertyMap';
 import { Icon } from '../components/Icons';
@@ -181,7 +182,10 @@ export const SearchPage = ({
       const itemPrice = Number(item.price ?? item.price_per_night ?? 0);
       if (itemPrice < minPrice || (maxPrice > 0 && itemPrice > maxPrice)) return false;
       // Cities
-      if (selectedCities.length > 0 && !selectedCities.some((c) => c.toLowerCase() === item.city?.toLowerCase())) {
+      if (
+        selectedCities.length > 0 &&
+        !selectedCities.some((c) => matchesLocationQuery(item, c))
+      ) {
         return false;
       }
       // Amenities
@@ -195,19 +199,11 @@ export const SearchPage = ({
       if (item.rating < minRating) return false;
       // Guests
       if (activeGuests > 0 && item.guests < activeGuests) return false;
-      // Destination Search query
+      // Destination Search query (normalise Tanger / Tanja Balia, accents, quartiers)
       if (activeDestination) {
-        const q = activeDestination.toLowerCase().trim();
+        const q = normalizeLocationText(activeDestination);
         if (q && q !== 'autour de moi') {
-          const matchingCity =
-            availableCities.find((c) => c.toLowerCase() === q) ||
-            availableCities.find((c) => q.includes(c.toLowerCase()) || c.toLowerCase().includes(q));
-          if (matchingCity) {
-            if (item.city?.toLowerCase() !== matchingCity.toLowerCase()) return false;
-          } else {
-            const text = `${item.city} ${item.name || item.title} ${item.type}`.toLowerCase();
-            if (!text.includes(q)) return false;
-          }
+          if (!matchesLocationQuery(item, activeDestination)) return false;
         }
       }
 
@@ -579,7 +575,7 @@ export const SearchPage = ({
             <div style={{ padding: '18px 0', borderBottom: '1px solid #f1f5f9' }}>
               <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>Type de bien</h4>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {['Tout', 'Riad', 'Villa', 'Appartement'].map((t) => (
+                {['Tout', 'Villa', 'Riad', 'Studio', 'Appartement'].map((t) => (
                   <button
                     key={t}
                     type="button"
@@ -630,7 +626,8 @@ export const SearchPage = ({
               </div>
             </div>
 
-            {/* Villes */}
+            {/* Villes (masqué si une destination est déjà sélectionnée) */}
+            {(!activeDestination || activeDestination.trim() === '' || activeDestination.trim().toLowerCase() === 'autour de moi') && (
             <div style={{ padding: '18px 0', borderBottom: '1px solid #f1f5f9' }}>
               <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>Villes</h4>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', maxHeight: '160px', overflowY: 'auto' }}>
@@ -658,6 +655,7 @@ export const SearchPage = ({
                 ))}
               </div>
             </div>
+            )}
 
             {/* Équipements */}
             <div style={{ padding: '18px 0', borderBottom: '1px solid #f1f5f9' }}>

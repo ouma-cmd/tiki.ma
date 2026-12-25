@@ -1,10 +1,38 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icons';
+import { useAuth, useToast } from '../store';
+import { authApi } from '../services';
 
 export const HostGatewayPage = ({ navigate: propNavigate }) => {
   const routerNavigate = useNavigate();
   const navigate = propNavigate || routerNavigate;
+  const { user, isAuthenticated, login, logout } = useAuth();
+  const { showToast } = useToast();
+  const [activatingRole, setActivatingRole] = useState(null);
+
+  const handleActivateHostRole = async (targetRole) => {
+    setActivatingRole(targetRole);
+    try {
+      const res = await authApi.becomeHost({ role: targetRole });
+      if (res?.user) {
+        login(res.user);
+      }
+      showToast(res?.message || 'Espace Hôte activé sur votre compte !');
+      navigate(res?.redirect_to || (targetRole === 'auto' ? '/dashboard/host-auto' : targetRole === 'mixte' ? '/dashboard/mixte' : '/dashboard/host-immo'));
+    } catch (err) {
+      if (err?.status === 401 || err?.response?.status === 401) {
+        logout();
+        showToast('Votre session a expiré. Veuillez vous reconnecter pour activer votre espace hôte.', 'error');
+        navigate(`/auth?mode=login&role=${targetRole === 'auto' ? 'auto' : targetRole === 'mixte' ? 'mixte' : 'host'}`);
+        return;
+      }
+      const msg = err?.response?.data?.message || 'Impossible d’activer le rôle hôte pour le moment.';
+      showToast(msg, 'error');
+    } finally {
+      setActivatingRole(null);
+    }
+  };
   return (
     <section className="pg on" id="p-host-access" style={{ maxWidth: '1100px', margin: '30px auto', padding: '0 16px' }}>
       {/* Header */}
@@ -142,13 +170,50 @@ export const HostGatewayPage = ({ navigate: propNavigate }) => {
             </ul>
           </div>
 
-          <button
-            className="bt"
-            style={{ width: '100%', padding: '14px', fontSize: '16px', background: 'var(--r)' }}
-            onClick={() => navigate('/auth?mode=signup&role=host')}
-          >
-            Créer un compte hôte / propriétaire
-          </button>
+          {isAuthenticated ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                type="button"
+                className="bt"
+                disabled={Boolean(activatingRole)}
+                style={{ width: '100%', padding: '12px 14px', fontSize: '15px', background: 'var(--r)' }}
+                onClick={() => handleActivateHostRole('host')}
+              >
+                {activatingRole === 'host' ? 'Activation...' : 'Activer Hôte Immobilier sur mon compte'}
+              </button>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="bt o"
+                  disabled={Boolean(activatingRole)}
+                  style={{ padding: '10px', fontSize: '13.5px' }}
+                  onClick={() => handleActivateHostRole('auto')}
+                >
+                  {activatingRole === 'auto' ? '...' : 'Loueur Auto'}
+                </button>
+                <button
+                  type="button"
+                  className="bt o"
+                  disabled={Boolean(activatingRole)}
+                  style={{ padding: '10px', fontSize: '13.5px' }}
+                  onClick={() => handleActivateHostRole('mixte')}
+                >
+                  {activatingRole === 'mixte' ? '...' : 'Profil Mixte (Immo + Auto)'}
+                </button>
+              </div>
+              <small style={{ color: 'var(--m)', textAlign: 'center', fontSize: '12px' }}>
+                Connecté en tant que <b>{user?.email || user?.name}</b> · Votre historique voyageur est conservé.
+              </small>
+            </div>
+          ) : (
+            <button
+              className="bt"
+              style={{ width: '100%', padding: '14px', fontSize: '16px', background: 'var(--r)' }}
+              onClick={() => navigate('/auth?mode=signup&role=host')}
+            >
+              Créer un compte hôte / propriétaire
+            </button>
+          )}
         </div>
       </div>
 

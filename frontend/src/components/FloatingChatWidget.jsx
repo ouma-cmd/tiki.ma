@@ -96,21 +96,25 @@ export const FloatingChatWidget = () => {
           });
         }
       } catch (err) {
-        // En cas d'indisponibilité silencieuse
+        if (err?.status === 401 || err?.response?.status === 401) {
+          isMounted = false;
+          if (intervalRef) clearInterval(intervalRef);
+        }
       } finally {
         isFetchingConvsRef.current = false;
       }
     };
 
+    let intervalRef = null;
     syncConversations();
 
-    // Polling actif uniquement lorsque le panneau est déplié ou à intervalle espacé (20s) pour préserver les requêtes
+    // Polling actif uniquement lorsque le panneau est déplié ou à intervalle espacé (25s) pour préserver les requêtes
     const pollInterval = isDockExpanded ? 8000 : 25000;
-    const interval = setInterval(syncConversations, pollInterval);
+    intervalRef = setInterval(syncConversations, pollInterval);
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      if (intervalRef) clearInterval(intervalRef);
     };
   }, [isAuthenticated, user?.id, isDockExpanded]);
 

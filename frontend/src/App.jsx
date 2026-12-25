@@ -31,9 +31,18 @@ const AppContent = () => {
 
   useEffect(() => {
     const onOpenAuth = () => setFavAuthModalOpen(true);
+    const onSessionExpired = () => {
+      if (isAuthenticated) {
+        logout();
+      }
+    };
     window.addEventListener(AUTH_MODAL_EVENT, onOpenAuth);
-    return () => window.removeEventListener(AUTH_MODAL_EVENT, onOpenAuth);
-  }, []);
+    window.addEventListener('tiki:session-expired', onSessionExpired);
+    return () => {
+      window.removeEventListener(AUTH_MODAL_EVENT, onOpenAuth);
+      window.removeEventListener('tiki:session-expired', onSessionExpired);
+    };
+  }, [isAuthenticated, logout]);
 
   // Synchronisation globale des Favoris MySQL pour l'utilisateur connecté (survie F5 & isolation stricte)
   useEffect(() => {

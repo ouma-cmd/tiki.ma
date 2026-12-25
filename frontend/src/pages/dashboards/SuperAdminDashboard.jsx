@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth, useToast } from '../../store';
-import { dashboardApi } from '../../services/api';
+import { adminApi, dashboardApi } from '../../services/api';
 import { DashboardTopBar } from '../../components';
 
 export const SuperAdminDashboard = () => {
@@ -172,6 +172,59 @@ export const SuperAdminDashboard = () => {
 
   // Utilisateurs récents & RBAC (chargés depuis MySQL via /api/admin/dashboard)
   const [usersList, setUsersList] = useState([]);
+  const [newAdminGmail, setNewAdminGmail] = useState('');
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState('admin');
+  const [promotingAdmin, setPromotingAdmin] = useState(false);
+
+  const handlePromoteAdminByGmail = async (e) => {
+    e.preventDefault();
+    const cleanEmail = newAdminGmail.trim().toLowerCase();
+    if (!/^[a-z0-9._%+-]+@(gmail\.com|googlemail\.com)$/i.test(cleanEmail)) {
+      showToast('Veuillez saisir une adresse Gmail valide (@gmail.com).', 'error');
+      return;
+    }
+    setPromotingAdmin(true);
+    try {
+      const res = await adminApi.promoteAdminByGmail({
+        email: cleanEmail,
+        name: newAdminName.trim() || undefined,
+        role: newAdminRole,
+      });
+      const promoted = res?.user;
+      if (promoted) {
+        setUsersList((prev) => {
+          const exists = prev.some((u) => String(u.id) === String(promoted.id) || (u.email || '').toLowerCase() === cleanEmail);
+          const roleBadgeStyle = { background: '#fef2f2', color: '#dc2626' };
+          const formatted = {
+            ...promoted,
+            roleLabel: promoted.role === 'super_admin' ? 'Super-Admin' : 'Administrateur',
+            roleStyle: roleBadgeStyle,
+            status: 'Actif',
+            statusBg: '#ecfdf5',
+            statusColor: '#059669',
+            mfa: 'Google OAuth / 2FA',
+          };
+          if (exists) {
+            return prev.map((u) =>
+              String(u.id) === String(promoted.id) || (u.email || '').toLowerCase() === cleanEmail
+                ? { ...u, ...formatted }
+                : u
+            );
+          }
+          return [formatted, ...prev];
+        });
+      }
+      setNewAdminGmail('');
+      setNewAdminName('');
+      showToast(res?.message || 'Administrateur ajouté avec succès.');
+    } catch (err) {
+      const msg = err?.response?.data?.message || 'Impossible d’ajouter cet administrateur.';
+      showToast(msg, 'error');
+    } finally {
+      setPromotingAdmin(false);
+    }
+  };
 
   const [selectedRegionalScope, setSelectedRegionalScope] = useState('Région Marrakech-Safi');
   const [rbacMatrix, setRbacMatrix] = useState({
@@ -2913,6 +2966,78 @@ export const SuperAdminDashboard = () => {
                       </p>
                     </div>
                   </div>
+
+                  {/* Ajout / Promotion Administrateur par Gmail */}
+                  <form
+                    onSubmit={handlePromoteAdminByGmail}
+                    style={{
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '12px',
+                      padding: '16px',
+                      marginBottom: '20px',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      alignItems: 'flex-end',
+                    }}
+                  >
+                    <div style={{ flex: '1 1 230px' }}>
+                      <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                        Adresse Gmail de l’administrateur *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        placeholder="exemple@gmail.com"
+                        value={newAdminGmail}
+                        onChange={(e) => setNewAdminGmail(e.target.value)}
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                      />
+                    </div>
+                    <div style={{ flex: '1 1 170px' }}>
+                      <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                        Nom complet (optionnel)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Nom de l’admin"
+                        value={newAdminName}
+                        onChange={(e) => setNewAdminName(e.target.value)}
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                      />
+                    </div>
+                    <div style={{ flex: '0 1 165px' }}>
+                      <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                        Niveau d’accès
+                      </label>
+                      <select
+                        value={newAdminRole}
+                        onChange={(e) => setNewAdminRole(e.target.value)}
+                        style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', background: '#ffffff' }}
+                      >
+                        <option value="admin">Administrateur</option>
+                        <option value="super_admin">Super-Admin</option>
+                      </select>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={promotingAdmin}
+                      style={{
+                        padding: '9px 18px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: '#0f172a',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: '0.85rem',
+                        cursor: promotingAdmin ? 'not-allowed' : 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {promotingAdmin ? 'Enregistrement...' : '+ Ajouter / Promouvoir Admin'}
+                    </button>
+                  </form>
 
                   <div className="admin-table-wrap dash-table-wrapper w-full overflow-x-auto pb-2" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch", marginBottom: '28px' }}>
                     <table className="admin-table w-full min-w-max border-collapse text-left" style={{ width: "100%", minWidth: "1050px", borderCollapse: "collapse", textAlign: "left" }}>

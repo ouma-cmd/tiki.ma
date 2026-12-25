@@ -24,12 +24,23 @@ export const getEcho = () => {
     return echoInstance;
   }
 
+  const hostname = window.location?.hostname || 'localhost';
+  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const reverbFlag = String(import.meta.env.VITE_REVERB_ENABLED ?? '').toLowerCase().trim();
+
+  // Désactiver Reverb si explicitement désactivé, ou en production sans serveur WebSocket dédié activé
+  if (reverbFlag === 'false' || (!isLocalHost && reverbFlag !== 'true')) {
+    return null;
+  }
+
   const appKey = import.meta.env.VITE_REVERB_APP_KEY || 'tiki_reverb_key';
-  const wsHost = import.meta.env.VITE_REVERB_HOST || (window.location ? window.location.hostname : 'localhost') || 'localhost';
+  const wsHost = import.meta.env.VITE_REVERB_HOST || hostname || 'localhost';
   const wsPort = import.meta.env.VITE_REVERB_PORT ? Number(import.meta.env.VITE_REVERB_PORT) : 8080;
   const isTls = (import.meta.env.VITE_REVERB_SCHEME || 'http') === 'https';
 
-  const authEndpoint = import.meta.env.VITE_BROADCAST_AUTH_URL || 'http://127.0.0.1:8000/api/broadcasting/auth';
+  const rawApiUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+  const apiBase = rawApiUrl.replace(/\/+$/, '');
+  const authEndpoint = import.meta.env.VITE_BROADCAST_AUTH_URL || `${apiBase}/broadcasting/auth`;
   const token = typeof localStorage !== 'undefined' ? (localStorage.getItem('token') || localStorage.getItem('auth_token') || '') : '';
   const cleanToken = token.replace(/^Bearer\s+/i, '').trim();
 

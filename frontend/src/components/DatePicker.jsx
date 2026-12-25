@@ -268,28 +268,6 @@ export const DatePicker = ({
           className={`dp-popover ${isAlignRight ? 'align-right' : ''}`}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Subtitle helper in range mode */}
-          {isRange && (
-            <div
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--r)',
-                marginBottom: '10px',
-                padding: '4px 8px',
-                background: '#e8eefe',
-                borderRadius: '8px',
-                textAlign: 'center',
-              }}
-            >
-              {!tempStart
-                ? '1. Cliquez sur la date de début'
-                : !tempEnd
-                ? '2. Cliquez sur la date de fin'
-                : 'Période sélectionnée (Du ... Au ...)'}
-            </div>
-          )}
-
           {/* Header Month / Year Navigation */}
           <div className="dp-header">
             <button

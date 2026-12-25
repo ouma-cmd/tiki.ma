@@ -124,6 +124,12 @@ export const BookingPage = ({ navigate: propNavigate }) => {
   const depositAmount = useMemo(() => Math.round(totalAmount * 0.3), [totalAmount]);
   const balanceAmount = useMemo(() => totalAmount - depositAmount, [totalAmount, depositAmount]);
   const [createdBooking, setCreatedBooking] = useState(null);
+  const [nationalityFilter, setNationalityFilter] = useState('');
+  const filteredNationalities = useMemo(() => {
+    const q = nationalityFilter.trim().toLowerCase();
+    if (!q) return NATIONALITIES;
+    return NATIONALITIES.filter((n) => n.toLowerCase().includes(q));
+  }, [nationalityFilter]);
 
   const handleNext = () => {
     if (cleanArrival < todayFallback || cleanDeparture < todayFallback) {
@@ -281,13 +287,33 @@ export const BookingPage = ({ navigate: propNavigate }) => {
                 </div>
                 <div>
                   <label>Nationalité</label>
+                  <input
+                    type="text"
+                    placeholder="Rechercher (ex: Maroc, Marocain, France...)"
+                    value={nationalityFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNationalityFilter(val);
+                      const firstMatch = NATIONALITIES.find((n) =>
+                        n.toLowerCase().includes(val.trim().toLowerCase())
+                      );
+                      if (firstMatch) {
+                        setTravelerInfo({ ...travelerInfo, nationality: firstMatch });
+                      }
+                    }}
+                    style={{ marginBottom: '6px', fontSize: '12.5px', padding: '7px 10px' }}
+                  />
                   <select
-                    value={travelerInfo.nationality || 'Maroc'}
+                    value={travelerInfo.nationality || 'Marocain(e) — Maroc'}
                     onChange={(e) => setTravelerInfo({ ...travelerInfo, nationality: e.target.value })}
                   >
-                    {NATIONALITIES.map((nat) => (
-                      <option key={nat} value={nat}>{nat}</option>
-                    ))}
+                    {filteredNationalities.length > 0 ? (
+                      filteredNationalities.map((nat) => (
+                        <option key={nat} value={nat}>{nat}</option>
+                      ))
+                    ) : (
+                      <option value="Marocain(e) — Maroc">Marocain(e) — Maroc</option>
+                    )}
                   </select>
                 </div>
                 <div>

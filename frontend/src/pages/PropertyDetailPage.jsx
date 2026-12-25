@@ -36,6 +36,23 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [canLeaveReview, setCanLeaveReview] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!isAuthenticated || !prop?.id) {
+      setCanLeaveReview(false);
+      return;
+    }
+    reviewsApi.checkEligibility({ property_id: prop.id })
+      .then((res) => {
+        if (active) setCanLeaveReview(Boolean(res?.eligible));
+      })
+      .catch(() => {
+        if (active) setCanLeaveReview(false);
+      });
+    return () => { active = false; };
+  }, [isAuthenticated, prop?.id]);
 
   // Modal Auth sans redirection externe
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -435,19 +452,24 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
                 Avis voyageurs ({reviewCount}) · ★ {ratingDisplay}
               </h3>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                {!isAuthenticated && (
+                {!isAuthenticated ? (
                   <span style={{ fontSize: '12px', color: 'var(--m)' }}>
                     🔒 Connexion requise
                   </span>
+                ) : !canLeaveReview ? (
+                  <span style={{ fontSize: '12px', color: 'var(--m)' }}>
+                    Avis réservé aux séjours complétés
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="bt o"
+                    onClick={handleOpenReviewForm}
+                    style={{ padding: '7px 16px', fontSize: '13px', cursor: 'pointer' }}
+                  >
+                    {isReviewFormOpen ? '✕ Fermer' : '★ Laisser un avis'}
+                  </button>
                 )}
-                <button
-                  type="button"
-                  className="bt o"
-                  onClick={handleOpenReviewForm}
-                  style={{ padding: '7px 16px', fontSize: '13px', cursor: 'pointer' }}
-                >
-                  {isReviewFormOpen ? '✕ Fermer' : '★ Laisser un avis'}
-                </button>
               </div>
             </div>
 
