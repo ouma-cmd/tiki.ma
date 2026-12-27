@@ -472,21 +472,25 @@ class AuthController extends BaseApiController
             return response()->json(['success' => false, 'message' => 'Non authentifié'], 401);
         }
 
-        $newRole = $request->input('role');
-        if (!in_array($newRole, ['traveler', 'host', 'auto', 'admin'])) {
+        $newRole = strtolower(trim((string) $request->input('role')));
+        if ($newRole === 'voyageur' || $newRole === 'user') $newRole = 'traveler';
+        if ($newRole === 'immo' || $newRole === 'hote') $newRole = 'host';
+
+        if (!in_array($newRole, ['traveler', 'host', 'auto', 'mixte', 'admin'], true)) {
             return response()->json(['success' => false, 'message' => 'Rôle non valide'], 422);
         }
 
-        // Si l'utilisateur n'a pas encore ce rôle, on l'ajoute à son profil mixte sans dupliquer le compte
+        // Si l'utilisateur n'a pas encore ce rôle, on l'ajoute sans supprimer ses autres rôles ni son historique
         $user->addRole($newRole);
         $user->active_role = $newRole;
         $user->save();
 
         $redirectUrl = match ($newRole) {
-            'host' => '/immo',
-            'auto' => '/auto',
-            'admin' => '/admin',
-            default => '/traveler',
+            'host' => '/dashboard/host-immo',
+            'auto' => '/dashboard/host-auto',
+            'mixte' => '/dashboard/mixte',
+            'admin' => '/dashboard/admin',
+            default => '/dashboard/client',
         };
 
         return response()->json([
@@ -600,7 +604,7 @@ class AuthController extends BaseApiController
      */
     public function logout(Request $request): JsonResponse
     {
-        $user = $request->user();
+        $user = auth('sanctum')->user() ?? $request->user();
         if ($user && method_exists($user, 'currentAccessToken')) {
             $token = $user->currentAccessToken();
             if ($token && !($token instanceof \Laravel\Sanctum\TransientToken) && method_exists($token, 'delete')) {

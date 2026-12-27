@@ -34,4 +34,12 @@ return [
         'sender_name' => env('MAIL_FROM_NAME', 'Tiki.ma'),
     ],
 
+    'paypal' => [
+        'mode' => env('PAYPAL_MODE', 'sandbox'),
+        'client_id' => env('PAYPAL_SANDBOX_CLIENT_ID', env('PAYPAL_CLIENT_ID')),
+        'client_secret' => env('PAYPAL_SANDBOX_CLIENT_SECRET', env('PAYPAL_CLIENT_SECRET')),
+        'currency' => env('PAYPAL_CURRENCY', 'EUR'),
+        'mad_to_eur_rate' => (float) env('PAYPAL_MAD_TO_EUR_RATE', 0.092),
+    ],
+
 ];

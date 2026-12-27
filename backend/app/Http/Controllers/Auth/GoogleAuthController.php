@@ -249,14 +249,25 @@ class GoogleAuthController extends Controller
             }
         });
 
-        // Connexion via session Sanctum SPA
+        // Connexion via session Sanctum SPA + émission d'un token Sanctum Bearer
         Auth::login($user, true);
         if ($request->hasSession()) {
             $request->session()->regenerate();
         }
 
+        $token = method_exists($user, 'createToken')
+            ? $user->createToken('google-oauth')->plainTextToken
+            : null;
+
         $frontendUrl = rtrim(env('FRONTEND_URL', 'http://localhost:5173'), '/');
-        return redirect()->away($frontendUrl . '/auth/callback?provider=google');
+        $query = http_build_query(array_filter([
+            'provider' => 'google',
+            'token' => $token,
+            'role' => $user->role,
+            'active_role' => $user->active_role ?: $user->role,
+        ], fn ($v) => $v !== null && $v !== ''));
+
+        return redirect()->away($frontendUrl . '/auth/callback?' . $query);
     }
 
     protected function resolveRedirectUri(): string

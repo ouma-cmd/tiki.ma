@@ -27,8 +27,15 @@ class HostPropertyController extends BaseApiController
             $user = User::where('email', strtolower(trim($request->header('X-User-Email'))))->first();
         }
 
-        if ($user && in_array(strtolower((string)$user->role), ['host', 'immo', 'hote', 'mixte', 'admin', 'superadmin', 'super_admin'])) {
-            return $user;
+        if ($user) {
+            $allowedRoles = ['host', 'immo', 'hote', 'mixte', 'admin', 'superadmin', 'super_admin'];
+            $userRoles = array_map(
+                fn ($r) => strtolower(trim((string) $r)),
+                array_merge($user->all_roles ?? [], [$user->role, $user->active_role])
+            );
+            if (count(array_intersect($allowedRoles, $userRoles)) > 0) {
+                return $user;
+            }
         }
 
         return null;

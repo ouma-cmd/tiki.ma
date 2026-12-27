@@ -14,7 +14,23 @@
     RewriteCond %{REQUEST_URI} (.+)/$
     RewriteRule ^ %1 [L,R=301]
 
-    # Send Requests To Front Controller...
+    # Send Laravel Requests To Front Controller...
+    RewriteCond %{REQUEST_URI} ^/(api|sanctum|auth/google|storage|up)(/|$) [NC]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+
+    # Do not rewrite missing static assets (/assets/*.js, *.css, images...) to index.html (avoids text/html MIME errors)
+    RewriteCond %{REQUEST_URI} \.(js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|json)$ [NC,OR]
+    RewriteCond %{REQUEST_URI} ^/assets(/|$) [NC]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ - [R=404,L]
+
+    # Send SPA Routes To index.html (if deployed in public/) or fallback to Laravel index.php
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{DOCUMENT_ROOT}/index.html -f
+    RewriteRule ^ index.html [L]
+
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]

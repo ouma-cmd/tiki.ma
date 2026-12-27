@@ -262,6 +262,8 @@ Route::prefix('bookings')->group(function () {
     Route::post('/{reference}/accept', [BookingController::class, 'acceptBooking']);
     Route::post('/{reference}/reject', [BookingController::class, 'rejectBooking']);
     Route::post('/{reference}/pay', [BookingController::class, 'payBooking']);
+    Route::post('/{reference}/paypal/create-order', [BookingController::class, 'createPayPalOrder']);
+    Route::post('/{reference}/paypal/capture-order', [BookingController::class, 'capturePayPalOrder']);
     Route::post('/{reference}/cancel', [BookingController::class, 'cancelBooking']);
     Route::post('/{reference}/dispute', [BookingController::class, 'disputeBooking']);
     Route::post('/{reference}/payout', [BookingController::class, 'payoutBooking']);

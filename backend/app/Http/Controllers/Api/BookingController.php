@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Booking;
+use App\Models\Payment;
 use App\Models\User;
 use App\Models\Property;
 use App\Models\Car;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\BookingService;
+use App\Services\PayPalService;
 use App\Http\Requests\StoreBookingRequest;
 use App\Http\Resources\BookingResource;
 use Illuminate\Http\Request;
@@ -20,10 +22,12 @@ use Illuminate\Support\Facades\DB;
 class BookingController extends BaseApiController
 {
     protected BookingService $bookingService;
+    protected PayPalService $payPalService;
 
-    public function __construct(BookingService $bookingService)
+    public function __construct(BookingService $bookingService, PayPalService $payPalService)
     {
         $this->bookingService = $bookingService;
+        $this->payPalService = $payPalService;
     }
     /**
      * Purge automatique des réservations expirées (au-delà des 24h accordées)
@@ -503,6 +507,180 @@ class BookingController extends BaseApiController
             'data' => $booking,
             'booking' => $booking,
         ]);
+    }
+
+    /**
+     * Création d'une commande PayPal Sandbox liée à la réservation
+     * POST /api/bookings/{reference}/paypal/create-order
+     */
+    public function createPayPalOrder(Request $request, $reference): JsonResponse
+    {
+        $cleanRef = ltrim((string) $reference, '#');
+        $booking = Booking::where('reference', $reference)
+            ->orWhere('reference', '#' . $cleanRef)
+            ->orWhere('reference', $cleanRef)
+            ->orWhere('id', is_numeric($reference) ? (int) $reference : -1)
+            ->first();
+
+        if (!$booking) {
+            return response()->json(['success' => false, 'message' => 'Réservation introuvable.'], 404);
+        }
+
+        // Idempotence : si déjà réglée/confirmée
+        $alreadyPaid = Payment::where('booking_id', $booking->id)
+            ->where('status', 'succeeded')
+            ->exists();
+        if ($alreadyPaid && $booking->status === Booking::STATUS_CONFIRMED) {
+            return response()->json([
+                'success' => true,
+                'already_paid' => true,
+                'message' => 'Cette réservation est déjà payée et confirmée.',
+                'booking' => new BookingResource($booking),
+            ], 200);
+        }
+
+        $frontendUrl = rtrim(env('FRONTEND_URL', 'http://localhost:5173'), '/');
+        $refParam = urlencode($booking->reference ?: (string) $booking->id);
+        $returnUrl = $request->input('return_url') ?: "{$frontendUrl}/book?paypal_status=success&ref={$refParam}";
+        $cancelUrl = $request->input('cancel_url') ?: "{$frontendUrl}/book?paypal_status=cancel&ref={$refParam}";
+
+        try {
+            $order = $this->payPalService->createOrder($booking, $returnUrl, $cancelUrl);
+            return response()->json([
+                'success' => true,
+                'order_id' => $order['order_id'],
+                'approve_url' => $order['approve_url'],
+                'amount_mad' => $order['amount_mad'],
+                'amount_paypal' => $order['amount_paypal'],
+                'currency' => $order['currency'],
+            ], 200);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage() ?: 'Impossible d’initialiser le paiement PayPal Sandbox.',
+            ], 422);
+        }
+    }
+
+    /**
+     * Capture idempotente d'une commande PayPal Sandbox avec vérification du montant côté serveur
+     * POST /api/bookings/{reference}/paypal/capture-order
+     */
+    public function capturePayPalOrder(Request $request, $reference): JsonResponse
+    {
+        $orderId = trim((string) $request->input('order_id', ''));
+        if ($orderId === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Identifiant de commande PayPal (order_id) manquant.',
+            ], 422);
+        }
+
+        $cleanRef = ltrim((string) $reference, '#');
+        $booking = Booking::where('reference', $reference)
+            ->orWhere('reference', '#' . $cleanRef)
+            ->orWhere('reference', $cleanRef)
+            ->orWhere('id', is_numeric($reference) ? (int) $reference : -1)
+            ->first();
+
+        if (!$booking) {
+            return response()->json(['success' => false, 'message' => 'Réservation introuvable.'], 404);
+        }
+
+        // Idempotence rapide si la capture existe déjà
+        $existingPayment = Payment::where('booking_id', $booking->id)
+            ->where('status', 'succeeded')
+            ->first();
+        if ($existingPayment && $booking->status === Booking::STATUS_CONFIRMED) {
+            return response()->json([
+                'success' => true,
+                'idempotent' => true,
+                'message' => 'Paiement PayPal déjà validé pour cette réservation.',
+                'booking' => new BookingResource($booking),
+                'payment' => $existingPayment,
+            ], 200);
+        }
+
+        try {
+            $expected = $this->payPalService->computeExpectedAmount($booking);
+            $capture = $this->payPalService->captureOrder($orderId);
+
+            if (strtoupper((string) ($capture['status'] ?? '')) !== 'COMPLETED') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Le paiement PayPal n’a pas été finalisé (' . ($capture['status'] ?? 'INCOMPLET') . ').',
+                ], 422);
+            }
+
+            // Vérification stricte du montant et de la devise côté serveur
+            $capturedVal = (float) ($capture['amount_value'] ?? 0);
+            $expectedVal = (float) $expected['amount_paypal'];
+            $capturedCurrency = strtoupper((string) ($capture['currency_code'] ?? ''));
+
+            if ($capturedCurrency !== $expected['currency'] || abs($capturedVal - $expectedVal) > 0.02) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Montant PayPal incohérent avec le montant attendu de la réservation.',
+                ], 422);
+            }
+
+            $result = DB::transaction(function () use ($booking, $capture, $expected) {
+                $lockedBooking = Booking::where('id', $booking->id)->lockForUpdate()->firstOrFail();
+
+                $already = Payment::where('booking_id', $lockedBooking->id)
+                    ->where('status', 'succeeded')
+                    ->first();
+                if ($already && $lockedBooking->status === Booking::STATUS_CONFIRMED) {
+                    return [
+                        'idempotent' => true,
+                        'booking' => $lockedBooking,
+                        'payment' => $already,
+                    ];
+                }
+
+                $lockedBooking->status = Booking::STATUS_CONFIRMED;
+                $lockedBooking->payout_status = Booking::PAYOUT_PRET;
+                $lockedBooking->expires_at = null;
+                $lockedBooking->cmi_transaction_id = $capture['capture_id'];
+                $lockedBooking->save();
+
+                $label = $lockedBooking->property_name
+                    ?: ($lockedBooking->car_name ?: ('Réservation ' . ($lockedBooking->reference ?: $lockedBooking->id)));
+
+                $payment = Payment::create([
+                    'booking_id' => $lockedBooking->id,
+                    'user_id' => $lockedBooking->user_id ?: $lockedBooking->client_id,
+                    'reference' => 'PP-' . ($lockedBooking->reference ?: $lockedBooking->id),
+                    'label' => $label,
+                    'amount' => $expected['amount_mad'],
+                    'currency' => 'MAD',
+                    'payment_method' => 'PayPal Sandbox',
+                    'type' => 'deposit',
+                    'status' => 'succeeded',
+                    'transaction_id' => $capture['capture_id'],
+                    'paid_at' => now(),
+                ]);
+
+                return [
+                    'idempotent' => false,
+                    'booking' => $lockedBooking,
+                    'payment' => $payment,
+                ];
+            });
+
+            return response()->json([
+                'success' => true,
+                'idempotent' => $result['idempotent'],
+                'message' => 'Paiement PayPal Sandbox capturé avec succès ! Réservation confirmée.',
+                'booking' => new BookingResource($result['booking']),
+                'payment' => $result['payment'],
+            ], 200);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage() ?: 'Erreur lors de la capture du paiement PayPal.',
+            ], 422);
+        }
     }
 
     /**
