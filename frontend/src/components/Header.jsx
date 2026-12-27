@@ -3,6 +3,7 @@ import { NavLink, Link, useLocation } from "react-router-dom";
 import { Icon } from "./Icons";
 import { BrandLogo } from "./BrandLogo";
 import { UserMenu } from "./UserMenu";
+import { MAIN_NAV_ITEMS } from "../data/navigation";
 import { PropertySearchBar } from "./search/PropertySearchBar";
 import {
   CarSearchBar,
@@ -57,12 +58,7 @@ export const Header = ({
     };
   }, []);
 
-  const navItems = [
-    { to: "/", icon: "globe", label: "Tout voir", end: true },
-    { to: "/search", icon: "home", label: "Logements" },
-    { to: "/cars", icon: "car", label: "Voitures" },
-    { to: "/services", icon: "bell", label: "Services" },
-  ];
+  const navItems = MAIN_NAV_ITEMS;
 
   const isCarsPage = location.pathname === "/cars";
   const showSearchBar = ["/", "/search", "/cars"].includes(location.pathname);
@@ -107,7 +103,11 @@ export const Header = ({
             ))}
           </nav>
 
-          {isCompact && (
+          <UserMenu />
+        </div>
+
+        {showSearchBar && isCompact && (
+          <div className="header-mobile-compact-row">
             <button
               type="button"
               className="header-compact-search-pill"
@@ -124,10 +124,8 @@ export const Header = ({
                 </svg>
               </span>
             </button>
-          )}
-
-          <UserMenu />
-        </div>
+          </div>
+        )}
 
         {showSearchBar && (
           <div className={`header-search-collapse ${isCompact ? "collapsed" : "expanded"}`}>

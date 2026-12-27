@@ -38,22 +38,6 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [canLeaveReview, setCanLeaveReview] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    if (!isAuthenticated || !prop?.id) {
-      setCanLeaveReview(false);
-      return;
-    }
-    reviewsApi.checkEligibility({ property_id: prop.id })
-      .then((res) => {
-        if (active) setCanLeaveReview(Boolean(res?.eligible));
-      })
-      .catch(() => {
-        if (active) setCanLeaveReview(false);
-      });
-    return () => { active = false; };
-  }, [isAuthenticated, prop?.id]);
-
   // Modal Auth sans redirection externe
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
@@ -127,6 +111,22 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
   const { isFavorite, toggleFavorite, syncFavoriteStatus } = useFavorites();
   const { showToast } = useToast();
   const { user, isAuthenticated } = useAuth();
+
+  useEffect(() => {
+    let active = true;
+    if (!isAuthenticated || !prop?.id) {
+      setCanLeaveReview(false);
+      return;
+    }
+    reviewsApi.checkEligibility({ property_id: prop.id })
+      .then((res) => {
+        if (active) setCanLeaveReview(Boolean(res?.eligible));
+      })
+      .catch(() => {
+        if (active) setCanLeaveReview(false);
+      });
+    return () => { active = false; };
+  }, [isAuthenticated, prop?.id]);
 
   // Vérification de l'état réel des favoris depuis MySQL pour ce bien
   useEffect(() => {

@@ -559,7 +559,7 @@ export const AuthPage = ({
         {/* Left column */}
         <div>
           <div className="lw">
-            <BrandLogo variant="light" showTagline size="md" />
+            <BrandLogo variant="dark" showTagline size="md" />
           </div>
 
           <ul>

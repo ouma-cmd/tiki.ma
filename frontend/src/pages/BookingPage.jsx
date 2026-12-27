@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { PROPERTY_TYPE_COLORS, fmt } from '../data/constants';
 import { NATIONALITIES } from '../data/nationalities';
 import { Icon } from '../components/Icons';
@@ -11,6 +11,8 @@ export const BookingPage = ({ navigate: propNavigate }) => {
   const routerNavigate = useNavigate();
   const navigate = propNavigate || routerNavigate;
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const paypalHandledRef = useRef(false);
 
   const {
     selectedProperty: prop,
@@ -63,6 +65,9 @@ export const BookingPage = ({ navigate: propNavigate }) => {
     }
   }, [user]);
 
+  const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'paypal'
+  const [paypalLoading, setPaypalLoading] = useState(false);
+  const [paypalError, setPaypalError] = useState('');
   const [paymentData, setPaymentData] = useState({
     cardNumber: '',
     expiry: '',
@@ -124,6 +129,52 @@ export const BookingPage = ({ navigate: propNavigate }) => {
   const depositAmount = useMemo(() => Math.round(totalAmount * 0.3), [totalAmount]);
   const balanceAmount = useMemo(() => totalAmount - depositAmount, [totalAmount, depositAmount]);
   const [createdBooking, setCreatedBooking] = useState(null);
+
+  // Gestion du retour PayPal Sandbox (?paypal_status=success|cancel&ref=...&token=...)
+  useEffect(() => {
+    if (paypalHandledRef.current) return;
+    const ppStatus = searchParams.get('paypal_status');
+    const ppRef = searchParams.get('ref');
+    const ppToken = searchParams.get('token');
+    if (!ppStatus) return;
+
+    paypalHandledRef.current = true;
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    if (ppStatus === 'cancel') {
+      setCurrentStep(3);
+      setPaymentMethod('paypal');
+      setPaypalError('Paiement PayPal annulé. Vous pouvez réessayer ou choisir un autre mode.');
+      showToast('Paiement PayPal annulé.', 'error');
+      return;
+    }
+
+    if (ppStatus === 'success' && ppRef && ppToken) {
+      setCurrentStep(3);
+      setPaymentMethod('paypal');
+      setPaypalLoading(true);
+      setPaypalError('');
+      bookingsApi.capturePayPalOrder(ppRef, ppToken)
+        .then((res) => {
+          const bk = res?.booking || res?.data || { reference: ppRef, status: 'confirmed' };
+          setCreatedBooking(bk);
+          confirmReservation(bk.reference || ppRef);
+          setCurrentStep(4);
+          window.scrollTo(0, 0);
+          showToast(res?.message || 'Paiement PayPal Sandbox confirmé !');
+        })
+        .catch((err) => {
+          const msg = err?.response?.data?.message || err?.message || 'Erreur lors de la validation du paiement PayPal.';
+          setPaypalError(msg);
+          showToast(msg, 'error');
+        })
+        .finally(() => {
+          setPaypalLoading(false);
+        });
+    }
+  }, [searchParams, confirmReservation, showToast]);
   const [nationalityFilter, setNationalityFilter] = useState('');
   const filteredNationalities = useMemo(() => {
     const q = nationalityFilter.trim().toLowerCase();
@@ -149,7 +200,7 @@ export const BookingPage = ({ navigate: propNavigate }) => {
       setCurrentStep(3);
       window.scrollTo(0, 0);
     } else if (currentStep === 3) {
-      if (!paymentData.cardNumber || !paymentData.expiry || !paymentData.cvc) {
+      if (paymentMethod === 'card' && (!paymentData.cardNumber || !paymentData.expiry || !paymentData.cvc)) {
         showToast('Veuillez renseigner vos coordonnées bancaires pour la garantie d’acompte');
         return;
       }
@@ -190,6 +241,47 @@ export const BookingPage = ({ navigate: propNavigate }) => {
             phone: travelerInfo.phone,
             total_price: totalAmount,
           };
+
+      if (paymentMethod === 'paypal') {
+        setPaypalLoading(true);
+        setPaypalError('');
+
+        const ensureBookingRef = createdBooking?.reference
+          ? Promise.resolve(createdBooking)
+          : bookingsApi.create(payload).then((res) => {
+              const bk = res?.booking || res?.data || res;
+              setCreatedBooking(bk);
+              return bk;
+            });
+
+        ensureBookingRef
+          .then((bk) => {
+            const ref = bk?.reference;
+            if (!ref) {
+              throw new Error('Référence de réservation introuvable pour initier PayPal.');
+            }
+            const origin = window.location.origin;
+            return bookingsApi.createPayPalOrder(ref, {
+              return_url: `${origin}/booking?paypal_status=success&ref=${encodeURIComponent(ref)}`,
+              cancel_url: `${origin}/booking?paypal_status=cancel&ref=${encodeURIComponent(ref)}`,
+            });
+          })
+          .then((orderRes) => {
+            if (orderRes?.approve_url) {
+              window.location.assign(orderRes.approve_url);
+              return;
+            }
+            throw new Error(orderRes?.message || 'Lien d’approbation PayPal indisponible.');
+          })
+          .catch((err) => {
+            console.error('[PayPal Create Order error]', err);
+            const errMsg = err?.response?.data?.message || err?.message || 'Impossible d’initialiser le paiement PayPal Sandbox.';
+            setPaypalError(errMsg);
+            showToast(errMsg, 'error');
+            setPaypalLoading(false);
+          });
+        return;
+      }
 
       bookingsApi.create(payload).then((res) => {
         const bk = res?.booking || res?.data || res;
@@ -365,36 +457,131 @@ export const BookingPage = ({ navigate: propNavigate }) => {
                 </p>
               </div>
 
-              <label>Numéro de carte bancaire (Empreinte de garantie)</label>
-              <input
-                inputMode="numeric"
-                autoComplete="cc-number"
-                placeholder="1234 5678 9012 3456"
-                value={paymentData.cardNumber}
-                onChange={(e) => setPaymentData({ ...paymentData, cardNumber: e.target.value })}
-                required
-              />
-              <div className="two">
-                <div>
-                  <label>Expiration</label>
-                  <input
-                    placeholder="MM/AA"
-                    value={paymentData.expiry}
-                    onChange={(e) => setPaymentData({ ...paymentData, expiry: e.target.value })}
-                    required
-                  />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '18px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('card');
+                    setPaypalError('');
+                  }}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    border: paymentMethod === 'card' ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                    background: paymentMethod === 'card' ? '#f0f9ff' : '#ffffff',
+                    color: '#0f172a',
+                    fontWeight: 700,
+                    fontSize: '13.5px',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  Carte bancaire (CMI)
+                  <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#64748b', marginTop: '2px' }}>
+                    Empreinte de garantie
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('paypal');
+                    setPaypalError('');
+                  }}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    border: paymentMethod === 'paypal' ? '2px solid #0070ba' : '1px solid #cbd5e1',
+                    background: paymentMethod === 'paypal' ? '#eff6ff' : '#ffffff',
+                    color: '#0f172a',
+                    fontWeight: 700,
+                    fontSize: '13.5px',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  PayPal Sandbox
+                  <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#64748b', marginTop: '2px' }}>
+                    Règlement acompte 30% en ligne
+                  </div>
+                </button>
+              </div>
+
+              {paypalError && (
+                <div
+                  role="alert"
+                  style={{
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#991b1b',
+                    borderRadius: '10px',
+                    padding: '12px 14px',
+                    marginBottom: '16px',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                  }}
+                >
+                  {paypalError}
                 </div>
-                <div>
-                  <label>CVC</label>
+              )}
+
+              {paymentMethod === 'card' ? (
+                <>
+                  <label>Numéro de carte bancaire (Empreinte de garantie)</label>
                   <input
                     inputMode="numeric"
-                    placeholder="123"
-                    value={paymentData.cvc}
-                    onChange={(e) => setPaymentData({ ...paymentData, cvc: e.target.value })}
+                    autoComplete="cc-number"
+                    placeholder="1234 5678 9012 3456"
+                    value={paymentData.cardNumber}
+                    onChange={(e) => setPaymentData({ ...paymentData, cardNumber: e.target.value })}
                     required
                   />
+                  <div className="two">
+                    <div>
+                      <label>Expiration</label>
+                      <input
+                        placeholder="MM/AA"
+                        value={paymentData.expiry}
+                        onChange={(e) => setPaymentData({ ...paymentData, expiry: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label>CVC</label>
+                      <input
+                        inputMode="numeric"
+                        placeholder="123"
+                        value={paymentData.cvc}
+                        onChange={(e) => setPaymentData({ ...paymentData, cvc: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div
+                  style={{
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '12px',
+                    padding: '16px',
+                    fontSize: '13.5px',
+                    color: '#1e3a8a',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, marginBottom: '6px' }}>
+                    Paiement sécurisé via PayPal Sandbox
+                  </div>
+                  <p style={{ margin: 0 }}>
+                    Vous allez être redirigé vers l’interface PayPal Sandbox pour valider l’acompte de <b>{fmt(depositAmount)} MAD</b> (converti en EUR au taux configuré). Aucune donnée bancaire n’est saisie sur Tiki.ma.
+                  </p>
+                  {paypalLoading && (
+                    <div style={{ marginTop: '10px', fontWeight: 600, color: '#0369a1' }}>
+                      Connexion à PayPal Sandbox en cours...
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -465,10 +652,24 @@ export const BookingPage = ({ navigate: propNavigate }) => {
 
           {currentStep < 4 && (
             <>
-              <button className="bt w" id="nx" style={{ marginTop: '20px' }} onClick={handleNext}>
+              <button
+                className="bt w"
+                id="nx"
+                style={{
+                  marginTop: '20px',
+                  background: currentStep === 3 && paymentMethod === 'paypal' ? '#0070ba' : undefined,
+                  opacity: paypalLoading ? 0.7 : 1,
+                }}
+                disabled={paypalLoading}
+                onClick={handleNext}
+              >
                 {currentStep === 2
                   ? 'Continuer vers la garantie & acompte'
-                  : `Transmettre la demande de réservation (${totalAmount.toLocaleString('fr-FR')} MAD)`}
+                  : paypalLoading
+                    ? 'Redirection vers PayPal Sandbox...'
+                    : paymentMethod === 'paypal'
+                      ? `Payer l’acompte via PayPal Sandbox (${fmt(depositAmount)} MAD)`
+                      : `Transmettre la demande de réservation (${totalAmount.toLocaleString('fr-FR')} MAD)`}
               </button>
               <p style={{ textAlign: 'center', color: 'var(--m)', fontSize: '12px', marginTop: '10px' }}>
                 <Icon name="lock" /> Garantie bancaire sécurisée CMI · Verrou calendrier 24h

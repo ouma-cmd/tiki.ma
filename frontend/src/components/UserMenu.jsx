@@ -16,7 +16,7 @@ export const UserMenu = () => {
   const [prefs, setPrefs] = useState(() => getAppPreferences());
   const menuRef = useRef(null);
   const navigate = useNavigate();
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, switchRole } = useAuth();
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -92,7 +92,7 @@ export const UserMenu = () => {
       };
     }
     return {
-      label: 'Espace Voyageur (Client)',
+      label: 'Espace Voyageur',
       icon: '🏖️',
       to: '/dashboard/client',
       color: '#0f172a',
@@ -102,6 +102,13 @@ export const UserMenu = () => {
 
   const dashboardInfo = getRoleDashboardInfo();
   const isTraveler = !user?.role || user?.role === 'traveler' || user?.role === 'user' || user?.role === 'client';
+  const userRolesList = Array.isArray(user?.roles) ? user.roles.map((r) => String(r).toLowerCase()) : [];
+  const hasHostRole = userRolesList.some((r) => ['host', 'immo', 'auto', 'mixte'].includes(r));
+  const preferredHostRole = userRolesList.includes('mixte')
+    ? 'mixte'
+    : userRolesList.includes('host') || userRolesList.includes('immo')
+      ? 'host'
+      : 'auto';
 
   return (
     <div className="header-actions" ref={menuRef} style={{ position: 'relative' }}>
@@ -236,10 +243,10 @@ export const UserMenu = () => {
             <>
               {/* En-tête profil & rôle utilisateur */}
               <div style={{ padding: '12px 20px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
-                <b style={{ display: 'block', fontSize: '15px', color: '#0f172a' }}>{user?.name || user?.email}</b>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px' }}>
-                  <small style={{ color: '#64748b', fontSize: '12px' }}>{user?.email}</small>
-                  <span style={{ fontSize: '10.5px', background: '#0f172a', color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 600 }}>
+                <b style={{ display: 'block', fontSize: '15px', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.name || user?.email}</b>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '4px' }}>
+                  <small style={{ color: '#64748b', fontSize: '12px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.email}</small>
+                  <span style={{ fontSize: '10.5px', background: '#0f172a', color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap' }}>
                     {dashboardInfo.badge}
                   </span>
                 </div>
@@ -254,6 +261,44 @@ export const UserMenu = () => {
                 <span>{dashboardInfo.icon}</span>
                 <span>{dashboardInfo.label}</span>
               </button>
+
+              {!isTraveler && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setIsOpen(false);
+                    await switchRole('traveler');
+                    showToast('Passage en Mode Voyageur');
+                    navigate('/dashboard/client');
+                  }}
+                  style={{ color: '#0f172a', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}
+                >
+                  <span>🏖️</span>
+                  <span>Mode Voyageur</span>
+                </button>
+              )}
+
+              {isTraveler && hasHostRole && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setIsOpen(false);
+                    await switchRole(preferredHostRole);
+                    showToast('Retour vers votre Espace Hôte');
+                    navigate(
+                      preferredHostRole === 'mixte'
+                        ? '/dashboard/mixte'
+                        : preferredHostRole === 'auto'
+                          ? '/dashboard/host-auto'
+                          : '/dashboard/host-immo'
+                    );
+                  }}
+                  style={{ color: '#1451f1', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}
+                >
+                  <span>🏠</span>
+                  <span>Mode Hôte</span>
+                </button>
+              )}
 
               <button type="button" onClick={() => handleNav('/dashboard/client?tab=favorites')}>
                 Favoris &amp; Dossiers séjour

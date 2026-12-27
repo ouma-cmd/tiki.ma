@@ -1070,13 +1070,33 @@ export const ClientDashboard = () => {
             
             {/* En-tête Espace Voyageur */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '24px' }}>
-              <div>
-                <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
-                  {activeTab === 'overview' ? `Bonjour, ${(user?.name || profileName || 'Voyageur').split(' ')[0]}` : (tabTitles[activeTab]?.title || 'Mes séjours')}
-                </h1>
-                <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0 0', textTransform: 'capitalize' }}>
-                  Espace voyageur · {new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
-                </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 260px' }}>
+                <span
+                  title="Espace voyageur"
+                  aria-hidden="true"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '10px',
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    fontSize: '1.05rem',
+                    flexShrink: 0,
+                  }}
+                >
+                  🏖️
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.02em', wordBreak: 'break-word' }}>
+                    {activeTab === 'overview' ? `Bonjour, ${(user?.name || profileName || 'Voyageur').split(' ')[0]}` : (tabTitles[activeTab]?.title || 'Mes séjours')}
+                  </h1>
+                  <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0 0', textTransform: 'capitalize' }}>
+                    Espace voyageur · {new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

@@ -138,6 +138,9 @@ iframe {
    MOBILE & PETITE TABLETTE (<= 768px)
    ========================================================================== */
 @media (max-width: 768px) {
+  .floating-view-mode {
+    display: none !important;
+  }
   /* En-tête des dashboards + boutons d'action (+ Déposer un bien, + Ajouter un véhicule, Favoris) */
   .dash-main-header {
     flex-direction: column !important;

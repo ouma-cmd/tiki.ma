@@ -47,6 +47,11 @@ export const OAuthCallback = () => {
     const provider = searchParams.get('provider');
     const token = searchParams.get('token');
 
+    // Nettoyer l'URL immédiatement pour éviter toute boucle de rafraîchissement avec token/query
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
     if (error) {
       showToast(message || "Connexion annulée ou refusée.");
       const msgQuery = message ? `&message=${encodeURIComponent(message)}` : '';
@@ -54,26 +59,28 @@ export const OAuthCallback = () => {
       return;
     }
 
-    // Flux Sanctum SPA (Google Auth sans token dans l'URL)
-    if (provider === 'google' && !token) {
-      const finalizeSanctumGoogleLogin = async () => {
+    // Flux Google OAuth (avec token Sanctum Bearer et/ou session cookie SPA)
+    if (provider === 'google') {
+      const finalizeGoogleLogin = async () => {
         try {
           const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
           const apiBase = rawApiUrl.replace(/\/+$/, '');
           const backendOrigin = apiBase.replace(/\/api$/, '');
 
-          // 1. Récupération du cookie CSRF Sanctum
-          await axios.get(`${backendOrigin}/sanctum/csrf-cookie`, {
-            withCredentials: true,
-          });
+          if (token) {
+            localStorage.setItem('token', token);
+            localStorage.setItem('auth_token', token);
+            apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+          } else {
+            // Récupération du cookie CSRF Sanctum si mode session SPA pur
+            await axios.get(`${backendOrigin}/sanctum/csrf-cookie`, {
+              withCredentials: true,
+            });
+          }
 
-          // 2. Récupération de l'utilisateur authentifié par session cookie via /api/me
-          const meRes = await axios.get(`${apiBase}/me`, {
-            withCredentials: true,
-            headers: { Accept: 'application/json' },
-          });
-
-          const dbUser = meRes?.data?.user || meRes?.data?.data || meRes?.data;
+          // Récupération de l'utilisateur authentifié depuis /api/me
+          const mePayload = await apiClient.get('/me');
+          const dbUser = mePayload?.user || mePayload?.data || mePayload;
           if (!dbUser || !dbUser.id) {
             throw new Error('Session utilisateur introuvable.');
           }
@@ -86,6 +93,7 @@ export const OAuthCallback = () => {
             userRoles
           );
 
+          const effectiveToken = token || 'sanctum_cookie_session';
           const normalizedUser = {
             id: dbUser.id,
             name: dbUser.name || (dbUser.email ? dbUser.email.split('@')[0] : 'Utilisateur'),
@@ -94,7 +102,7 @@ export const OAuthCallback = () => {
             active_role: normalizedRole,
             roles: userRoles.length > 0 ? userRoles : [normalizedRole],
             avatar: dbUser.avatar || null,
-            token: 'sanctum_cookie_session',
+            token: effectiveToken,
           };
 
           login(normalizedUser);
@@ -103,13 +111,13 @@ export const OAuthCallback = () => {
           showToast(`Connexion Google réussie ! Bienvenue ${normalizedUser.name}`);
           navigate(getDashboardRouteByRole(normalizedRole), { replace: true });
         } catch (err) {
-          console.error('[OAuthCallback] Erreur Sanctum SPA Google:', err);
+          console.error('[OAuthCallback] Erreur Google OAuth:', err);
           showToast("Impossible de finaliser la session Google. Veuillez réessayer.");
           navigate('/login?error=google_session_error', { replace: true });
         }
       };
 
-      finalizeSanctumGoogleLogin();
+      finalizeGoogleLogin();
       return;
     }
 

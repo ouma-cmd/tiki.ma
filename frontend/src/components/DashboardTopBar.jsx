@@ -20,14 +20,14 @@ export const DashboardTopBar = ({
   reportLabel = 'Rapports (CSV/PDF)',
   onReport,
   onExportCSV,
-  switchLabel = 'Espace Voyageur',
+  switchLabel = 'Mode Voyageur',
   switchPath = '/dashboard/client',
   onSwitch,
   onSwitchRole,
   onLogout,
 }) => {
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { logout, switchRole } = useAuth();
 
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -58,22 +58,23 @@ export const DashboardTopBar = ({
     };
   }, []);
 
-  const handleSwitch = () => {
+  const handleSwitch = async () => {
     if (onSwitch) {
       onSwitch();
     } else if (onSwitchRole) {
       onSwitchRole();
-    } else if (switchPath) {
-      navigate(switchPath);
+    } else {
+      await switchRole('traveler');
+      navigate(switchPath || '/dashboard/client');
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (onLogout) {
       onLogout();
     } else {
-      logout();
-      navigate('/');
+      await logout();
+      navigate('/login', { replace: true });
     }
   };
 

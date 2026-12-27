@@ -56,10 +56,18 @@ apiClient.interceptors.request.use(
       if (storedUser) {
         try {
           const parsed = JSON.parse(storedUser);
-          token = parsed?.token || parsed?.user?.token;
+          const candidateToken = parsed?.token || parsed?.user?.token;
+          if (
+            candidateToken &&
+            typeof candidateToken === 'string' &&
+            candidateToken !== 'sanctum_cookie_session' &&
+            !candidateToken.startsWith('mock_')
+          ) {
+            token = candidateToken;
+          }
           const uEmail = parsed?.email || parsed?.user?.email;
           const uId = parsed?.id || parsed?.user?.id;
-          const uRole = parsed?.role || parsed?.user?.role;
+          const uRole = parsed?.active_role || parsed?.role || parsed?.user?.active_role || parsed?.user?.role;
           if (uEmail) config.headers['X-User-Email'] = uEmail;
           if (uId) config.headers['X-User-Id'] = uId;
           if (uRole) config.headers['X-User-Role'] = uRole;
@@ -112,15 +120,21 @@ apiClient.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const reqUrl = String(error.config?.url || '');
-    const isAuthAttempt = /\/(login|register|logout|auth\/check-identifier|auth\/send-otp|auth\/forgot-password|auth\/reset-password)/i.test(reqUrl);
+    const isAuthAttempt = /\/(login|register|logout|me|auth\/me|auth\/check-identifier|auth\/send-otp|auth\/forgot-password|auth\/reset-password)/i.test(reqUrl);
+    const isScopedDashboardEndpoint = /^\/?(host|immo|auto|fleet|admin)\//i.test(reqUrl);
+    const isOnOAuthCallback = typeof window !== 'undefined' && window.location.pathname.startsWith('/auth/callback');
 
-    if (status === 401 && !isAuthAttempt && typeof window !== 'undefined') {
+    if (status === 401 && !isAuthAttempt && !isScopedDashboardEndpoint && !isOnOAuthCallback && typeof window !== 'undefined') {
+      const hasAnyToken = Boolean(
+        localStorage.getItem('token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('tiki_token') ||
+        localStorage.getItem('sanctum_token')
+      );
       const now = Date.now();
-      if (now - lastSessionExpiredAt > 1500) {
+      if (!hasAnyToken && now - lastSessionExpiredAt > 1500) {
         lastSessionExpiredAt = now;
         try {
-          localStorage.removeItem('token');
-          localStorage.removeItem('auth_token');
           localStorage.removeItem('tiki_auth_user');
           delete apiClient.defaults.headers.common['Authorization'];
         } catch {}
@@ -858,6 +872,16 @@ export const bookingsApi = {
         data: payload,
       }
     );
+  },
+
+  async createPayPalOrder(reference, payload = {}) {
+    return apiClient.post(`/bookings/${encodeURIComponent(reference)}/paypal/create-order`, payload);
+  },
+
+  async capturePayPalOrder(reference, orderId) {
+    return apiClient.post(`/bookings/${encodeURIComponent(reference)}/paypal/capture-order`, {
+      order_id: orderId,
+    });
   },
 
   /**
@@ -2325,6 +2349,11 @@ export const authApi = {
 
   async becomeHost(payload) {
     const res = await apiClient.post('/auth/become-host', payload);
+    if (res?.token) {
+      localStorage.setItem('token', res.token);
+      localStorage.setItem('auth_token', res.token);
+      apiClient.defaults.headers.common['Authorization'] = `Bearer ${res.token}`;
+    }
     if (res?.user) {
       localStorage.setItem('tiki_auth_user', JSON.stringify(res.user));
     }
@@ -2390,8 +2419,12 @@ export const authApi = {
     } catch (e) {
       // Ignorer l'erreur réseau ou expiration préalable
     } finally {
+      pendingGetRequests.clear();
       localStorage.removeItem('token');
       localStorage.removeItem('auth_token');
+      localStorage.removeItem('tiki_token');
+      localStorage.removeItem('sanctum_token');
+      localStorage.removeItem('admin_token');
       localStorage.removeItem('tiki_auth_user');
       delete apiClient.defaults.headers.common['Authorization'];
       try {

@@ -36,11 +36,18 @@ export const FolderPickerModal = () => {
       setItem(e.detail || null);
     };
     const onSync = () => setFolders(getStayFolders(userId));
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setItem(null);
+      }
+    };
     window.addEventListener(FOLDER_PICKER_EVENT, onOpen);
     window.addEventListener(STAY_FOLDERS_EVENT, onSync);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener(FOLDER_PICKER_EVENT, onOpen);
       window.removeEventListener(STAY_FOLDERS_EVENT, onSync);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [userId]);
 
@@ -110,9 +117,10 @@ export const FolderPickerModal = () => {
             type="button"
             onClick={() => setItem(null)}
             aria-label="Fermer"
+            title="Fermer"
             style={{
               position: 'absolute',
-              left: '16px',
+              right: '16px',
               top: '50%',
               transform: 'translateY(-50%)',
               width: '32px',
@@ -121,7 +129,7 @@ export const FolderPickerModal = () => {
               border: 'none',
               background: '#f1f5f9',
               color: '#0f172a',
-              fontSize: '1rem',
+              fontSize: '1.05rem',
               fontWeight: 700,
               cursor: 'pointer',
               display: 'flex',
@@ -131,11 +139,11 @@ export const FolderPickerModal = () => {
           >
             ×
           </button>
-          <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#0f172a' }}>
+          <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#0f172a', padding: '0 40px' }}>
             {creating ? 'Créer une nouvelle liste de favoris' : 'Enregistrer en favori'}
           </h3>
           {item.title && !creating && (
-            <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', padding: '0 32px' }}>
+            <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', padding: '0 40px' }}>
               {item.title}
             </div>
           )}

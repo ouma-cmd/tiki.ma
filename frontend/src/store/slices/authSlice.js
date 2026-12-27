@@ -164,9 +164,15 @@ export const authSlice = createSlice({
         localStorage.removeItem('auth_token');
         localStorage.removeItem('tiki_token');
         localStorage.removeItem('sanctum_token');
+        localStorage.removeItem('admin_token');
         localStorage.removeItem('tiki_cached_user_conversations');
         localStorage.removeItem('tiki_immo_conversations');
         localStorage.removeItem('tiki_active_driver_chat_id');
+        Object.keys(localStorage).forEach((k) => {
+          if (k.startsWith('tiki_chat_threads_')) {
+            localStorage.removeItem(k);
+          }
+        });
         sessionStorage.removeItem('tiki_pending_favorite');
       } catch (err) {
         console.error('Erreur suppression localStorage auth:', err);
@@ -180,11 +186,11 @@ export const authSlice = createSlice({
       if (effectiveRole === 'host' || effectiveRole === 'mmo') effectiveRole = 'immo';
 
       state.role = effectiveRole;
-      state.isHost = effectiveRole === 'immo' || effectiveRole === 'auto' || effectiveRole === 'admin';
+      state.isHost = ['immo', 'host', 'auto', 'mixte', 'admin'].includes(effectiveRole);
       if (state.user) {
         state.user.role = effectiveRole;
         state.user.active_role = effectiveRole;
-        if (!state.user.roles) state.user.roles = [];
+        if (!Array.isArray(state.user.roles)) state.user.roles = [];
         if (!state.user.roles.includes(effectiveRole)) {
           state.user.roles.push(effectiveRole);
         }
