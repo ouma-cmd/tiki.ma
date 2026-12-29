@@ -247,8 +247,10 @@ h2.h {
 }
 
 .row .cd {
-  flex: 0 0 clamp(200px, calc((100% - 90px) / 6), 270px);
+  flex: 0 0 clamp(220px, calc((100% - 72px) / 5), 270px);
   scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
 }
 
 .cd {
@@ -262,14 +264,17 @@ h2.h {
 }
 
 .cd .ph {
-  aspect-ratio: 1 / 0.95;
-  border-radius: 24px;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  min-height: 175px;
+  border-radius: 18px;
   position: relative;
   display: grid;
   place-items: center;
   font-size: 56px;
   color: #fff;
   overflow: hidden;
+  flex-shrink: 0;
   background-size: cover;
   background-position: center;
 }
@@ -385,11 +390,13 @@ h2.h {
   left: 50%;
   bottom: 28px;
   transform: translate(-50%, 90px);
+  opacity: 0;
+  visibility: hidden;
   background: #222222;
   color: #ffffff;
   padding: 14px 22px;
   border-radius: 14px;
-  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.2s ease, visibility 0.2s ease;
   z-index: 999;
   font-weight: 500;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
@@ -398,6 +405,8 @@ h2.h {
 
 #toast.on {
   transform: translate(-50%, 0);
+  opacity: 1;
+  visibility: visible;
 }
 
 /* Cookies */

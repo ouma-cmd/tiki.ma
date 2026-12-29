@@ -154,8 +154,8 @@ header#hd.scrolled {
 
 .sb {
   display: flex;
-  margin: 36px auto 28px;
-  max-width: 880px;
+  margin: 24px auto 20px;
+  max-width: 960px;
   background: #fff;
   border-radius: 60px;
   box-shadow: 0 0 0 1px #e8e8e8, 0 4px 14px rgba(0, 0, 0, 0.06);
@@ -165,18 +165,24 @@ header#hd.scrolled {
 }
 
 header.scrolled .sb {
-  margin: 14px auto 16px;
+  margin: 12px auto 14px;
   box-shadow: 0 0 0 1px #e0e0e0, 0 6px 20px rgba(0, 0, 0, 0.08);
 }
 
 .sb label {
   flex: 1;
-  padding: 14px 32px;
+  min-width: 0;
+  padding: 12px 22px;
   border-radius: 60px;
   font-weight: 600;
   font-size: 13px;
   cursor: text;
   display: block;
+}
+
+.sb > div:first-child {
+  flex: 1.45 !important;
+  min-width: 240px;
 }
 
 .sb label:hover,
@@ -191,10 +197,12 @@ header.scrolled .sb {
   background: none;
   outline: 0;
   width: 100%;
+  min-width: 0;
   color: var(--m);
   font-weight: 400;
-  font-size: 15px;
+  font-size: 14.5px;
   padding: 0;
+  text-overflow: ellipsis;
   font-family: inherit;
 }
 
@@ -808,5 +816,262 @@ a.footer-contact-item:hover {
     flex-direction: column;
     gap: 12px;
     text-align: center;
+  }
+}
+
+/* ===== 3D Category Cards & Header Thumbnails ===== */
+.nav-tab-thumb {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  mix-blend-mode: multiply;
+  flex-shrink: 0;
+  display: block;
+}
+
+.dark .nav-tab-thumb {
+  mix-blend-mode: normal;
+}
+
+.category-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 6px 0 14px;
+}
+
+.category-card-3d {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 10px 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.category-card-3d:hover {
+  transform: translateY(-2px);
+  border-color: #1353ef;
+  box-shadow: 0 8px 20px rgba(19, 83, 239, 0.1);
+}
+
+.category-card-3d-media {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid #f1f5f9;
+}
+
+.category-card-3d-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.category-card-3d-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.category-card-3d-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.category-card-3d-sub {
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ===== Tourist & Known Places Line-Art Filter Bar ===== */
+.tourist-filter-bar-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 10px;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 12px;
+}
+
+.tourist-filter-scroll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-behavior: smooth;
+  flex: 1;
+  padding: 4px 12px 2px 4px;
+}
+
+.tourist-filter-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.tourist-filter-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 88px;
+  height: 62px;
+  padding: 8px 12px 6px;
+  background: transparent;
+  border: none;
+  border-bottom: 2.5px solid transparent;
+  border-radius: 10px 10px 0 0;
+  color: #475569;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.tourist-filter-chip:hover {
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.03);
+}
+
+.tourist-filter-chip.is-active {
+  color: #1353ef;
+  border-bottom-color: #1353ef;
+  background: rgba(19, 83, 239, 0.06);
+}
+
+.tourist-filter-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.tourist-filter-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.tourist-filter-scroll-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.tourist-filter-scroll-btn:hover {
+  border-color: #1353ef;
+  color: #1353ef;
+  transform: scale(1.04);
+}
+
+/* Dark mode compatibility */
+.dark .category-card-3d {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+.dark .category-card-3d-title {
+  color: #f8fafc;
+}
+
+.dark .category-card-3d-sub {
+  color: #94a3b8;
+}
+
+.dark .tourist-filter-bar-wrap {
+  border-bottom-color: #334155;
+}
+
+.dark .tourist-filter-chip {
+  color: #cbd5e1;
+}
+
+.dark .tourist-filter-chip:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.dark .tourist-filter-chip.is-active {
+  color: #60a5fa;
+  border-bottom-color: #60a5fa;
+  background: rgba(96, 165, 250, 0.1);
+}
+
+.dark .tourist-filter-scroll-btn {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f8fafc;
+}
+
+@media (max-width: 960px) {
+  .category-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@media (max-width: 600px) {
+  .category-card-3d {
+    padding: 10px;
+    gap: 10px;
+  }
+  .category-card-3d-media {
+    width: 48px;
+    height: 48px;
+  }
+  .category-card-3d-sub {
+    display: none;
+  }
+  .tourist-filter-scroll-btn {
+    display: none;
+  }
+  .tourist-filter-chip {
+    min-width: 72px;
+    padding: 6px 8px;
   }
 }

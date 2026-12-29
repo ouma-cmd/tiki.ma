@@ -37,6 +37,12 @@ const CityIcon = ({ type, size = 22 }) => {
           <path d="M15 10v3" stroke={accent} strokeWidth="2" />
         </svg>
       );
+    case 'city-nav':
+      return (
+        <svg style={customStyle} viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polygon points="3 11 22 2 13 21 11 13 3 11" stroke={accent} fill={accentSoft} />
+        </svg>
+      );
     case 'pin':
       return (
         <svg style={customStyle} viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -122,7 +128,7 @@ const CityIcon = ({ type, size = 22 }) => {
 };
 
 const POPULAR_DESTINATIONS = [
-  { name: 'Autour de moi', iconType: 'pin', subtitle: 'Hébergements à proximité', isGeoloc: true, city: '' },
+  { name: 'Autour de moi', iconType: 'city-nav', subtitle: 'Hébergements à proximité', isGeoloc: true, city: '' },
   
   // Marrakech et ses quartiers emblématiques
   { name: 'Marrakech', iconType: 'riad', subtitle: 'Riads Médina, Guéliz & Palmeraie', city: 'Marrakech' },

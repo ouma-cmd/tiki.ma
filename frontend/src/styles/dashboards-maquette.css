@@ -8,6 +8,8 @@
   background-color: #ffffff;
   border-bottom: 1px solid #e2e8f0;
   width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   transition: box-shadow 0.25s ease, border-color 0.25s ease, background-color 0.25s ease;
 }
 .site-header.scrolled {
@@ -17,10 +19,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 12px;
   height: 72px;
+  min-width: 0;
   position: relative;
   width: 100%;
+  max-width: 100%;
+  padding-left: 24px;
+  padding-right: 24px;
   box-sizing: border-box;
   transition: height 0.25s cubic-bezier(0.22, 1, 0.36, 1), padding 0.25s ease;
 }
@@ -52,23 +59,50 @@
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
+.header-center-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.header-compact-inline {
+  max-width: 320px;
+  width: 100%;
+  flex: 1 1 220px;
+  margin: 0 !important;
+}
+@media (max-width: 1023px) {
+  .header-compact-inline {
+    display: none !important;
+  }
+}
+@media (min-width: 1024px) {
+  .header-mobile-compact-row {
+    display: none !important;
+  }
+}
 .header-compact-search-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  padding: 6px 6px 6px 14px;
+  padding: 6px 6px 6px 16px;
   border-radius: 9999px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #0f172a;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   transition: box-shadow 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
-  max-width: 240px;
-  flex-shrink: 1;
+  width: 100%;
+  max-width: 576px;
+  margin: 0 auto;
   min-width: 0;
+  box-sizing: border-box;
 }
 .header-compact-search-pill:hover {
   border-color: #94a3b8;
@@ -78,6 +112,9 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
 }
 .header-compact-search-pill .compact-pill-icon {
   width: 28px;
@@ -90,17 +127,12 @@
   justify-content: center;
   flex-shrink: 0;
 }
-@media (max-width: 1024px) {
-  .header-compact-search-pill {
-    max-width: 160px;
-    padding: 5px 5px 5px 10px;
-    font-size: 0.78rem;
-  }
-}
 .header-mobile-compact-row {
   display: flex;
   justify-content: center;
-  padding: 0 32px 10px;
+  width: 100%;
+  padding: 4px 16px 14px;
+  box-sizing: border-box;
 }
 @media (max-width: 768px) {
   .site-header.is-compact .header-inner {
@@ -108,7 +140,7 @@
   }
   .header-compact-search-pill {
     max-width: 100%;
-    padding: 5px 6px 5px 12px;
+    padding: 5px 6px 5px 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -126,6 +158,7 @@
   cursor: pointer;
   text-decoration: none;
   user-select: none;
+  flex-shrink: 0;
 }
 .brand-logo-icon {
   width: 36px;
@@ -163,16 +196,25 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.nav-tabs::-webkit-scrollbar {
+  display: none;
 }
 .nav-tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 8px 16px;
-  font-size: 0.92rem;
+  gap: 8px;
+  padding: 7px 14px;
+  font-size: 0.9rem;
   font-weight: 600;
   color: #475569;
   border-radius: 9999px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
   position: relative;
   text-decoration: none;
@@ -196,15 +238,19 @@
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
   position: relative;
 }
 .btn-become-host {
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 600;
   color: #0f172a;
-  padding: 8px 14px;
+  padding: 8px 13px;
   border-radius: 9999px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
   background: transparent;
   border: none;

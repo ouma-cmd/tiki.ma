@@ -629,7 +629,10 @@ export const SearchPage = ({
             {/* Villes (masqué si une destination est déjà sélectionnée) */}
             {(!activeDestination || activeDestination.trim() === '' || activeDestination.trim().toLowerCase() === 'autour de moi') && (
             <div style={{ padding: '18px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>Villes</h4>
+              <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Icon name="city-nav" style={{ width: '16px', height: '16px', color: '#1353ef' }} />
+                <span>Villes</span>
+              </h4>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', maxHeight: '160px', overflowY: 'auto' }}>
                 {availableCities.map((city) => (
                   <label

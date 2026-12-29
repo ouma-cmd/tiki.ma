@@ -1,14 +1,14 @@
 /**
  * Configuration centralisée de la navigation principale Tiki.ma.
- * Pour intégrer les icônes SVG officielles, déposer les fichiers correspondants
- * dans `frontend/public/icons/` (ex: nav-all.svg, nav-home.svg, nav-car.svg, nav-service.svg).
+ * Visuels 3D stockés dans `frontend/public/images/categories/`.
  */
 export const MAIN_NAV_ITEMS = [
   {
     key: 'all',
     to: '/',
     icon: 'globe',
-    assetSrc: '/icons/nav-all.svg',
+    assetSrc: '/images/categories/tout-voir.jpg',
+    subtitle: 'Explorer tout le Maroc',
     label: 'Tout voir',
     end: true,
   },
@@ -16,7 +16,8 @@ export const MAIN_NAV_ITEMS = [
     key: 'properties',
     to: '/search',
     icon: 'home',
-    assetSrc: '/icons/nav-home.svg',
+    assetSrc: '/images/categories/logements.jpg',
+    subtitle: 'Riads, villas & studios',
     label: 'Logements',
     end: false,
   },
@@ -24,7 +25,8 @@ export const MAIN_NAV_ITEMS = [
     key: 'cars',
     to: '/cars',
     icon: 'car',
-    assetSrc: '/icons/nav-car.svg',
+    assetSrc: '/images/categories/voitures.jpg',
+    subtitle: 'Citadines, SUV & berlines',
     label: 'Voitures',
     end: false,
   },
@@ -32,7 +34,8 @@ export const MAIN_NAV_ITEMS = [
     key: 'services',
     to: '/services',
     icon: 'bell',
-    assetSrc: '/icons/nav-service.svg',
+    assetSrc: '/images/categories/services.jpg',
+    subtitle: 'Chauffeur privé & conciergerie',
     label: 'Services',
     end: false,
   },
