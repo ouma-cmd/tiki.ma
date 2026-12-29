@@ -112,6 +112,7 @@ export const PropertyCard = ({ property, onClick, onOpenLightbox }) => {
 
       <b>
         {property.type || 'Logement'} · {property.city || 'Maroc'}
+        {property.neighborhood || property.quartier ? ` · ${property.neighborhood || property.quartier}` : ''}
       </b>
       <p>{title}</p>
       <p style={{ color: '#111827' }}>

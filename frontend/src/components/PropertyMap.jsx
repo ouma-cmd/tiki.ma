@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CITY_COORDS, fmt } from '../data/constants';
+import { normalizeLocationText } from '../utils/locationNormalizer';
 import { useAuth, useFavorites } from '../store';
 import { openAuthModalForFavorite, openFolderPicker } from '../utils/stayFolders';
 
@@ -20,9 +21,38 @@ const INLAND_CITY_COORDS = {
   Dakhla: { lat: 23.7136, lng: -15.9355, oceanDir: 'w' },
 };
 
+const NEIGHBORHOOD_COORDS = [
+  { keywords: ['tanja el balia', 'tanja balia', 'tanger balia', 'baliya', 'balia'], coords: [35.7585, -5.7745] },
+  { keywords: ['malabata'], coords: [35.7755, -5.7615] },
+  { keywords: ['cap spartel', 'spartel'], coords: [35.7892, -5.9218] },
+  { keywords: ['kasbah'], city: 'tanger', coords: [35.7878, -5.8126] },
+  { keywords: ['gueliz'], coords: [31.6347, -8.0105] },
+  { keywords: ['palmeraie'], coords: [31.6765, -7.9592] },
+  { keywords: ['hivernage'], coords: [31.6215, -8.0068] },
+  { keywords: ['corniche', 'ain diab'], coords: [33.5975, -7.6685] },
+];
+
+function resolveNeighborhoodBase(prop) {
+  const haystack = normalizeLocationText(
+    [prop?.neighborhood, prop?.district, prop?.address, prop?.location, prop?.title, prop?.name]
+      .filter(Boolean)
+      .join(' ')
+  );
+  if (!haystack) return null;
+  const cityNorm = normalizeLocationText(prop?.city || '');
+
+  for (const entry of NEIGHBORHOOD_COORDS) {
+    if (entry.city && cityNorm && !cityNorm.includes(entry.city)) continue;
+    if (entry.keywords.some((kw) => haystack.includes(kw))) {
+      return { lat: entry.coords[0], lng: entry.coords[1], oceanDir: 'none' };
+    }
+  }
+  return null;
+}
+
 function resolveSafeCoordinates(prop) {
-  const rawLat = Number(prop.latitude);
-  const rawLng = Number(prop.longitude);
+  const rawLat = Number(prop.latitude ?? prop.lat);
+  const rawLng = Number(prop.longitude ?? prop.lng);
   const hasValidCoords =
     Number.isFinite(rawLat) &&
     Number.isFinite(rawLng) &&
@@ -43,13 +73,14 @@ function resolveSafeCoordinates(prop) {
     return [rawLat, rawLng];
   }
 
+  const neighborhoodBase = resolveNeighborhoodBase(prop);
   const cityKey = Object.keys(INLAND_CITY_COORDS).find(
     (c) => c.toLowerCase() === String(prop.city || '').trim().toLowerCase()
   );
-  const base = cityKey ? INLAND_CITY_COORDS[cityKey] : { lat: 31.6295, lng: -7.9811, oceanDir: 'none' };
+  const base = neighborhoodBase || (cityKey ? INLAND_CITY_COORDS[cityKey] : { lat: 31.6295, lng: -7.9811, oceanDir: 'none' });
   const idNum = Number(prop.id) || 1;
-  const stepA = ((idNum * 17) % 11) * 0.0007;
-  const stepB = (((idNum * 23) % 11) - 5) * 0.0007;
+  const stepA = ((idNum * 17) % 11) * 0.0005;
+  const stepB = (((idNum * 23) % 11) - 5) * 0.0005;
 
   let latOffset = stepB;
   let lngOffset = stepB;
@@ -166,7 +197,7 @@ const MapPropertyCard = ({ prop, onSelectProperty }) => {
           style={{ width: '100%', height: '140px', objectFit: 'cover' }}
         />
         <span className="map-popup-badge" style={{ position: 'absolute', top: '8px', left: '8px', zIndex: 5 }}>
-          {prop.city}
+          {prop.neighborhood || prop.quartier ? `${prop.city} · ${prop.neighborhood || prop.quartier}` : prop.city}
         </span>
 
         {/* Bouton Cœur (Favoris) fonctionnel directement sur la vignette */}
@@ -379,6 +410,9 @@ export const PropertyMap = ({
   properties = [],
   selectedCity = '',
   destinationQuery = '',
+  backendCenter = null,
+  backendBounds = null,
+  highlightedPropertyId = null,
   onSelectProperty,
   isExpanded = false,
   onToggleExpand,
@@ -406,6 +440,15 @@ export const PropertyMap = ({
       return { center: CITY_COORDS[matchedKey], zoom: 12.5 };
     }
 
+    if (
+      Array.isArray(backendCenter) &&
+      backendCenter.length === 2 &&
+      Number.isFinite(Number(backendCenter[0])) &&
+      Number.isFinite(Number(backendCenter[1]))
+    ) {
+      return { center: [Number(backendCenter[0]), Number(backendCenter[1])], zoom: 12.2 };
+    }
+
     if (properties.length > 0) {
       const firstCity = properties[0].city;
       const allSame = properties.every((p) => p.city?.toLowerCase() === firstCity?.toLowerCase());
@@ -418,7 +461,7 @@ export const PropertyMap = ({
     }
 
     return { center: [31.7917, -7.0926], zoom: 6 };
-  }, [selectedCity, destinationQuery, properties.length]);
+  }, [selectedCity, destinationQuery, backendCenter, properties.length]);
 
   const propertiesWithCoords = useMemo(() => {
     return properties.map((prop) => ({
@@ -551,20 +594,25 @@ export const PropertyMap = ({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        {propertiesWithCoords.map((prop) => (
-          <Marker
-            key={prop.id}
-            position={prop.position}
-            icon={createPriceIcon(prop.price, activePropId === prop.id)}
-            eventHandlers={{
-              click: () => setActivePropId(prop.id),
-            }}
-          >
-            <Popup className="tiki-map-popup" maxWidth={280} minWidth={240}>
-              <MapPropertyCard prop={prop} onSelectProperty={onSelectProperty} />
-            </Popup>
-          </Marker>
-        ))}
+        {propertiesWithCoords.map((prop) => {
+          const isPinActive = activePropId === prop.id || highlightedPropertyId === prop.id;
+          const pinPrice = prop.price ?? prop.price_per_night ?? 0;
+          return (
+            <Marker
+              key={prop.id}
+              position={prop.position}
+              zIndexOffset={isPinActive ? 1000 : 0}
+              icon={createPriceIcon(pinPrice, isPinActive)}
+              eventHandlers={{
+                click: () => setActivePropId(prop.id),
+              }}
+            >
+              <Popup className="tiki-map-popup" maxWidth={280} minWidth={240}>
+                <MapPropertyCard prop={prop} onSelectProperty={onSelectProperty} />
+              </Popup>
+            </Marker>
+          );
+        })}
       </MapContainer>
     </div>
   );

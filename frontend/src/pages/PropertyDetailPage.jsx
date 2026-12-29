@@ -336,7 +336,7 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
         >
           Accueil
         </a>{' '}
-        › <span>{prop.city}</span> › <b>{title}</b>
+        › <span>{prop.city}{prop.neighborhood || prop.quartier ? ` · ${prop.neighborhood || prop.quartier}` : ''}</span> › <b>{title}</b>
       </p>
 
       {/* Gallery matching tiki-ma.html with real photos & lightbox */}
@@ -409,7 +409,7 @@ export const PropertyDetailPage = ({ navigate: propNavigate, onOpenLightbox }) =
           </h1>
 
           <p>
-            ★ <b>{ratingDisplay}</b> · {reviewCount} avis · {prop.city}
+            ★ <b>{ratingDisplay}</b> · {reviewCount} avis · {prop.city}{prop.neighborhood || prop.quartier ? ` · ${prop.neighborhood || prop.quartier}` : ''}
           </p>
 
           <div className="stats">

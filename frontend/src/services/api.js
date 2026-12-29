@@ -250,6 +250,21 @@ export const propertiesApi = {
   },
 
   /**
+   * Recherche synchronisée avec métadonnées carte (center + map_bounds calculés côté Laravel)
+   * GET /api/properties?with_map_meta=1
+   */
+  async searchWithMap(filters = {}) {
+    return request(
+      {
+        url: '/properties',
+        method: 'GET',
+        params: { ...filters, with_map_meta: 1 },
+      },
+      () => ({ properties: [], center: null, map_bounds: null })
+    );
+  },
+
+  /**
    * Récupère un bien par son ID
    * GET /api/properties/:id
    */

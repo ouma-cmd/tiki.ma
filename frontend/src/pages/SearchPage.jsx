@@ -26,8 +26,9 @@ export const SearchPage = ({
   const activeDestination = urlDestination !== null ? urlDestination : destinationQuery;
   const activeGuests = urlGuests !== null ? parseInt(urlGuests, 10) : guestsQuery;
 
-  // Données depuis MySQL
+  // Données depuis MySQL + métadonnées carte calculées côté backend
   const [propertiesList, setPropertiesList] = useState([]);
+  const [mapMeta, setMapMeta] = useState({ center: null, map_bounds: null });
   const [loading, setLoading] = useState(false);
   const [propertyType, setPropertyType] = useState(activeInitialType);
   const [minPrice, setMinPrice] = useState(0);
@@ -38,6 +39,7 @@ export const SearchPage = ({
   const [sortBy, setSortBy] = useState('0'); // 0: pertinence, 1: prix, 2: notes
   const [mapOpen, setMapOpen] = useState(urlMap);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const [hoveredPropertyId, setHoveredPropertyId] = useState(null);
   const [filtersModalOpen, setFiltersModalOpen] = useState(false);
 
   useEffect(() => {
@@ -68,10 +70,19 @@ export const SearchPage = ({
     setLoading(true);
 
     const loadProperties = () => {
-      propertiesApi.getAll()
-        .then((data) => {
-          if (active && Array.isArray(data)) {
-            setPropertiesList(data);
+      const apiParams = {};
+      if (activeDestination && activeDestination.trim() !== '' && activeDestination.trim().toLowerCase() !== 'autour de moi') {
+        apiParams.q = activeDestination.trim();
+      }
+      propertiesApi.searchWithMap(apiParams)
+        .then((res) => {
+          if (!active) return;
+          const list = Array.isArray(res) ? res : (Array.isArray(res?.properties) ? res.properties : []);
+          setPropertiesList(list);
+          if (!Array.isArray(res) && (res?.center || res?.map_bounds)) {
+            setMapMeta({ center: res.center || null, map_bounds: res.map_bounds || null });
+          } else {
+            setMapMeta({ center: null, map_bounds: null });
           }
         })
         .catch((err) => console.error('[Axios SearchPage error]', err))
@@ -107,7 +118,7 @@ export const SearchPage = ({
       window.removeEventListener('storage', loadProperties);
       window.removeEventListener('focus', loadProperties);
     };
-  }, []);
+  }, [activeDestination]);
 
   useEffect(() => {
     if (urlType) {
@@ -427,12 +438,22 @@ export const SearchPage = ({
                 }}
               >
                 {filteredProperties.map((prop) => (
-                  <PropertyCard
+                  <div
                     key={`split-${prop.id}`}
-                    property={prop}
-                    onClick={() => handlePropertyClick(prop)}
-                    onOpenLightbox={onOpenLightbox}
-                  />
+                    onMouseEnter={() => setHoveredPropertyId(prop.id)}
+                    onMouseLeave={() => setHoveredPropertyId((prev) => (prev === prop.id ? null : prev))}
+                    style={{
+                      borderRadius: '20px',
+                      transition: 'box-shadow 0.15s ease',
+                      boxShadow: hoveredPropertyId === prop.id ? '0 0 0 2px #1353ef' : 'none',
+                    }}
+                  >
+                    <PropertyCard
+                      property={prop}
+                      onClick={() => handlePropertyClick(prop)}
+                      onOpenLightbox={onOpenLightbox}
+                    />
+                  </div>
                 ))}
               </div>
             ) : (
@@ -478,6 +499,9 @@ export const SearchPage = ({
               properties={filteredProperties}
               destinationQuery={activeDestination}
               selectedCity={activeSelectedCityName}
+              backendCenter={mapMeta.center}
+              backendBounds={mapMeta.map_bounds}
+              highlightedPropertyId={hoveredPropertyId}
               onSelectProperty={handlePropertyClick}
               isExpanded={mapExpanded}
               onToggleExpand={() => setMapExpanded((prev) => !prev)}

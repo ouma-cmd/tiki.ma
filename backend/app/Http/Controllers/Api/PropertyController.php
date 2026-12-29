@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Models\Property;
 use App\Models\Booking;
 use App\Models\Review;
+use App\Services\GeoCoordinateService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ class PropertyController extends BaseApiController
             'id', 'user_id', 'host_id', 'name', 'title', 'type',
             'status', 'city', 'price', 'rating', 'reviewsCount',
             'bedrooms', 'beds', 'bathrooms', 'guests',
-            'image', 'images', 'tag'
+            'latitude', 'longitude', 'image', 'images', 'tag'
         ];
         $query->select($columns);
 
@@ -130,7 +131,28 @@ class PropertyController extends BaseApiController
             $query->orderBy('created_at', 'desc')->orderBy('id', 'desc');
         }
 
-        $properties = $query->get();
+        $properties = $query->get()->map(function (Property $property) {
+            $resolved = GeoCoordinateService::resolveForProperty($property);
+            $property->latitude = $resolved['latitude'];
+            $property->longitude = $resolved['longitude'];
+            $property->setAttribute('coordinates_source', $resolved['source']);
+            if (!empty($resolved['neighborhood'])) {
+                $property->setAttribute('neighborhood', $resolved['neighborhood']);
+                $property->setAttribute('quartier', $resolved['neighborhood']);
+            }
+            return $property;
+        });
+
+        $properties = GeoCoordinateService::deduplicateCoordinates($properties);
+
+        if ($request->boolean('with_map_meta') || $request->boolean('include_map_meta')) {
+            $bounds = GeoCoordinateService::computeMapBounds($properties);
+            return response()->json([
+                'properties' => $properties->values(),
+                'center' => $bounds['center'],
+                'map_bounds' => $bounds['map_bounds'],
+            ]);
+        }
 
         // Renvoyer directement le tableau pour matcher l'interface React Axios
         return response()->json($properties);
@@ -158,6 +180,15 @@ class PropertyController extends BaseApiController
         if ($property->reviews_count > 0 && $property->reviews_avg_rating) {
             $property->rating = round((float) $property->reviews_avg_rating, 2);
             $property->reviewsCount = $property->reviews_count;
+        }
+
+        $resolved = GeoCoordinateService::resolveForProperty($property);
+        $property->latitude = $resolved['latitude'];
+        $property->longitude = $resolved['longitude'];
+        $property->setAttribute('coordinates_source', $resolved['source']);
+        if (!empty($resolved['neighborhood'])) {
+            $property->setAttribute('neighborhood', $resolved['neighborhood']);
+            $property->setAttribute('quartier', $resolved['neighborhood']);
         }
 
         return response()->json($property);

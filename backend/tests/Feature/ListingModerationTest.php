@@ -116,4 +116,42 @@ class ListingModerationTest extends TestCase
         $carIdsAfter = collect($carsAfter->json())->pluck('id')->all();
         $this->assertContains($carId, $carIdsAfter);
     }
+
+    public function test_properties_search_resolves_neighborhood_coords_and_map_bounds(): void
+    {
+        $host = $this->createUser('host', 'host-geo@tiki.ma');
+
+        $prop = \App\Models\Property::create([
+            'user_id' => $host->id,
+            'host_id' => $host->id,
+            'name' => 'Studio baliya',
+            'title' => 'Studio baliya',
+            'type' => 'Studio',
+            'city' => 'Tanger',
+            'price' => 800,
+            'status' => 'actif',
+            'moderation_status' => 'approved',
+            'is_online' => true,
+            'latitude' => null,
+            'longitude' => null,
+        ]);
+
+        $res = $this->getJson('/api/properties?q=Tanger&with_map_meta=1');
+        $res->assertStatus(200)
+            ->assertJsonStructure([
+                'properties' => [
+                    ['id', 'name', 'latitude', 'longitude', 'coordinates_source'],
+                ],
+                'center',
+                'map_bounds' => ['north', 'south', 'east', 'west'],
+            ]);
+
+        $first = collect($res->json('properties'))->firstWhere('id', $prop->id);
+        $this->assertNotNull($first);
+        $this->assertEquals('neighborhood_fallback', $first['coordinates_source']);
+        $this->assertEquals('Tanja el Balia', $first['neighborhood']);
+        $this->assertEquals('Tanja el Balia', $first['quartier']);
+        $this->assertEqualsWithDelta(35.7585, (float) $first['latitude'], 0.01);
+        $this->assertEqualsWithDelta(-5.7745, (float) $first['longitude'], 0.01);
+    }
 }
