@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { DatePicker } from '../DatePicker';
 import { Icon } from '../Icons';
 import { useReservation, useToast } from '../../store';
@@ -159,6 +159,7 @@ export const PropertySearchBar = ({
   onSearchSubmit,
 }) => {
   const routerNavigate = useNavigate();
+  const routerLocation = useLocation();
   const { showToast } = useToast();
 
   const {
@@ -207,28 +208,45 @@ export const PropertySearchBar = ({
     };
   }, []);
 
+  const applyDestinationSelection = (value) => {
+    if (setDestinationQuery) {
+      setDestinationQuery(value);
+    }
+    setIsDestinationOpen(false);
+
+    if (routerLocation.pathname === '/search') {
+      const q = value && value.toLowerCase() !== 'autour de moi' ? `q=${encodeURIComponent(value)}` : '';
+      const totalGuests = adults + childrenCount;
+      const g = totalGuests > 0 ? `guests=${totalGuests}` : '';
+      const r = roomsCount > 1 ? `rooms=${roomsCount}` : '';
+      const qs = [q, g, r].filter(Boolean).join('&');
+      routerNavigate(qs ? `/search?${qs}` : '/search');
+    }
+  };
+
   const handleSelectCity = (dest) => {
     if (dest.isGeoloc) {
       if ('geolocation' in navigator) {
         showToast('Localisation en cours...');
         navigator.geolocation.getCurrentPosition(
           () => {
-            if (setDestinationQuery) setDestinationQuery('Marrakech');
+            applyDestinationSelection('Marrakech');
             showToast('Position trouvée : recherche à proximité de Marrakech');
           },
           () => {
-            if (setDestinationQuery) setDestinationQuery('Autour de moi');
+            applyDestinationSelection('Autour de moi');
             showToast('Recherche définie sur "Autour de moi"');
           },
           { timeout: 4000 }
         );
       } else {
-        if (setDestinationQuery) setDestinationQuery('Autour de moi');
+        applyDestinationSelection('Autour de moi');
       }
+      setIsDestinationOpen(false);
     } else {
-      if (setDestinationQuery) setDestinationQuery(dest.city || dest.name);
+      const selectedValue = dest.label ?? dest.name ?? dest.city;
+      applyDestinationSelection(selectedValue);
     }
-    setIsDestinationOpen(false);
   };
 
   const handleFormSearch = (e) => {
@@ -252,10 +270,11 @@ export const PropertySearchBar = ({
       {/* 1. Champ Destination avec menu déroulant interactif (sans badge AI) */}
       <div
         ref={destinationContainerRef}
-        className="sb-destination-wrap"
+        className="sb-destination-wrap min-w-0 flex-1"
         style={{
           position: 'relative',
-          flex: 1,
+          flex: 1.65,
+          minWidth: 0,
           display: 'flex',
           alignItems: 'center',
           overflow: 'visible',
@@ -263,8 +282,10 @@ export const PropertySearchBar = ({
       >
         <label
           htmlFor="q"
+          className="min-w-0 flex-1 w-full"
           style={{
             flex: 1,
+            minWidth: 0,
             width: '100%',
             cursor: 'text',
             overflow: 'visible',
@@ -274,6 +295,7 @@ export const PropertySearchBar = ({
           Destination
           <input
             id="q"
+            className="w-full min-w-0"
             value={destinationQuery}
             onFocus={() => setIsDestinationOpen(true)}
             onChange={(e) => {
@@ -335,21 +357,21 @@ export const PropertySearchBar = ({
 
               if (filtered.length === 0 && q) {
                 return (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onPointerDown={(e) => {
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      if (setDestinationQuery) setDestinationQuery(destinationQuery);
-                      setIsDestinationOpen(false);
+                      applyDestinationSelection(destinationQuery);
                     }}
                     onClick={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
-                      if (setDestinationQuery) setDestinationQuery(destinationQuery);
-                      setIsDestinationOpen(false);
                     }}
                     style={{
+                      width: '100%',
+                      border: 'none',
+                      textAlign: 'left',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '12px',
@@ -370,7 +392,7 @@ export const PropertySearchBar = ({
                         Explorer les hébergements à {destinationQuery}
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               }
 
@@ -378,20 +400,22 @@ export const PropertySearchBar = ({
                 const isSelected = destinationQuery.toLowerCase() === dest.name.toLowerCase() ||
                   (dest.city && destinationQuery.toLowerCase() === dest.city.toLowerCase());
                 return (
-                  <div
+                  <button
                     key={dest.name}
-                    role="button"
-                    tabIndex={0}
-                    onPointerDown={(e) => {
+                    type="button"
+                    onMouseDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
                       handleSelectCity(dest);
                     }}
                     onClick={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
-                      handleSelectCity(dest);
                     }}
                     style={{
+                      width: '100%',
+                      border: 'none',
+                      textAlign: 'left',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '12px',
@@ -451,7 +475,7 @@ export const PropertySearchBar = ({
                         {dest.subtitle}
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               });
             })()}

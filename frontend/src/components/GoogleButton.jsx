@@ -1,4 +1,5 @@
 import React from 'react';
+import { getBackendOrigin } from '../utils/imageHelper';
 
 /**
  * Bouton officiel "Continuer avec Google" (Sanctum SPA + Laravel Socialite)
@@ -9,8 +10,7 @@ export const GoogleButton = ({ role = 'voyageur', label = 'Continuer avec Google
     if (typeof onBeforeRedirect === 'function') {
       onBeforeRedirect();
     }
-    const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
-    const backendOrigin = rawApiUrl.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+    const backendOrigin = getBackendOrigin();
     const rawRole = String(role ?? 'voyageur').toLowerCase().trim();
     const cleanRole =
       rawRole === 'mixte' || rawRole === 'mixed'

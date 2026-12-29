@@ -238,15 +238,51 @@ export const UserMenu = () => {
       </button>
 
       {isOpen && (
-        <div className="mn on">
+        <div className="mn on" style={{ width: 'min(300px, calc(100vw - 24px))', overflow: 'hidden' }}>
           {isAuthenticated ? (
             <>
               {/* En-tête profil & rôle utilisateur */}
-              <div style={{ padding: '12px 20px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
-                <b style={{ display: 'block', fontSize: '15px', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.name || user?.email}</b>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '4px' }}>
-                  <small style={{ color: '#64748b', fontSize: '12px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.email}</small>
-                  <span style={{ fontSize: '10.5px', background: '#0f172a', color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap' }}>
+              <div style={{ padding: '14px 18px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
+                <b
+                  className="min-w-0 flex-1 truncate"
+                  style={{ display: 'block', fontSize: '14.5px', color: '#0f172a', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  title={user?.name || user?.email}
+                >
+                  {user?.name || user?.email}
+                </b>
+                {user?.email && (
+                  <small
+                    className="min-w-0 truncate"
+                    style={{
+                      display: 'block',
+                      marginTop: '3px',
+                      color: '#64748b',
+                      fontSize: '12px',
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                    title={user.email}
+                  >
+                    {user.email}
+                  </small>
+                )}
+                <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center' }}>
+                  <span
+                    className="shrink-0 whitespace-nowrap"
+                    style={{
+                      fontSize: '10.5px',
+                      background: '#0f172a',
+                      color: '#ffffff',
+                      padding: '3px 10px',
+                      borderRadius: '9999px',
+                      fontWeight: 600,
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
+                      lineHeight: 1.2,
+                    }}
+                  >
                     {dashboardInfo.badge}
                   </span>
                 </div>
@@ -256,9 +292,22 @@ export const UserMenu = () => {
               <button
                 type="button"
                 onClick={() => handleNav(dashboardInfo.to)}
-                style={{ color: dashboardInfo.color, fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}
+                style={{ color: dashboardInfo.color, fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px' }}
               >
-                <span>{dashboardInfo.icon}</span>
+                <span
+                  className="w-4 h-4 shrink-0"
+                  style={{
+                    width: '16px',
+                    height: '16px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    lineHeight: 1,
+                  }}
+                >
+                  {dashboardInfo.icon}
+                </span>
                 <span>{dashboardInfo.label}</span>
               </button>
 

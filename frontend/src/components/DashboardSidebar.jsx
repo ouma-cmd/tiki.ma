@@ -49,7 +49,7 @@ export const DashboardSidebar = ({
       tag: customTag || 'ESPACE VOYAGEUR',
       color: '#059669',
       bgAvatar: 'linear-gradient(135deg, #059669, #10b981)',
-      roleLabel: 'Client Membre Vérifié',
+      roleLabel: 'Voyageur Vérifié',
       verifiedText: 'Compte Voyageur Actif',
       defaultAvatar: 'ML',
     },

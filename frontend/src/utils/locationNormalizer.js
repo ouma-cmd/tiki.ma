@@ -12,7 +12,7 @@ export function normalizeLocationText(value) {
     .replace(/\btangier\b/g, 'tanger')
     .replace(/\bmarrakesh\b/g, 'marrakech')
     .replace(/\bcasa\b/g, 'casablanca')
-    .replace(/[-_]+/g, ' ')
+    .replace(/[-_·]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -36,5 +36,7 @@ export function matchesLocationQuery(item, query) {
       .join(' ')
   );
 
-  return haystack.includes(normQuery);
+  if (haystack.includes(normQuery)) return true;
+  const tokens = normQuery.split(' ').filter(Boolean);
+  return tokens.length > 0 && tokens.every((tok) => haystack.includes(tok));
 }

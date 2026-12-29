@@ -6,22 +6,24 @@ export const DEFAULT_CAR_FALLBACK =
  * Aligne automatiquement l'hôte sur celui du navigateur (localhost ou 127.0.0.1) pour éviter tout blocage réseau.
  */
 export function getBackendOrigin() {
+  const explicitBackend = (import.meta.env.VITE_BACKEND_URL || '').trim();
+  if (explicitBackend) {
+    return explicitBackend.replace(/\/+$/, '');
+  }
+
+  const envApiUrl = (import.meta.env.VITE_API_URL || '').trim();
+  if (/^https?:\/\//i.test(envApiUrl)) {
+    try {
+      return new URL(envApiUrl).origin;
+    } catch (e) {
+      return envApiUrl.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+    }
+  }
+
   if (typeof window !== 'undefined') {
-    const port = window.location.port;
-    if (port === '5173' || port === '3000') {
-      const hostname = window.location.hostname || '127.0.0.1';
-      return `http://${hostname}:8000`;
-    }
-    const envUrl = import.meta.env.VITE_API_URL;
-    if (envUrl) {
-      try {
-        const parsed = new URL(envUrl);
-        return parsed.origin;
-      } catch (e) {}
-    }
     return window.location.origin;
   }
-  return 'http://127.0.0.1:8000';
+  return '';
 }
 
 /**

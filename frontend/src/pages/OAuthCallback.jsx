@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth, useToast } from '../store';
 import { apiClient } from '../services/api';
+import { getBackendOrigin } from '../utils/imageHelper';
 
 /**
  * Normalise le rôle backend vers le rôle Frontend Redux
@@ -63,9 +64,7 @@ export const OAuthCallback = () => {
     if (provider === 'google') {
       const finalizeGoogleLogin = async () => {
         try {
-          const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
-          const apiBase = rawApiUrl.replace(/\/+$/, '');
-          const backendOrigin = apiBase.replace(/\/api$/, '');
+          const backendOrigin = getBackendOrigin();
 
           if (token) {
             localStorage.setItem('token', token);
