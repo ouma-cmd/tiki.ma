@@ -27,6 +27,18 @@ export function getBackendOrigin() {
 }
 
 /**
+ * Retourne la base URL de l'API (/api ou https://domaine/api).
+ */
+export function getApiBaseUrl() {
+  const envApiUrl = (import.meta.env.VITE_API_URL || '').trim();
+  if (envApiUrl) {
+    return envApiUrl.replace(/\/+$/, '');
+  }
+  const origin = getBackendOrigin();
+  return origin ? `${origin}/api` : '/api';
+}
+
+/**
  * Normalise l'URL d'une image de véhicule pour un affichage garanti sans erreur
  * (résout les chemins relatifs /storage/ en URLs complètes vers le backend,
  * préserve les URLs distantes Unsplash/CDN et les Data URLs Base64).

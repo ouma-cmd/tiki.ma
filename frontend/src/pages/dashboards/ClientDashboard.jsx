@@ -5,6 +5,7 @@ import { dashboardApi, favoritesApi, messagesApi, travelerApi } from '../../serv
 import { useRealtimeChat } from '../../hooks/useRealtimeChat';
 import { fmt } from '../../data/constants';
 import { STAY_FOLDERS_EVENT, getStayFolders, saveStayFolders } from '../../utils/stayFolders';
+import { getBackendOrigin } from '../../utils/imageHelper';
 
 export const ClientDashboard = () => {
   const navigate = useNavigate();
@@ -581,14 +582,14 @@ export const ClientDashboard = () => {
   // Téléchargement / visualiseur de contrat officiel A4
   const handleDownloadInvoice = (invoiceId) => {
     const ref = invoiceId === 'ALL' ? (stays[0]?.reference || '1') : invoiceId;
-    const contractUrl = `http://127.0.0.1:8000/api/bookings/${ref}/contract`;
+    const contractUrl = `${getBackendOrigin()}/api/bookings/${ref}/contract`;
     window.open(contractUrl, '_blank');
     showToast(`Contrat officiel A4 et reçu CMI #${ref} ouverts.`);
   };
 
   // Téléchargement / visualiseur d'attestation & reçu fiscal CMI officiel A4
   const handleDownloadPaymentReceipt = (paymentId) => {
-    const receiptUrl = `http://127.0.0.1:8000/api/traveler/payments/${paymentId}/receipt`;
+    const receiptUrl = `${getBackendOrigin()}/api/traveler/payments/${paymentId}/receipt`;
     window.open(receiptUrl, '_blank');
     showToast(`Reçu fiscal CMI #${paymentId} ouvert.`);
   };

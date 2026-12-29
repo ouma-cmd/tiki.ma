@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth, useToast } from '../../store';
 import { adminApi, dashboardApi } from '../../services/api';
 import { DashboardTopBar } from '../../components';
+import { getBackendOrigin } from '../../utils/imageHelper';
 
 export const SuperAdminDashboard = () => {
   const navigate = useNavigate();
@@ -585,7 +586,7 @@ export const SuperAdminDashboard = () => {
   }, []);
 
   const handleOpenPdfReport = () => {
-    const apiBase = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : 'http://127.0.0.1:8000';
+    const apiBase = getBackendOrigin();
     window.open(`${apiBase}/api/admin/reports/export?format=pdf&scope=${scope}&autoprint=1`, '_blank');
     showToast('Génération du rapport A4 imprimable en cours...');
     setIsReportModalOpen(false);
@@ -594,7 +595,7 @@ export const SuperAdminDashboard = () => {
   const handleDownloadCsv = async (type = 'finance') => {
     try {
       showToast(`Préparation du rapport CSV (${type.toUpperCase()})...`);
-      const apiBase = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : 'http://127.0.0.1:8000';
+      const apiBase = getBackendOrigin();
       const token = localStorage.getItem('token');
       const response = await fetch(`${apiBase}/api/admin/reports/export?format=csv&type=${type}&scope=${scope}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -613,7 +614,7 @@ export const SuperAdminDashboard = () => {
       setIsReportModalOpen(false);
     } catch (e) {
       console.warn('Fallback direct download CSV:', e);
-      const apiBase = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : 'http://127.0.0.1:8000';
+      const apiBase = getBackendOrigin();
       window.open(`${apiBase}/api/admin/reports/export?format=csv&type=${type}&scope=${scope}`, '_blank');
       setIsReportModalOpen(false);
     }

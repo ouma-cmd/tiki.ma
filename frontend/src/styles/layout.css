@@ -820,8 +820,8 @@ a.footer-contact-item:hover {
 
 /* ===== 3D Category Cards & Header Thumbnails ===== */
 .nav-tab-thumb {
-  width: 22px;
-  height: 22px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
   background: transparent;
   border: none;

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../../store';
 import { dashboardApi } from '../../services/api';
-import { getCarMainImage, handleCarImageError, DEFAULT_CAR_FALLBACK } from '../../utils/imageHelper';
+import { getCarMainImage, handleCarImageError, DEFAULT_CAR_FALLBACK, getBackendOrigin } from '../../utils/imageHelper';
 
 export const LoueurAutoDashboard = () => {
   const navigate = useNavigate();
@@ -3229,7 +3229,7 @@ const fetchCrmData = async (searchParam = crmSearch, segmentParam = crmSegmentFi
                             </>
                           ) : (
                             <a
-                              href={b.contract_url || `http://127.0.0.1:8000/api/bookings/${b.reference || b.id}/contract`}
+                              href={b.contract_url || `${getBackendOrigin()}/api/bookings/${b.reference || b.id}/contract`}
                               target="_blank"
                               rel="noreferrer"
                               className="btn-table-view"

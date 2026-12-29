@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../../store';
 import { apiClient, dashboardApi, messagesApi } from '../../services/api';
 import { useRealtimeChat } from '../../hooks/useRealtimeChat';
-import { formatPropertyImageUrl } from '../../utils/imageHelper';
+import { formatPropertyImageUrl, getBackendOrigin } from '../../utils/imageHelper';
 
 const getCurrentLocalDateTimeInput = () => {
   const now = new Date();
@@ -1423,7 +1423,7 @@ export const HosterImmoDashboard = () => {
 
   const handleDownloadContract = (b) => {
     const refOrId = b.reference || b.id;
-    const contractUrl = b.contract_url || `http://localhost:8000/api/bookings/${refOrId}/contract`;
+    const contractUrl = b.contract_url || `${getBackendOrigin()}/api/bookings/${refOrId}/contract`;
     window.open(contractUrl, '_blank');
   };
 

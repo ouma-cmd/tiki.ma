@@ -6,6 +6,7 @@
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 import { apiClient } from './api';
+import { getApiBaseUrl } from '../utils/imageHelper';
 
 // Enregistrement global de Pusher requis par Laravel Echo
 if (typeof window !== 'undefined') {
@@ -38,8 +39,7 @@ export const getEcho = () => {
   const wsPort = import.meta.env.VITE_REVERB_PORT ? Number(import.meta.env.VITE_REVERB_PORT) : 8080;
   const isTls = (import.meta.env.VITE_REVERB_SCHEME || 'http') === 'https';
 
-  const rawApiUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
-  const apiBase = rawApiUrl.replace(/\/+$/, '');
+  const apiBase = getApiBaseUrl();
   const authEndpoint = import.meta.env.VITE_BROADCAST_AUTH_URL || `${apiBase}/broadcasting/auth`;
   const token = typeof localStorage !== 'undefined' ? (localStorage.getItem('token') || localStorage.getItem('auth_token') || '') : '';
   const cleanToken = token.replace(/^Bearer\s+/i, '').trim();
@@ -99,7 +99,7 @@ export const getEcho = () => {
       echoInstance.connector.pusher.connection.bind('error', (err) => {
         // Log d'information sans casser le fil d'exécution React
         if (err?.error?.data?.code !== 4004) {
-          console.debug('[Echo Reverb] En attente du serveur WebSocket (8080)...', err?.error?.data?.message || err);
+          // Serveur WebSocket en attente de disponibilité
         }
       });
     }

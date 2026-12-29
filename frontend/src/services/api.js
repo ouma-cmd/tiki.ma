@@ -8,6 +8,7 @@
  */
 
 import axios from 'axios';
+import { getApiBaseUrl, getBackendOrigin } from '../utils/imageHelper';
 import { PROPERTIES } from '../data/properties';
 import { CARS, CAR_CATEGORIES } from '../data/cars';
 import { CONCIERGE_SERVICES } from '../data/services';
@@ -981,7 +982,7 @@ export const bookingsApi = {
    * URL directe du contrat / bon officiel imprimable
    */
   getContractUrl(referenceOrId) {
-    return `http://127.0.0.1:8000/api/bookings/${referenceOrId}/contract`;
+    return `${getBackendOrigin()}/api/bookings/${referenceOrId}/contract`;
   },
 };
 
@@ -1172,7 +1173,7 @@ export const dashboardApi = {
   },
 
   getConsolidatedReportUrl(format = 'pdf') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/report?format=${format}`;
   },
 
@@ -1190,7 +1191,7 @@ export const dashboardApi = {
   },
 
   getHostPropertiesReportUrl(format = 'pdf') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/host-properties/export?format=${format}`;
   },
 
@@ -1216,7 +1217,7 @@ export const dashboardApi = {
   },
 
   getFleetVehiclesReportUrl(format = 'pdf') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/fleet-vehicles/export?format=${format}`;
   },
 
@@ -1238,12 +1239,12 @@ export const dashboardApi = {
   },
 
   getClientTripsReportUrl(format = 'pdf') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/client-trips/export?format=${format}`;
   },
 
   getClientTripDocumentUrl(id, type = 'voucher') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/client-trips/${id}/${type}?format=html`;
   },
 
@@ -1257,7 +1258,7 @@ export const dashboardApi = {
   },
 
   getMasterCalendarExportUrl(month = '2026-11', stream = 'all', format = 'pdf') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/master-calendar/export?month=${month}&stream=${stream}&format=${format}`;
   },
 
@@ -1267,12 +1268,12 @@ export const dashboardApi = {
   },
 
   getConsolidatedFinancesAttestationUrl() {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/finances/attestation-pdf`;
   },
 
   getConsolidatedFinancesExportUrl(format = 'pdf') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/finances/export?format=${format}`;
   },
 
@@ -1300,7 +1301,7 @@ export const dashboardApi = {
   },
 
   getConsolidatedAccountSettingsExportUrl(format = 'pdf') {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/consolidated/account-settings/export?format=${format}`;
   },
 
@@ -1844,7 +1845,7 @@ export const dashboardApi = {
     return apiClient.post(`/fleet/crm/radars/${id}/impute`);
   },
   getFleetCrmRadarReceiptUrl(id) {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/fleet/crm/radars/${id}/receipt`;
   },
   async getFleetCrmDeposits() {
@@ -1854,11 +1855,11 @@ export const dashboardApi = {
     return request({ url: `/fleet/crm/cmi-deposits/${contractRef}`, method: 'GET' });
   },
   getFleetCrmReleaseCertUrl(contractRef) {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/fleet/crm/cmi-deposits/${contractRef}/release-certificate`;
   },
   getFleetCrmExportCsvUrl() {
-    const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const base = getApiBaseUrl();
     return `${base}/fleet/crm/export-csv`;
   },
   async getFleetSettings(options = {}) {
@@ -2387,7 +2388,7 @@ export const authApi = {
     else if (role === 'mixte' || role === 'mixed') cleanRole = 'mixte';
     else if (role === 'admin') cleanRole = 'admin';
 
-    const rawBase = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+    const rawBase = getApiBaseUrl();
     const base = rawBase.replace(/\/+$/, '');
     let url = `${base}/auth/${cleanProvider}/redirect?role=${cleanRole}`;
     if (email && String(email).trim()) {
